@@ -134,7 +134,7 @@ verus! {
             cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, cpu_id); thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, current_thrd_ptr);
             assert({
                 &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().uses_fp == krnl.cpu_arr.spec_index(cpu_id).view().view().view().fp_on
-                &&& fp_state_wf(krnl.cpu_fp.view().view()[cpu_id as int])
+                &&& fp_state_wf(krnl.cpu_fp.view().view().spec_index(cpu_id as int))
                 &&& page_ptr_valid(current_thrd_ptr)
             }) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); cpu_fp_wf_at(krnl.cpu_fp.view().view(), krnl.cpu_arr, cpu_id); thread_pages_wf_at(krnl.thrd_mp, krnl.pg_arr, current_thrd_ptr); };
             assert(krnl.edp_mp.spec_index(edp_ptr).view().queue.length != usize::MAX) by { endpoint_queue_len_bounded(&*krnl, edp_ptr); };

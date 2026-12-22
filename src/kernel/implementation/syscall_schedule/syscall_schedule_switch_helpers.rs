@@ -97,7 +97,7 @@ pub(super) fn schedule_switch_commit(
         old(krnl).inv(),
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
-        old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
+        old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is InStep,
         old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
@@ -253,7 +253,7 @@ pub(super) fn schedule_switch_commit(
         }) by { cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id); };
         assert({
             &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().fp_on == (current_thread is Some && krnl.thrd_mp.spec_index(current_thread.unwrap()).view().uses_fp)
-            &&& fp_state_wf(krnl.cpu_fp.view().view()[cpu_id as int])
+            &&& fp_state_wf(krnl.cpu_fp.view().view().spec_index(cpu_id as int))
             &&& page_ptr_valid(next_thread)
             &&& krnl.thrd_mp.spec_index(next_thread).view().fp_area.addr() == thread_fp_area_addr(next_thread)
             &&& current_thread is Some ==> page_ptr_valid(current_thread.unwrap())

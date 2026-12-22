@@ -70,7 +70,7 @@ pub(super) proof fn killed_thread_reclaim_step_pre_from_k(krnl: &KernelK, entry:
         krnl.cpu_op.view().view()[cpu_id as int] == entry.cpu_op.view().view()[cpu_id as int],
         !(entry.cpu_op.view().view()[cpu_id as int] is User),
         krnl.cpu_trap_frame.view().view()[cpu_id] == entry.cpu_trap_frame.view().view()[cpu_id],
-        krnl.cpu_fp.view().view()[cpu_id as int] == entry.cpu_fp.view().view()[cpu_id as int],
+        krnl.cpu_fp.view().view().spec_index(cpu_id as int) == entry.cpu_fp.view().view().spec_index(cpu_id as int),
         entry.thrd_mp.dom().contains(entry.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0),
         krnl.thrd_mp.dom().contains(entry.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0),
         ({

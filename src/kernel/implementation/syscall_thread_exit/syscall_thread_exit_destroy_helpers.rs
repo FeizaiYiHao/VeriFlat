@@ -342,7 +342,7 @@ fn thread_exit_destroy_idle_cpu(
         needflush_lock_perm.state() is WriteLock,
         needflush_lock_perm.thread_id() == old(lctx).thread_id(),
         needflush_lock_perm.token() == old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread()->Write_lock_id,
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].owner_cpu() == cpu_id,
+        old(krnl).cpu_hw_cr3_pcid.spec_index(cpu_id as int).owner_cpu() == cpu_id,
         old(krnl).thrd_mp.perms_wf(),
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         old(krnl).thrd_mp.spec_index(thrd_ptr).is_init(),
@@ -360,11 +360,11 @@ fn thread_exit_destroy_idle_cpu(
         final(krnl).pcid_needflush.inv(),
         cpu_hw_cr3_pcid_wf(old(krnl).cpu_hw_cr3_pcid, old(krnl).cpu_arr, old(krnl).pcid_needflush, old(krnl).cpu_op.view().view())
             ==> cpu_hw_cr3_pcid_wf(final(krnl).cpu_hw_cr3_pcid, final(krnl).cpu_arr, final(krnl).pcid_needflush, final(krnl).cpu_op.view().view()),
-        final(krnl).cpu_hw_cr3_pcid[cpu_id as int].inv(),
-        final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (default_cr3, KERNEL_DEFAULT_PCID),
-        final(krnl).cpu_hw_cr3_pcid[cpu_id as int].owner_cpu() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].owner_cpu(),
-        forall|c: CpuId| #![trigger final(krnl).cpu_hw_cr3_pcid[c as int]] #![trigger old(krnl).cpu_hw_cr3_pcid[c as int]]
-            index_valid(NUM_CPUS, c) && c != cpu_id ==> final(krnl).cpu_hw_cr3_pcid[c as int] == old(krnl).cpu_hw_cr3_pcid[c as int],
+        final(krnl).cpu_hw_cr3_pcid.spec_index(cpu_id as int).inv(),
+        final(krnl).cpu_hw_cr3_pcid.spec_index(cpu_id as int).view() == (default_cr3, KERNEL_DEFAULT_PCID),
+        final(krnl).cpu_hw_cr3_pcid.spec_index(cpu_id as int).owner_cpu() == old(krnl).cpu_hw_cr3_pcid.spec_index(cpu_id as int).owner_cpu(),
+        forall|c: CpuId| #![trigger final(krnl).cpu_hw_cr3_pcid.spec_index(c as int)] #![trigger old(krnl).cpu_hw_cr3_pcid.spec_index(c as int)]
+            index_valid(NUM_CPUS, c) && c != cpu_id ==> final(krnl).cpu_hw_cr3_pcid.spec_index(c as int) == old(krnl).cpu_hw_cr3_pcid.spec_index(c as int),
         final(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view() == (PcidNeedFlush { needflush: false, ..old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view() }),
         final(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).is_init(),
         final(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread() == old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread(),

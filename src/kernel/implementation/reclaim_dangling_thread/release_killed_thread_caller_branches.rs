@@ -223,7 +223,7 @@ fn release_killed_thread_dead_caller(
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == pre_k.cpu_hw_cr3_pcid[cpu_id as int].view(),
         final(krnl).cpu_op.view().view()[cpu_id as int] == pre_k.cpu_op.view().view()[cpu_id as int],
         pre_k.cpu_trap_frame.view().view().dom().contains(cpu_id) ==> final(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) && final(krnl).cpu_trap_frame.view().view()[cpu_id] == pre_k.cpu_trap_frame.view().view()[cpu_id],
-        final(krnl).cpu_fp.view().view()[cpu_id as int] == pre_k.cpu_fp.view().view()[cpu_id as int],
+        final(krnl).cpu_fp.view().view().spec_index(cpu_id as int) == pre_k.cpu_fp.view().view().spec_index(cpu_id as int),
         held_cpus_unchanged(pre_k.cpu_arr, final(krnl).cpu_arr, &pre_lctx),
         forall|p: RwLockProcessPtr| #![trigger pre_lctx.process_lock_map().dom().contains(p)] pre_lctx.process_lock_map().dom().contains(p) && killer_prc_ptr != Some(p) ==> {
             let before = pre_k.prc_mp.spec_index(p);
@@ -380,7 +380,7 @@ fn release_killed_thread_waiting_caller(
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == pre_k.cpu_hw_cr3_pcid[cpu_id as int].view(),
         final(krnl).cpu_op.view().view()[cpu_id as int] == pre_k.cpu_op.view().view()[cpu_id as int],
         pre_k.cpu_trap_frame.view().view().dom().contains(cpu_id) ==> final(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) && final(krnl).cpu_trap_frame.view().view()[cpu_id] == pre_k.cpu_trap_frame.view().view()[cpu_id],
-        final(krnl).cpu_fp.view().view()[cpu_id as int] == pre_k.cpu_fp.view().view()[cpu_id as int],
+        final(krnl).cpu_fp.view().view().spec_index(cpu_id as int) == pre_k.cpu_fp.view().view().spec_index(cpu_id as int),
         held_cpus_unchanged(pre_k.cpu_arr, final(krnl).cpu_arr, &pre_lctx),
         forall|p: RwLockProcessPtr| #![trigger pre_lctx.process_lock_map().dom().contains(p)] pre_lctx.process_lock_map().dom().contains(p) && killer_prc_ptr != Some(p) ==> {
             let before = pre_k.prc_mp.spec_index(p);

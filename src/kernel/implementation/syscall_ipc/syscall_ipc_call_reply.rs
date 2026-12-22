@@ -157,7 +157,7 @@ verus! {
             cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, cpu_id); thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, callee_ptr);
             assert({
                 &&& krnl.thrd_mp.spec_index(callee_ptr).view().uses_fp == krnl.cpu_arr.spec_index(cpu_id).view().view().view().fp_on
-                &&& fp_state_wf(krnl.cpu_fp.view().view()[cpu_id as int])
+                &&& fp_state_wf(krnl.cpu_fp.view().view().spec_index(cpu_id as int))
                 &&& page_ptr_valid(caller_ptr)
                 &&& page_ptr_valid(callee_ptr)
                 &&& krnl.thrd_mp.spec_index(caller_ptr).view().fp_area.addr() == thread_fp_area_addr(caller_ptr)

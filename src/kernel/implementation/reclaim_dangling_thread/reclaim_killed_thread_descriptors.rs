@@ -63,7 +63,7 @@ fn release_killed_thread_descriptor(
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
         old(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) ==> final(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) && final(krnl).cpu_trap_frame.view().view()[cpu_id] == old(krnl).cpu_trap_frame.view().view()[cpu_id],
-        final(krnl).cpu_fp.view().view()[cpu_id as int] == old(krnl).cpu_fp.view().view()[cpu_id as int],
+        final(krnl).cpu_fp.view().view().spec_index(cpu_id as int) == old(krnl).cpu_fp.view().view().spec_index(cpu_id as int),
         held_cpus_unchanged(old(krnl).cpu_arr, final(krnl).cpu_arr, old(lctx)),
         forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)] old(lctx).process_lock_map().dom().contains(p) && killer_prc_ptr != Some(p) ==> {
             let before = old(krnl).prc_mp.spec_index(p);
@@ -313,7 +313,7 @@ pub(super) fn release_killed_thread_descriptors(
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
         old(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) ==> final(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) && final(krnl).cpu_trap_frame.view().view()[cpu_id] == old(krnl).cpu_trap_frame.view().view()[cpu_id],
-        final(krnl).cpu_fp.view().view()[cpu_id as int] == old(krnl).cpu_fp.view().view()[cpu_id as int],
+        final(krnl).cpu_fp.view().view().spec_index(cpu_id as int) == old(krnl).cpu_fp.view().view().spec_index(cpu_id as int),
         held_cpus_unchanged(old(krnl).cpu_arr, final(krnl).cpu_arr, old(lctx)),
         forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)] old(lctx).process_lock_map().dom().contains(p) && killer_prc_ptr != Some(p) ==> {
             let before = old(krnl).prc_mp.spec_index(p);
@@ -397,7 +397,7 @@ pub(super) fn release_killed_thread_descriptors(
             krnl.cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
             krnl.cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
             old(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) ==> krnl.cpu_trap_frame.view().view().dom().contains(cpu_id) && krnl.cpu_trap_frame.view().view()[cpu_id] == old(krnl).cpu_trap_frame.view().view()[cpu_id],
-            krnl.cpu_fp.view().view()[cpu_id as int] == old(krnl).cpu_fp.view().view()[cpu_id as int],
+            krnl.cpu_fp.view().view().spec_index(cpu_id as int) == old(krnl).cpu_fp.view().view().spec_index(cpu_id as int),
             held_cpus_unchanged(old(krnl).cpu_arr, krnl.cpu_arr, old(lctx)),
             forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)] old(lctx).process_lock_map().dom().contains(p) && killer_prc_ptr != Some(p) ==> {
                 let before = old(krnl).prc_mp.spec_index(p);

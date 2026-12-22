@@ -30,7 +30,7 @@ pub(super) fn ipc_block_thread_on_endpoint(
         cpu_arr.inv(),
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == lctx.cpu_id(),
-        cpu_op.view()[cpu_id as int] is InStep,
+        cpu_op.view().spec_index(cpu_id as int) is InStep,
         cpu_arr.typed_lock_map_aligned(lctx.cpu_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
         cpu_arr.spec_index(cpu_id).view().is_init(),
@@ -39,7 +39,7 @@ pub(super) fn ipc_block_thread_on_endpoint(
         cpu_lock_perm.view().token() == cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         old(thread_map).spec_index(thrd_ptr).view().uses_fp ==> {
             &&& cpu_arr.spec_index(cpu_id).view().view().view().fp_on
-            &&& fp_state_wf(cpu_fp.view()[cpu_id as int])
+            &&& fp_state_wf(cpu_fp.view().spec_index(cpu_id as int))
             &&& page_ptr_valid(thrd_ptr)
         },
     ensures
@@ -66,7 +66,7 @@ pub(super) fn ipc_block_thread_on_endpoint(
         final(thread_map).spec_index(thrd_ptr).view().uses_fp == old(thread_map).spec_index(thrd_ptr).view().uses_fp,
         final(thread_map).spec_index(thrd_ptr).view().fp_area.addr() == old(thread_map).spec_index(thrd_ptr).view().fp_area.addr(),
         ret.2 == old(thread_map).spec_index(thrd_ptr).view().uses_fp,
-        ret.2 ==> final(thread_map).spec_index(thrd_ptr).view().fp_area.valid() && final(thread_map).spec_index(thrd_ptr).view().fp_area.view() == cpu_fp.view()[cpu_id as int],
+        ret.2 ==> final(thread_map).spec_index(thrd_ptr).view().fp_area.valid() && final(thread_map).spec_index(thrd_ptr).view().fp_area.view() == cpu_fp.view().spec_index(cpu_id as int),
         !ret.2 ==> final(thread_map).spec_index(thrd_ptr).view().fp_area == old(thread_map).spec_index(thrd_ptr).view().fp_area,
         ret.0 == final(thread_map).spec_index(thrd_ptr).view().edp_linkedlist_node.addr(),
         ret.1.view().is_init(),

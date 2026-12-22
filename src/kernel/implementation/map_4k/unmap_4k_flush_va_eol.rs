@@ -36,7 +36,7 @@ pub(super) open spec fn flush_pagetable_tlbs_va_range_eol_loop_framing(pre: Kern
         &&& s.cpu_arr.spec_index(local_cpu).view().view().view().current_thrd == Some(thrd_ptr)
         &&& s.cpu_op.view().view()[local_cpu as int] == pre.cpu_op.view().view()[local_cpu as int]
         &&& pre.cpu_trap_frame.view().view().dom().contains(local_cpu) ==> s.cpu_trap_frame.view().view()[local_cpu] == pre.cpu_trap_frame.view().view()[local_cpu]
-        &&& s.cpu_fp.view().view()[local_cpu as int] == pre.cpu_fp.view().view()[local_cpu as int]
+        &&& s.cpu_fp.view().view().spec_index(local_cpu as int) == pre.cpu_fp.view().view().spec_index(local_cpu as int)
         &&& s.pt_mp.dom().contains(pagetable)
         &&& s.pt_mp.spec_index(pagetable).view() == pre.pt_mp.spec_index(pagetable).view()
         &&& s.pt_mp.spec_index(pagetable).locked_by_thread(held.thread_id())
@@ -95,7 +95,7 @@ pub(super) proof fn flush_pagetable_tlbs_va_range_eol_flush_step(pre: KernelK, m
             &&& s.cpu_arr.spec_index(local_cpu).view().view().view().current_thrd == Some(thrd_ptr)
             &&& s.cpu_op.view().view()[local_cpu as int] == pre.cpu_op.view().view()[local_cpu as int]
             &&& pre.cpu_trap_frame.view().view().dom().contains(local_cpu) ==> s.cpu_trap_frame.view().view()[local_cpu] == pre.cpu_trap_frame.view().view()[local_cpu]
-            &&& s.cpu_fp.view().view()[local_cpu as int] == pre.cpu_fp.view().view()[local_cpu as int]
+            &&& s.cpu_fp.view().view().spec_index(local_cpu as int) == pre.cpu_fp.view().view().spec_index(local_cpu as int)
             &&& s.pt_mp.dom().contains(pagetable)
             &&& s.pt_mp.spec_index(pagetable).view() == pre.pt_mp.spec_index(pagetable).view()
             &&& s.pt_mp.spec_index(pagetable).locked_by_thread(held.thread_id())
@@ -198,7 +198,7 @@ pub(super) proof fn flush_pagetable_tlbs_va_range_eol_exit(pre: KernelK, cur: Ke
             &&& s.cpu_arr.spec_index(local_cpu).view().view().view().current_thrd == Some(thrd_ptr)
             &&& s.cpu_op.view().view()[local_cpu as int] == pre.cpu_op.view().view()[local_cpu as int]
             &&& pre.cpu_trap_frame.view().view().dom().contains(local_cpu) ==> s.cpu_trap_frame.view().view()[local_cpu] == pre.cpu_trap_frame.view().view()[local_cpu]
-            &&& s.cpu_fp.view().view()[local_cpu as int] == pre.cpu_fp.view().view()[local_cpu as int]
+            &&& s.cpu_fp.view().view().spec_index(local_cpu as int) == pre.cpu_fp.view().view().spec_index(local_cpu as int)
             &&& s.pt_mp.dom().contains(pagetable)
             &&& s.pt_mp.spec_index(pagetable).view() == pre.pt_mp.spec_index(pagetable).view()
             &&& s.pt_mp.spec_index(pagetable).locked_by_thread(pre_lctx.thread_id())

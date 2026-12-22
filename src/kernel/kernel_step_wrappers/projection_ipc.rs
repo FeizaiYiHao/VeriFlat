@@ -672,7 +672,7 @@ pub proof fn kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_ste
                     _ => t.trap_frame.view()->Some_0,
                 },
                 fp: if t.uses_fp && !(t.state is KILLED) && !(t.state is ZOMBIE) {
-                    Some(match t.state { ThreadState::RUNNING { cpu_id } => pre.cpu_fp.view().view()[cpu_id as int], _ => t.fp_area.view() })
+                    Some(match t.state { ThreadState::RUNNING { cpu_id } => pre.cpu_fp.view().view().spec_index(cpu_id as int), _ => t.fp_area.view() })
                 } else { None },
                 syscall_progress: t.syscall_progress.view(), being_killed: thread.being_killed(),
             })

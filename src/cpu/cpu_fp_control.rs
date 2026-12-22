@@ -38,12 +38,12 @@ impl CpuFpControl {
             self.on(),
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == lctx.cpu_id(),
-            cpu_op.view()[cpu_id as int] is InStep,
+            cpu_op.view().spec_index(cpu_id as int) is InStep,
             area_addr == old(area).addr(),
         ensures
             final(area).addr() == old(area).addr(),
             final(area).valid(),
-            final(area).view() == cpu_fp.view()[cpu_id as int],
+            final(area).view() == cpu_fp.view().spec_index(cpu_id as int),
     {
         unsafe {
             if FP_SAVE_COMPACTED.load(core::sync::atomic::Ordering::Relaxed) {
@@ -61,7 +61,7 @@ impl CpuFpControl {
             !old(self).on(),
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == lctx.cpu_id(),
-            cpu_op.view()[cpu_id as int] is InStep,
+            cpu_op.view().spec_index(cpu_id as int) is InStep,
         ensures
             final(self).on(),
     { unsafe { core::arch::asm!("clts", options(nomem, nostack, preserves_flags)); } }
@@ -76,7 +76,7 @@ impl CpuFpControl {
             area_addr == area.addr(),
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == lctx.cpu_id(),
-            cpu_op.view()[cpu_id as int] is InStep,
+            cpu_op.view().spec_index(cpu_id as int) is InStep,
         ensures
             final(cpu_fp).view() == old(cpu_fp).view().update(cpu_id as int, area.view()),
     { unsafe { core::arch::asm!("xrstor64 [{}]", in(reg) area_addr, in("eax") u32::MAX, in("edx") u32::MAX, options(nostack, preserves_flags)); } }
@@ -89,7 +89,7 @@ impl CpuFpControl {
             old(self).on(),
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == lctx.cpu_id(),
-            cpu_op.view()[cpu_id as int] is InStep,
+            cpu_op.view().spec_index(cpu_id as int) is InStep,
         ensures
             !final(self).on(),
             final(cpu_fp).view() == old(cpu_fp).view().update(cpu_id as int, fp_init_state()),

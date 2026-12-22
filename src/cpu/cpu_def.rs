@@ -550,7 +550,7 @@ impl CpuLockedArray {
             old(self).spec_index(cpu_id).view().view().wf(),
             old(self).spec_index(cpu_id).view().view().view().state is Running,
             old(self).spec_index(cpu_id).view().view().view().fp_on == enabled,
-            cpu_op.view()[cpu_id as int] is InStep,
+            cpu_op.view().spec_index(cpu_id as int) is InStep,
             cpu_lock_perm.view().state() is WriteLock,
             cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
             cpu_lock_perm.view().token() == old(self).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
@@ -899,7 +899,7 @@ impl CpuLockedArray {
             self.inv(),
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == lctx.cpu_id(),
-            cpu_op.view()[cpu_id as int] is InStep,
+            cpu_op.view().spec_index(cpu_id as int) is InStep,
             self.typed_lock_map_aligned(lctx.cpu_lock_map(), lctx.thread_id()),
             typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
             self.spec_index(cpu_id).view().is_init(),
@@ -909,7 +909,7 @@ impl CpuLockedArray {
             old(thread).inv(),
             old(thread).uses_fp ==> {
                 &&& self.spec_index(cpu_id).view().view().view().fp_on
-                &&& fp_state_wf(cpu_fp.view()[cpu_id as int])
+                &&& fp_state_wf(cpu_fp.view().spec_index(cpu_id as int))
                 &&& page_ptr_valid(thrd_ptr)
                 &&& old(thread).fp_area.addr() == thread_fp_area_addr(thrd_ptr)
             },
@@ -918,7 +918,7 @@ impl CpuLockedArray {
             final(thread).inv(),
             *final(thread) == (Thread { fp_area: final(thread).fp_area, ..*old(thread) }),
             final(thread).fp_area.addr() == old(thread).fp_area.addr(),
-            ret ==> final(thread).fp_area.valid() && final(thread).fp_area.view() == cpu_fp.view()[cpu_id as int],
+            ret ==> final(thread).fp_area.valid() && final(thread).fp_area.view() == cpu_fp.view().spec_index(cpu_id as int),
             !ret ==> *final(thread) == *old(thread),
     {
         let uses_fp = thread.uses_fp;
@@ -941,7 +941,7 @@ impl CpuLockedArray {
             old(self).inv(),
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == lctx.cpu_id(),
-            cpu_op.view()[cpu_id as int] is InStep,
+            cpu_op.view().spec_index(cpu_id as int) is InStep,
             old(self).typed_lock_map_aligned(lctx.cpu_lock_map(), lctx.thread_id()),
             typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
             old(self).spec_index(cpu_id).view().is_init(),

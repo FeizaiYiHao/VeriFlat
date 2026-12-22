@@ -41,7 +41,7 @@ pub(super) open spec fn ipc_block_current_eof_transition_framing(
     &&& thread_after.view().trap_frame.addr() == thread_before.view().trap_frame.addr()
     &&& thread_after.view().trap_frame.view() == Some(pre.cpu_trap_frame.view().view()[cpu_id].value())
     &&& thread_after.view().fp_area.addr() == thread_before.view().fp_area.addr()
-    &&& thread_before.view().uses_fp ==> thread_after.view().fp_area.valid() && thread_after.view().fp_area.view() == pre.cpu_fp.view().view()[cpu_id as int]
+    &&& thread_before.view().uses_fp ==> thread_after.view().fp_area.valid() && thread_after.view().fp_area.view() == pre.cpu_fp.view().view().spec_index(cpu_id as int)
     &&& !thread_before.view().uses_fp ==> thread_after.view().fp_area == thread_before.view().fp_area
     &&& post.edp_mp.unchanged_except(&pre.edp_mp, edp_ptr)
     &&& endpoint_after.is_init() == endpoint_before.is_init()

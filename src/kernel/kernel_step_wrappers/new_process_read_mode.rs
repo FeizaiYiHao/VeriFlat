@@ -135,7 +135,7 @@ pub proof fn kernel_cpu_process_thread_endpoint_wlocked_pagetable_rlocked_implie
                 owning_ctn: t.owning_ctn, owning_prc: t.owning_prc, last_cpu: t.last_cpu, quota_4k: t.quota_4k, quota_2m: t.quota_2m, quota_1g: t.quota_1g,
                 edp_descriptors: t.edp_descriptors.view(), blocking_edp_ptr: t.blocking_edp_ptr, ipc_payload: t.ipc_payload, pager_edp_idx: t.pager_edp_idx, pending_ret: t.pending_ret,
                 regs: match t.state { ThreadState::RUNNING { cpu_id } => if pre.cpu_op.view().view()[cpu_id as int] is User { pre.cpu_regs.view().view()[cpu_id as int] } else { pre.cpu_trap_frame.view().view()[cpu_id].value() }, _ => t.trap_frame.view()->Some_0 },
-                fp: if t.uses_fp && !(t.state is KILLED) && !(t.state is ZOMBIE) { Some(match t.state { ThreadState::RUNNING { cpu_id } => pre.cpu_fp.view().view()[cpu_id as int], _ => t.fp_area.view() }) } else { None },
+                fp: if t.uses_fp && !(t.state is KILLED) && !(t.state is ZOMBIE) { Some(match t.state { ThreadState::RUNNING { cpu_id } => pre.cpu_fp.view().view().spec_index(cpu_id as int), _ => t.fp_area.view() }) } else { None },
                 syscall_progress: t.syscall_progress.view(), being_killed: thread.being_killed(),
             })
             &&& edp_ptr is Some ==> old_u.edp_mp.spec_index(edp_ptr->Some_0).lock_state == pre.edp_mp.spec_index(edp_ptr->Some_0).lock_state_u()

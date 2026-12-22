@@ -112,7 +112,7 @@ pub fn reclaim_dangling_thread(
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> final(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view() == old(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view(),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> final(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] == old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int],
         old(krnl).cpu_trap_frame.view().view().dom().contains(old(lctx).cpu_id()) ==> final(krnl).cpu_trap_frame.view().view().dom().contains(old(lctx).cpu_id()) && final(krnl).cpu_trap_frame.view().view()[old(lctx).cpu_id()] == old(krnl).cpu_trap_frame.view().view()[old(lctx).cpu_id()],
-        final(krnl).cpu_fp.view().view()[old(lctx).cpu_id() as int] == old(krnl).cpu_fp.view().view()[old(lctx).cpu_id() as int],
+        final(krnl).cpu_fp.view().view().spec_index(old(lctx).cpu_id() as int) == old(krnl).cpu_fp.view().view().spec_index(old(lctx).cpu_id() as int),
 {
     broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
     proof {

@@ -397,7 +397,7 @@ pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, po
     &&& post.thrd_mp.spec_index(caller_thrd_ptr).view().fp_area.addr() == pre.thrd_mp.spec_index(caller_thrd_ptr).view().fp_area.addr()
     &&& pre.thrd_mp.spec_index(caller_thrd_ptr).view().uses_fp ==> {
         &&& post.thrd_mp.spec_index(caller_thrd_ptr).view().fp_area.valid()
-        &&& post.thrd_mp.spec_index(caller_thrd_ptr).view().fp_area.view() == pre.cpu_fp.view().view()[cpu_id as int]
+        &&& post.thrd_mp.spec_index(caller_thrd_ptr).view().fp_area.view() == pre.cpu_fp.view().view().spec_index(cpu_id as int)
     }
     &&& !pre.thrd_mp.spec_index(caller_thrd_ptr).view().uses_fp ==> post.thrd_mp.spec_index(caller_thrd_ptr).view().fp_area == pre.thrd_mp.spec_index(caller_thrd_ptr).view().fp_area
     &&& post.edp_mp.dom() == pre.edp_mp.dom()
@@ -576,7 +576,7 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
                 ..before.view()
             })
             &&& after.view().fp_area.addr() == before.view().fp_area.addr()
-            &&& before.view().uses_fp ==> after.view().fp_area.valid() && after.view().fp_area.view() == pre.cpu_fp.view().view()[cpu_id as int]
+            &&& before.view().uses_fp ==> after.view().fp_area.valid() && after.view().fp_area.view() == pre.cpu_fp.view().view().spec_index(cpu_id as int)
             &&& !before.view().uses_fp ==> after.view().fp_area == before.view().fp_area
             &&& !after.view().edp_linkedlist_node.is_init()
             &&& after.view().edp_linkedlist_node.addr() == before.view().edp_linkedlist_node.addr()

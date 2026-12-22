@@ -88,7 +88,7 @@ pub(super) open spec fn cpu_went_off_eof_transition_framing(
                 fp_area: after.view().fp_area, ..before.view()
             })
             &&& after.view().fp_area.addr() == before.view().fp_area.addr()
-            &&& before.view().uses_fp ==> after.view().fp_area.valid() && after.view().fp_area.view() == pre.cpu_fp.view().view()[cpu_id as int]
+            &&& before.view().uses_fp ==> after.view().fp_area.valid() && after.view().fp_area.view() == pre.cpu_fp.view().view().spec_index(cpu_id as int)
             &&& !before.view().uses_fp ==> after.view().fp_area == before.view().fp_area
             &&& after.view().sched_linkedlist_node.addr() == before.view().sched_linkedlist_node.addr()
             &&& !after.view().sched_linkedlist_node.is_init()

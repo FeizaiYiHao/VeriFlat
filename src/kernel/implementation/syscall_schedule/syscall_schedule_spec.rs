@@ -98,7 +98,7 @@ pub open spec fn scheduler_context_switch_eof_transition_framing(pre: KernelK, p
                 sched_linkedlist_node: after.view().sched_linkedlist_node, fp_area: after.view().fp_area, ..before.view()
             })
             &&& after.view().fp_area.addr() == before.view().fp_area.addr()
-            &&& (previous == Some(ptr) && before.view().uses_fp ==> after.view().fp_area.valid() && after.view().fp_area.view() == pre.cpu_fp.view().view()[cpu_id as int])
+            &&& (previous == Some(ptr) && before.view().uses_fp ==> after.view().fp_area.valid() && after.view().fp_area.view() == pre.cpu_fp.view().view().spec_index(cpu_id as int))
             &&& (!(previous == Some(ptr) && before.view().uses_fp) ==> after.view().fp_area == before.view().fp_area)
             &&& after.view().sched_linkedlist_node.addr() == before.view().sched_linkedlist_node.addr()
             &&& after.view().sched_linkedlist_node.is_init() == (ptr == next_thrd_ptr)

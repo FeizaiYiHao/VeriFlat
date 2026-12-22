@@ -411,7 +411,7 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
         cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, cpu_id); if current_thread is Some { thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, current_thread.unwrap()); }
         assert({
             &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().fp_on == (current_thread is Some && krnl.thrd_mp.spec_index(current_thread.unwrap()).view().uses_fp)
-            &&& fp_state_wf(krnl.cpu_fp.view().view()[cpu_id as int])
+            &&& fp_state_wf(krnl.cpu_fp.view().view().spec_index(cpu_id as int))
             &&& current_thread is Some ==> page_ptr_valid(current_thread.unwrap())
         }) by {
             thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); cpu_fp_wf_at(krnl.cpu_fp.view().view(), krnl.cpu_arr, cpu_id); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id);

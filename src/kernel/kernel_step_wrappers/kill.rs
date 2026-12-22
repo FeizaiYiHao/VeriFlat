@@ -259,7 +259,7 @@ pub proof fn kernel_scheduled_thread_killed_implies_u_step(
                 ctn_mp: pre.ctn_mp.insert(ctn_ptr, ContainerU {
                     run_queues: container.run_queues.update(shard as int, container.run_queues[shard as int].remove_value(thrd_ptr)), ..container
                 }),
-                thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, pending_ret: None, fp: None, ..pre.thrd_mp[thrd_ptr] }),
+                thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, pending_ret: None, fp: None, ..pre.thrd_mp.spec_index(thrd_ptr) }),
                 ..pre
             })
         }),
@@ -316,7 +316,7 @@ pub proof fn kernel_endpoint_waiter_killed_implies_u_step(before: &KernelK, afte
             let pre = kernel_k_to_kernel_u(*before);
             kernel_k_to_kernel_u(*after) == (KernelU {
                 edp_mp: pre.edp_mp.insert(edp_ptr, EndpointU { queue: pre.edp_mp[edp_ptr].queue.remove_value(thrd_ptr), ..pre.edp_mp[edp_ptr] }),
-                thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, blocking_edp_ptr: None, fp: None, ..pre.thrd_mp[thrd_ptr] }),
+                thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, blocking_edp_ptr: None, fp: None, ..pre.thrd_mp.spec_index(thrd_ptr) }),
                 ..pre
             })
         }),
@@ -373,7 +373,7 @@ pub proof fn kernel_running_thread_cpu_to_idle_implies_u_step(before: &KernelK, 
             let pre = kernel_k_to_kernel_u(*before);
             kernel_k_to_kernel_u(*after) == (KernelU {
                 cpu_arr: pre.cpu_arr.update(remote_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[remote_cpu_id as int] }),
-                thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, fp: None, ..pre.thrd_mp[thrd_ptr] }),
+                thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, fp: None, ..pre.thrd_mp.spec_index(thrd_ptr) }),
                 cpu_tlb: cpu_tlb_to_u(*after),
                 ..pre
             })
@@ -448,7 +448,7 @@ pub proof fn kernel_running_thread_to_zombie_implies_u_step(before: &KernelK, af
             let pre = kernel_k_to_kernel_u(*before);
             kernel_k_to_kernel_u(*after) == (KernelU {
                 cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[cpu_id as int] }),
-                thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, fp: None, ..pre.thrd_mp[thrd_ptr] }),
+                thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, fp: None, ..pre.thrd_mp.spec_index(thrd_ptr) }),
                 cpu_tlb: cpu_tlb_to_u(*after),
                 ..pre
             })
