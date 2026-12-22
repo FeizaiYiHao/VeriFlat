@@ -994,6 +994,13 @@ pub(super) proof fn kernel_ipc_rendezvous_fields_implies_u_step(
     if pre.prc_mp.dom().contains(pre.thrd_mp.spec_index(caller_thrd_ptr).view().owning_prc) { kernel_process_user_projection_at(pre, pre.thrd_mp.spec_index(caller_thrd_ptr).view().owning_prc); }
     if pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(peer_thrd_ptr).view().owning_ctn) { kernel_container_user_projection_at(pre, pre.thrd_mp.spec_index(peer_thrd_ptr).view().owning_ctn); }
     if let Some((transfer_cpu_id, receiver)) = cpu_transfer { kernel_cpu_user_projection_at(pre, transfer_cpu_id); if pre.thrd_mp.dom().contains(receiver) { kernel_thread_user_projection_at(pre, receiver); } }
+    kernel_ipc_rendezvous_fields_implies_u_cpu_array(pre, post, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer);
+    kernel_ipc_rendezvous_fields_implies_u_container_map(pre, post, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer);
+    kernel_ipc_rendezvous_fields_implies_u_process_map(pre, post, pci_transfer);
+    kernel_ipc_rendezvous_fields_implies_u_iommu_root_table(pre, post, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer);
+    kernel_ipc_rendezvous_fields_implies_u_thread_map(pre, post, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer);
+    kernel_ipc_rendezvous_fields_implies_u_endpoint_map(pre, post, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     if let Some((bdf, sender, receiver)) = pci_transfer {
         let old_did = match pre.prc_mp.spec_index(sender).view().it_ptr { Some(t) => pre.it_mp.spec_index(t).view().did, None => None };
         if pre.prc_mp.dom().contains(sender) {
@@ -1007,13 +1014,6 @@ pub(super) proof fn kernel_ipc_rendezvous_fields_implies_u_step(
             iommu_tlb_subset_of_cacheable_implies_iommu_tlb_subset_of_cacheable_u(post, old_did->Some_0, post.iommu_tlb.spec_index(old_did->Some_0));
         }
     }
-    kernel_ipc_rendezvous_fields_implies_u_cpu_array(pre, post, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer);
-    kernel_ipc_rendezvous_fields_implies_u_container_map(pre, post, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer);
-    kernel_ipc_rendezvous_fields_implies_u_process_map(pre, post, pci_transfer);
-    kernel_ipc_rendezvous_fields_implies_u_iommu_root_table(pre, post, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer);
-    kernel_ipc_rendezvous_fields_implies_u_thread_map(pre, post, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer);
-    kernel_ipc_rendezvous_fields_implies_u_endpoint_map(pre, post, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer);
-    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
 }
 
 /// The rendezvous fields project to the cpu array with only a handed-over cpu moved to the receiver's container.
