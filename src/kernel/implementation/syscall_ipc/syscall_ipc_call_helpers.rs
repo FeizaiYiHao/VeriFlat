@@ -182,6 +182,72 @@ pub(super) fn ipc_handoff_switch_to_thread(
     (switched_pcid, Ghost(before_switch), Tracked(needflush_perm))
 }
 
+/// Releases the `(cpu_id, pcid)` needflush entry a handoff write-locked when it switched to the PCID `switched_pcid`; with `None`
+/// nothing is held and nothing changes.
+#[inline(always)]
+pub(super) fn ipc_handoff_unlock_switched_needflush(
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, switched_pcid: Option<Pcid>, Tracked(needflush_perm): Tracked<Option<LockPerm>>,
+)
+    requires
+        old(krnl).inv(),
+        index_valid(NUM_CPUS, cpu_id),
+        old(lctx).lock_phase() is Release,
+        typed_lock_maps_aligned(old(krnl), old(lctx)),
+        old(lctx).pcid_needflush_lock_map().dom() =~= match switched_pcid { Some(pcid) => set![(cpu_id, pcid)], None => Set::empty() },
+        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
+        switched_pcid matches Some(pcid) ==> {
+            &&& pcid_valid(pcid)
+            &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid
+            &&& typed_lock_map_contains_mode(old(lctx).pcid_needflush_lock_map(), (cpu_id, pcid), TypedLockMode::Write)
+            &&& needflush_perm matches Some(perm) && perm.state() is WriteLock && perm.thread_id() == old(lctx).thread_id()
+            &&& needflush_perm.unwrap().token() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id
+        },
+    ensures
+        final(krnl).inv(),
+        kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
+        kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
+        typed_lock_maps_aligned(final(krnl), final(lctx)),
+        *final(krnl) == (KernelK { pcid_needflush: final(krnl).pcid_needflush, ..*old(krnl) }),
+        forall|c: CpuId, p: Pcid| #![trigger final(krnl).pcid_needflush.spec_index(c, p)] #![trigger old(krnl).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) ==> {
+            &&& final(krnl).pcid_needflush.spec_index(c, p).view() == old(krnl).pcid_needflush.spec_index(c, p).view()
+            &&& ((c != cpu_id || switched_pcid != Some(p)) ==> final(krnl).pcid_needflush.spec_index(c, p) == old(krnl).pcid_needflush.spec_index(c, p))
+        },
+        final(lctx).cpu_id() == old(lctx).cpu_id(),
+        final(lctx).thread_id() == old(lctx).thread_id(),
+        final(lctx).lock_phase() is Release,
+        final(lctx).pcid_needflush_lock_map().dom() =~= Set::empty(),
+        final(lctx).page_lock_map() == old(lctx).page_lock_map(),
+        final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
+        final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
+        final(lctx).container_lock_map() == old(lctx).container_lock_map(),
+        final(lctx).process_lock_map() == old(lctx).process_lock_map(),
+        final(lctx).thread_lock_map() == old(lctx).thread_lock_map(),
+        final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
+        final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
+        final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
+        final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
+        final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
+        final(lctx).pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map(),
+        final(lctx).iommu_table_lock_map() == old(lctx).iommu_table_lock_map(),
+        final(lctx).iommu_root_table_lock_map() == old(lctx).iommu_root_table_lock_map(),
+        final(lctx).allocator_4k_lock_maps() == old(lctx).allocator_4k_lock_maps(),
+        final(lctx).allocator_2m_lock_maps() == old(lctx).allocator_2m_lock_maps(),
+        final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
+{
+    if let Some(pcid) = switched_pcid {
+        let tracked perm = needflush_perm.tracked_unwrap();
+        krnl.wunlock_pcid_needflush(cpu_id, pcid, Tracked(&mut *lctx), Tracked(perm));
+    }
+    proof {
+        if switched_pcid is None {
+            kernel_cpu_process_thread_nonlock_fields_unchanged_for_equal(&*old(krnl), &*krnl); kernel_endpoint_nonlock_fields_unchanged_for_equal(old(krnl).edp_mp, krnl.edp_mp);
+            kernel_container_nonlock_fields_and_quotas_unchanged_for_equal(&*old(krnl), &*krnl);
+        }
+    }
+}
+
 /// Releases the callee-pcid needflush (when the handoff switched to the callee's PCID `switched_pcid`), callee, caller, endpoint, and
 /// cpu locks after the call handoff `locked_k` → `*old(krnl)` summarized by `ipc_call_handoff_eof_transition_framing`, where `locked_k` is
 /// `entry_k` with that needflush entry write-locked, and records the call-handoff step from `steps.snapshot_k()`.
@@ -363,10 +429,7 @@ pub(super) fn ipc_call_handoff_release_and_end_step(
         final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
 {
     hide(typed_lock_maps_aligned);
-    if let Some(pcid) = switched_pcid {
-        let tracked perm = needflush_perm.tracked_unwrap();
-        krnl.wunlock_pcid_needflush(cpu_id, pcid, Tracked(&mut *lctx), Tracked(perm));
-    }
+    ipc_handoff_unlock_switched_needflush(krnl, Tracked(&mut *lctx), cpu_id, switched_pcid, Tracked(needflush_perm));
     krnl.wunlock_thread(callee_ptr, Tracked(&mut *lctx), Tracked(callee_lock_perm));
     krnl.wunlock_thread(caller_ptr, Tracked(&mut *lctx), Tracked(caller_lock_perm));
     krnl.wunlock_endpoint(edp_ptr, Tracked(&mut *lctx), Tracked(endpoint_lock_perm));
@@ -575,10 +638,7 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
         final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
 {
     hide(typed_lock_maps_aligned);
-    if let Some(pcid) = switched_pcid {
-        let tracked perm = needflush_perm.tracked_unwrap();
-        krnl.wunlock_pcid_needflush(cpu_id, pcid, Tracked(&mut *lctx), Tracked(perm));
-    }
+    ipc_handoff_unlock_switched_needflush(krnl, Tracked(&mut *lctx), cpu_id, switched_pcid, Tracked(needflush_perm));
     krnl.wunlock_thread(caller_ptr, Tracked(&mut *lctx), Tracked(caller_lock_perm));
     krnl.wunlock_thread(callee_ptr, Tracked(&mut *lctx), Tracked(callee_lock_perm));
     krnl.wunlock_endpoint(edp_ptr, Tracked(&mut *lctx), Tracked(endpoint_lock_perm));
