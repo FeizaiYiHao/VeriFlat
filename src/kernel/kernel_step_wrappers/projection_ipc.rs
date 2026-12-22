@@ -161,15 +161,102 @@ pub proof fn kernel_thread_dequeued_and_locks_changed_implies_u_step(
     assert(pre.thrd_mp.dom().contains(current_thrd_ptr) && pre.thrd_mp[current_thrd_ptr].syscall_progress == entry.thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()) by {
         reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged);
     };
-    assert_seqs_equal!(post.cpu_arr == pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: after.cpu_op.view().view()[cpu_id as int], ..pre.cpu_arr[cpu_id as int] }), i => {
-        if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(before, i as usize); kernel_cpu_projection_at(after, i as usize); }
-        reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
-    });
+    kernel_thread_dequeued_and_locks_changed_implies_u_cpu_array(before, entry, after, lctx, cpu_id, current_thrd_ptr, peer_thrd_ptr, channel_edp_ptr, channel_held);
     kernel_thread_dequeued_and_locks_changed_implies_u_thread_map(before, entry, after, current_thrd_ptr, peer_thrd_ptr, cpu_id);
     kernel_thread_dequeued_and_locks_changed_implies_u_endpoint_map(before, entry, after, channel_edp_ptr, channel_held, cpu_id);
     kernel_thread_dequeued_implies_u_container_map(before, entry, after);
     kernel_thread_dequeued_implies_u_process_map(before, entry, after, lctx);
     kernel_cpu_tlbs_and_nonlock_fields_unchanged_implies_u_cpu_tlb_eq(before, entry); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(entry, after);
+}
+
+/// The dequeue-and-lock fields project to the cpu array with only cpu `cpu_id` write-locked and its running state taken
+/// from `after`.
+proof fn kernel_thread_dequeued_and_locks_changed_implies_u_cpu_array(
+    before: &KernelK, entry: &KernelK, after: &KernelK, lctx: &LocalContext, cpu_id: CpuId,
+    current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, channel_edp_ptr: RwLockEndpointPtr, channel_held: bool,
+)
+    requires
+        after.inv(),
+        typed_lock_maps_aligned(after, lctx),
+        lctx.cpu_id() == cpu_id,
+        before.cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
+        forall|i: CpuId| #![trigger after.cpu_op.view().view()[i as int]] index_valid(NUM_CPUS, i) && i != cpu_id ==> after.cpu_op.view().view()[i as int] == before.cpu_op.view().view()[i as int],
+        (after.cpu_op.view().view()[cpu_id as int] is User) == (before.cpu_op.view().view()[cpu_id as int] is User),
+        entry.thrd_mp.dom().contains(current_thrd_ptr),
+        entry.thrd_mp.dom().contains(peer_thrd_ptr),
+        current_thrd_ptr != peer_thrd_ptr,
+        kernel_cpu_process_thread_nonlock_fields_unchanged(before, entry),
+        kernel_container_nonlock_fields_and_quotas_unchanged(before, entry),
+        kernel_endpoint_nonlock_fields_unchanged(before.edp_mp, entry.edp_mp),
+        before.irt.view().owners() == entry.irt.view().owners(),
+        before.irt.view().iommu_roots() == entry.irt.view().iommu_roots(),
+        before.cpu_tlb.view() == entry.cpu_tlb.view(),
+        before.iommu_tlb.view() == entry.iommu_tlb.view(),
+        *after == (KernelK { thrd_mp: after.thrd_mp, edp_mp: after.edp_mp, ..*entry }),
+        after.thrd_mp.dom() == entry.thrd_mp.dom(),
+        forall|t: RwLockThreadPtr| #![trigger after.thrd_mp.spec_index(t)] entry.thrd_mp.dom().contains(t) && t != current_thrd_ptr && t != peer_thrd_ptr ==>
+            after.thrd_mp.spec_index(t) == entry.thrd_mp.spec_index(t),
+        after.thrd_mp.spec_index(current_thrd_ptr).view() == (Thread {
+            syscall_progress: after.thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress, ..entry.thrd_mp.spec_index(current_thrd_ptr).view()
+        }),
+        after.thrd_mp.spec_index(current_thrd_ptr).being_killed() == entry.thrd_mp.spec_index(current_thrd_ptr).being_killed(),
+        !(entry.thrd_mp.spec_index(peer_thrd_ptr).view().state is RUNNING),
+        !(entry.thrd_mp.spec_index(peer_thrd_ptr).view().state is KILLED),
+        !(entry.thrd_mp.spec_index(peer_thrd_ptr).view().state is ZOMBIE),
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().non_ipc_fields_unchanged(&entry.thrd_mp.spec_index(peer_thrd_ptr).view()),
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().state == (ThreadState::IPC_TRANSIT { partner: current_thrd_ptr, wait: if entry.thrd_mp.spec_index(peer_thrd_ptr).view().state is SENDING { IpcWait::Send } else { IpcWait::Receive } }),
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_edp_ptr is None,
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().caller == entry.thrd_mp.spec_index(peer_thrd_ptr).view().caller,
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().callee == entry.thrd_mp.spec_index(peer_thrd_ptr).view().callee,
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().ipc_payload == entry.thrd_mp.spec_index(peer_thrd_ptr).view().ipc_payload,
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().pager_edp_idx == entry.thrd_mp.spec_index(peer_thrd_ptr).view().pager_edp_idx,
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().pending_ret == entry.thrd_mp.spec_index(peer_thrd_ptr).view().pending_ret,
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().trap_frame == entry.thrd_mp.spec_index(peer_thrd_ptr).view().trap_frame,
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().uses_fp == entry.thrd_mp.spec_index(peer_thrd_ptr).view().uses_fp,
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().fp_area == entry.thrd_mp.spec_index(peer_thrd_ptr).view().fp_area,
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress == entry.thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress,
+        after.thrd_mp.spec_index(peer_thrd_ptr).being_killed() == entry.thrd_mp.spec_index(peer_thrd_ptr).being_killed(),
+        after.edp_mp.unchanged_except(&entry.edp_mp, channel_edp_ptr),
+        after.edp_mp.spec_index(channel_edp_ptr).view() == (Endpoint { queue: after.edp_mp.spec_index(channel_edp_ptr).view().queue, ..entry.edp_mp.spec_index(channel_edp_ptr).view() }),
+        after.edp_mp.spec_index(channel_edp_ptr).view().queue.view() == entry.edp_mp.spec_index(channel_edp_ptr).view().queue.view().skip(1),
+        after.edp_mp.spec_index(channel_edp_ptr).being_killed() == entry.edp_mp.spec_index(channel_edp_ptr).being_killed(),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.thread_lock_map(), peer_thrd_ptr, TypedLockMode::Write),
+        forall|p: RwLockContainerPtr| #![trigger after.ctn_mp.spec_index(p)] before.ctn_mp.dom().contains(p) && after.ctn_mp.dom().contains(p) ==> {
+            &&& after.ctn_mp.spec_index(p).locking_thread() == before.ctn_mp.spec_index(p).locking_thread()
+            &&& after.ctn_mp.spec_index(p).write_owner_u() == before.ctn_mp.spec_index(p).write_owner_u()
+        },
+        forall|p: RwLockProcessPtr| #![trigger after.prc_mp.spec_index(p)] before.prc_mp.dom().contains(p) && after.prc_mp.dom().contains(p) ==>
+            after.prc_mp.spec_index(p).locking_thread() == before.prc_mp.spec_index(p).locking_thread(),
+        forall|p: RwLockThreadPtr| #![trigger after.thrd_mp.spec_index(p)] before.thrd_mp.dom().contains(p) && after.thrd_mp.dom().contains(p) && p != current_thrd_ptr && p != peer_thrd_ptr ==>
+            after.thrd_mp.spec_index(p).locking_thread() == before.thrd_mp.spec_index(p).locking_thread(),
+        forall|p: RwLockEndpointPtr| #![trigger after.edp_mp.spec_index(p)] before.edp_mp.dom().contains(p) && after.edp_mp.dom().contains(p) && !(channel_held && p == channel_edp_ptr) ==>
+            after.edp_mp.spec_index(p).locking_thread() == before.edp_mp.spec_index(p).locking_thread(),
+        channel_held ==> typed_lock_map_contains_mode(lctx.endpoint_lock_map(), channel_edp_ptr, TypedLockMode::Write),
+        forall|p: RwLockPageTableRoot| #![trigger after.pt_mp.spec_index(p)] before.pt_mp.dom().contains(p) && after.pt_mp.dom().contains(p) ==>
+            after.pt_mp.spec_index(p).locking_thread() == before.pt_mp.spec_index(p).locking_thread()
+                && whole_pagetable(after.pt_mp, after.pt_lower.view(), p).lower.pt_window_locks == whole_pagetable(before.pt_mp, before.pt_lower.view(), p).lower.pt_window_locks,
+        forall|p: RwLockPageTableRoot| #![trigger after.it_mp.spec_index(p)] before.it_mp.dom().contains(p) && after.it_mp.dom().contains(p) ==>
+            after.it_mp.spec_index(p).locking_thread() == before.it_mp.spec_index(p).locking_thread(),
+        forall|i: CpuId| #![trigger after.cpu_arr.spec_index(i)] index_valid(NUM_CPUS, i) && i != cpu_id ==>
+            after.cpu_arr.spec_index(i).value.locking_thread() == before.cpu_arr.spec_index(i).value.locking_thread(),
+    ensures
+        ({
+            let pre = kernel_k_to_kernel_u(*before);
+            kernel_k_to_kernel_u(*after).cpu_arr == pre.cpu_arr.update(cpu_id as int, CpuU {
+                lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: after.cpu_op.view().view()[cpu_id as int], ..pre.cpu_arr[cpu_id as int]
+            })
+        }),
+{
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    let pre = kernel_k_to_kernel_u(*before);
+    let post = kernel_k_to_kernel_u(*after);
+    assert(index_valid(NUM_CPUS, cpu_id) && after.cpu_arr.spec_index(cpu_id).value.wlocked_by_thread(lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
+    assert_seqs_equal!(post.cpu_arr == pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: after.cpu_op.view().view()[cpu_id as int], ..pre.cpu_arr[cpu_id as int] }), i => {
+        if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(before, i as usize); kernel_cpu_projection_at(after, i as usize); }
+        reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
+    });
 }
 
 /// Write-locking both threads, recording the running thread's progress, and moving the channel head into transit with
