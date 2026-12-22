@@ -375,6 +375,32 @@ pub proof fn mmap_1g_leaf_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId,
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(mmap_1g_leaf_step_pre); reveal(mmap_1g_leaf_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
 
+/// The view of `b` after a `mmap_1g_leaf` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn mmap_1g_leaf_post_view(v: DomainView, cpu_id: CpuId, choice: StepChoice) -> DomainView {
+    let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
+    let thread = v.threads[thrd_ptr];
+    let process = v.processes[thread.owning_prc];
+    let pagetable = process.pt->Some_0;
+    let progress = thread.syscall_progress->Some_0;
+    let va = progress->Mmap1g_range.view()[progress->Mmap1g_mapped as int];
+    DomainView {
+        processes: v.processes.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { mapping_1g: pagetable.mapping_1g.insert(va, choice->Entry_0), ..pagetable }), ..process }),
+        threads: v.threads.insert(thrd_ptr, ThreadU { quota_1g: (thread.quota_1g - 1) as usize, syscall_progress: mmap_1g_progress_after_leaf(thread.syscall_progress), ..thread }), ..v
+    }
+}
+
+/// The view of `b` after a `mmap_1g_leaf` step on a cpu of `b` is `mmap_1g_leaf_post_view` of its view before.
+pub proof fn mmap_1g_leaf_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        mmap_1g_leaf_step_pre(u, cpu_id), mmap_1g_leaf_step(u, n, cpu_id),
+    ensures domain_view(n, b) == mmap_1g_leaf_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::Mmap1gLeaf, u, n, cpu_id, b)),
+{
+    assert(domain_view(n, b) =~~= mmap_1g_leaf_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::Mmap1gLeaf, u, n, cpu_id, b))) by { reveal(mmap_1g_leaf_post_view); reveal(mmap_1g_leaf_step_pre); reveal(mmap_1g_leaf_step); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// Equal views of `b` and the same 1G mmap leaf step, taken by a cpu of `b` in both states and installing the same entry, give
 /// equal views of `b` afterwards.
 pub proof fn mmap_1g_leaf_steps_from_equal_views_and_entry_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
@@ -389,24 +415,10 @@ pub proof fn mmap_1g_leaf_steps_from_equal_views_and_entry_implies_equal_views(u
         peer_objects_agree(StepLabel::Mmap1gLeaf, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView, choice: StepChoice| {
-        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
-        let thread = v.threads[thrd_ptr];
-        let process = v.processes[thread.owning_prc];
-        let pagetable = process.pt->Some_0;
-        let progress = thread.syscall_progress->Some_0;
-        let va = progress->Mmap1g_range.view()[progress->Mmap1g_mapped as int];
-        DomainView {
-            processes: v.processes.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { mapping_1g: pagetable.mapping_1g.insert(va, choice->Entry_0), ..pagetable }), ..process }),
-            threads: v.threads.insert(thrd_ptr, ThreadU { quota_1g: (thread.quota_1g - 1) as usize, syscall_progress: mmap_1g_progress_after_leaf(thread.syscall_progress), ..thread }), ..v
-        }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::Mmap1gLeaf, u1, n1, cpu_id, b))) by {
-        reveal(mmap_1g_leaf_step_pre); reveal(mmap_1g_leaf_step); reveal(kernel_u_cpu_ownership_wf);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::Mmap1gLeaf, u2, n2, cpu_id, b))) by {
-        reveal(mmap_1g_leaf_step_pre); reveal(mmap_1g_leaf_step); reveal(kernel_u_cpu_ownership_wf);
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    mmap_1g_leaf_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    mmap_1g_leaf_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `mmap_1g_leaf_step_lr` preserves isolation.
@@ -446,6 +458,31 @@ pub proof fn mmap_1g_exit_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId,
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(mmap_1g_exit_step_pre); reveal(mmap_1g_exit_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
 
+/// The view of `b` after a `mmap_1g_exit` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn mmap_1g_exit_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let cpu = v.cpus[cpu_id as int]->Some_0;
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let thread = v.threads[thrd_ptr];
+    let process = v.processes[thread.owning_prc];
+    DomainView {
+        cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu })),
+        threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }),
+        processes: v.processes.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { lock_state: LockStateU::Unlocked, ..process.pt->Some_0 }), ..process }), ..v
+    }
+}
+
+/// The view of `b` after a `mmap_1g_exit` step on a cpu of `b` is `mmap_1g_exit_post_view` of its view before.
+pub proof fn mmap_1g_exit_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        mmap_1g_exit_step_pre(u, cpu_id), mmap_1g_exit_step(u, n, cpu_id),
+    ensures domain_view(n, b) == mmap_1g_exit_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= mmap_1g_exit_post_view(domain_view(u, b), cpu_id)) by { reveal(mmap_1g_exit_post_view); reveal(mmap_1g_exit_step_pre); reveal(mmap_1g_exit_step); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// Equal views of `b` and the same 1G mmap exit step, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn mmap_1g_exit_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
     cpu_id: CpuId, b: RwLockContainerPtr)
@@ -459,23 +496,10 @@ pub proof fn mmap_1g_exit_steps_from_equal_views_implies_equal_views(u1: KernelU
         peer_objects_agree(StepLabel::Mmap1gExit, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let cpu = v.cpus[cpu_id as int]->Some_0;
-        let thrd_ptr = cpu.current_thrd->Some_0;
-        let thread = v.threads[thrd_ptr];
-        let process = v.processes[thread.owning_prc];
-        DomainView {
-            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu })),
-            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }),
-            processes: v.processes.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { lock_state: LockStateU::Unlocked, ..process.pt->Some_0 }), ..process }), ..v
-        }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(mmap_1g_exit_step_pre); reveal(mmap_1g_exit_step); reveal(kernel_u_cpu_ownership_wf);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(mmap_1g_exit_step_pre); reveal(mmap_1g_exit_step); reveal(kernel_u_cpu_ownership_wf);
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    mmap_1g_exit_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    mmap_1g_exit_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `mmap_1g_exit_step_lr` preserves isolation.

@@ -199,6 +199,42 @@ pub proof fn share_caller_4k_exit_step_lr(old_u: KernelU, new_u: KernelU, cpu_id
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(share_caller_4k_exit_step_pre); reveal(share_caller_4k_exit_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf); }
 
+/// The view of `b` after a `share_caller_4k_exit` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn share_caller_4k_exit_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let cpu = v.cpus[cpu_id as int]->Some_0;
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let thread = v.threads[thrd_ptr];
+    let caller_ptr = thread.caller->Some_0;
+    let progress = thread.syscall_progress->Some_0;
+    let target = v.threads[caller_ptr].owning_prc;
+    let sp = v.processes[thread.owning_prc];
+    let tp = v.processes[target];
+    let st = sp.pt->Some_0;
+    let tt = tp.pt->Some_0;
+    DomainView {
+        threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread })
+            .insert(caller_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..v.threads[caller_ptr] }),
+        processes: v.processes.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU {
+            lock_state: st.lock_state.without_reader(cpu_id), pt_window_locks: pagetable_window_locks_after_unlocking_range(st.pt_window_locks, progress->Share4k_source_range), ..st
+        }), ..sp }).insert(target, ProcessU { pt: Some(PageTableU {
+            lock_state: tt.lock_state.without_reader(cpu_id), pt_window_locks: pagetable_window_locks_after_unlocking_range(tt.pt_window_locks, progress->Share4k_target_range), ..tt
+        }), ..tp }),
+        cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu })), ..v
+    }
+}
+
+/// The view of `b` after a `share_caller_4k_exit` step on a cpu of `b` is `share_caller_4k_exit_post_view` of its view before.
+pub proof fn share_caller_4k_exit_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        share_caller_4k_exit_step_pre(u, cpu_id), share_caller_4k_exit_step(u, n, cpu_id),
+    ensures domain_view(n, b) == share_caller_4k_exit_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= share_caller_4k_exit_post_view(domain_view(u, b), cpu_id)) by { reveal(share_caller_4k_exit_post_view); reveal(share_caller_4k_exit_step_pre); reveal(share_caller_4k_exit_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf); };
+}
+
 /// Equal views of `b` and the same caller-share exit, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn share_caller_4k_exit_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
     requires
@@ -211,30 +247,10 @@ pub proof fn share_caller_4k_exit_steps_from_equal_views_implies_equal_views(u1:
         peer_objects_agree(StepLabel::ShareCaller4kExit, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let cpu = v.cpus[cpu_id as int]->Some_0;
-        let thrd_ptr = cpu.current_thrd->Some_0;
-        let thread = v.threads[thrd_ptr];
-        let caller_ptr = thread.caller->Some_0;
-        let progress = thread.syscall_progress->Some_0;
-        let target = v.threads[caller_ptr].owning_prc;
-        let sp = v.processes[thread.owning_prc];
-        let tp = v.processes[target];
-        let st = sp.pt->Some_0;
-        let tt = tp.pt->Some_0;
-        DomainView {
-            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread })
-                .insert(caller_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..v.threads[caller_ptr] }),
-            processes: v.processes.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU {
-                lock_state: st.lock_state.without_reader(cpu_id), pt_window_locks: pagetable_window_locks_after_unlocking_range(st.pt_window_locks, progress->Share4k_source_range), ..st
-            }), ..sp }).insert(target, ProcessU { pt: Some(PageTableU {
-                lock_state: tt.lock_state.without_reader(cpu_id), pt_window_locks: pagetable_window_locks_after_unlocking_range(tt.pt_window_locks, progress->Share4k_target_range), ..tt
-            }), ..tp }),
-            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu })), ..v
-        }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(share_caller_4k_exit_step_pre); reveal(share_caller_4k_exit_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(share_caller_4k_exit_step_pre); reveal(share_caller_4k_exit_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf); };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    share_caller_4k_exit_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    share_caller_4k_exit_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `share_caller_4k_exit_step_lr` preserves isolation.

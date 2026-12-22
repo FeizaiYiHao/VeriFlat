@@ -417,6 +417,42 @@ pub proof fn thread_exit_drop_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: Cp
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(thread_exit_drop_step_pre); reveal(thread_exit_drop_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); }
 
+/// The view of `b` after a `thread_exit_drop` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn thread_exit_drop_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
+    let thread = v.threads[thrd_ptr];
+    let index = thread_exit_first_held_descriptor(thread.edp_descriptors, thread.syscall_progress->Some_0->ThreadExit_next as int);
+    thread_exit_descriptor_dropped_view(v, thrd_ptr, index, ThreadU {
+        edp_descriptors: thread.edp_descriptors.update(index, None), syscall_progress: Some(SyscallProgress::ThreadExit { next: (index + 1) as EndpointIdx }), ..thread
+    })
+}
+
+/// The view of `b` after a `thread_exit_drop` step on a cpu of `b` is `thread_exit_drop_post_view` of its view before.
+pub proof fn thread_exit_drop_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u), kernel_u_ownership_wf(n),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        thread_exit_drop_step_pre(u, cpu_id), thread_exit_drop_step(u, n, cpu_id),
+    ensures domain_view(n, b) == thread_exit_drop_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= thread_exit_drop_post_view(domain_view(u, b), cpu_id)) by {
+        reveal(thread_exit_drop_post_view); let thrd_ptr = u.cpu_arr[cpu_id as int].current_thrd->Some_0;
+        let thread = u.thrd_mp[thrd_ptr];
+        let next = thread.syscall_progress->Some_0->ThreadExit_next as int;
+        let index = thread_exit_first_held_descriptor(thread.edp_descriptors, next);
+        reveal(thread_exit_drop_step_pre); reveal(thread_exit_drop_step); reveal(kernel_u_cpu_ownership_wf);
+        thread_exit_first_held_descriptor_implies_earlier_descriptors_empty(thread.edp_descriptors, next);
+        if index >= thread.edp_descriptors.len() {
+            assert(thread.edp_descriptors.update(index, None) =~= thread.edp_descriptors); reveal(kernel_u_endpoint_ownership_wf);
+            assert(n.thrd_mp[thrd_ptr].edp_descriptors[(index as EndpointIdx) as int] is Some);
+        }
+        thread_exit_descriptor_dropped_implies_domain_view_is_dropped_view(u, n, b, thrd_ptr, index, ThreadU {
+            edp_descriptors: thread.edp_descriptors.update(index, None), syscall_progress: Some(SyscallProgress::ThreadExit { next: (index + 1) as EndpointIdx }), ..thread
+        });
+    };
+}
+
 /// Equal views of `b` and the same descriptor drop, taken by a cpu of `b` in both states, give equal views of `b` afterwards: the
 /// exiting thread drops its first held descriptor at or after its recorded position.
 pub proof fn thread_exit_drop_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -431,46 +467,11 @@ pub proof fn thread_exit_drop_steps_from_equal_views_implies_equal_views(u1: Ker
         peer_objects_agree(StepLabel::ThreadExitDrop, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
-        let thread = v.threads[thrd_ptr];
-        let index = thread_exit_first_held_descriptor(thread.edp_descriptors, thread.syscall_progress->Some_0->ThreadExit_next as int);
-        thread_exit_descriptor_dropped_view(v, thrd_ptr, index, ThreadU {
-            edp_descriptors: thread.edp_descriptors.update(index, None), syscall_progress: Some(SyscallProgress::ThreadExit { next: (index + 1) as EndpointIdx }), ..thread
-        })
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int])); assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
     assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
     assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        let thrd_ptr = u1.cpu_arr[cpu_id as int].current_thrd->Some_0;
-        let thread = u1.thrd_mp[thrd_ptr];
-        let next = thread.syscall_progress->Some_0->ThreadExit_next as int;
-        let index = thread_exit_first_held_descriptor(thread.edp_descriptors, next);
-        reveal(thread_exit_drop_step_pre); reveal(thread_exit_drop_step); reveal(kernel_u_cpu_ownership_wf);
-        thread_exit_first_held_descriptor_implies_earlier_descriptors_empty(thread.edp_descriptors, next);
-        if index >= thread.edp_descriptors.len() {
-            assert(thread.edp_descriptors.update(index, None) =~= thread.edp_descriptors); reveal(kernel_u_endpoint_ownership_wf);
-            assert(n1.thrd_mp[thrd_ptr].edp_descriptors[(index as EndpointIdx) as int] is Some);
-        }
-        thread_exit_descriptor_dropped_implies_domain_view_is_dropped_view(u1, n1, b, thrd_ptr, index, ThreadU {
-            edp_descriptors: thread.edp_descriptors.update(index, None), syscall_progress: Some(SyscallProgress::ThreadExit { next: (index + 1) as EndpointIdx }), ..thread
-        });
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        let thrd_ptr = u2.cpu_arr[cpu_id as int].current_thrd->Some_0;
-        let thread = u2.thrd_mp[thrd_ptr];
-        let next = thread.syscall_progress->Some_0->ThreadExit_next as int;
-        let index = thread_exit_first_held_descriptor(thread.edp_descriptors, next);
-        reveal(thread_exit_drop_step_pre); reveal(thread_exit_drop_step); reveal(kernel_u_cpu_ownership_wf);
-        thread_exit_first_held_descriptor_implies_earlier_descriptors_empty(thread.edp_descriptors, next);
-        if index >= thread.edp_descriptors.len() {
-            assert(thread.edp_descriptors.update(index, None) =~= thread.edp_descriptors); reveal(kernel_u_endpoint_ownership_wf);
-            assert(n2.thrd_mp[thrd_ptr].edp_descriptors[(index as EndpointIdx) as int] is Some);
-        }
-        thread_exit_descriptor_dropped_implies_domain_view_is_dropped_view(u2, n2, b, thrd_ptr, index, ThreadU {
-            edp_descriptors: thread.edp_descriptors.update(index, None), syscall_progress: Some(SyscallProgress::ThreadExit { next: (index + 1) as EndpointIdx }), ..thread
-        });
-    };
+    thread_exit_drop_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    thread_exit_drop_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `thread_exit_drop_step_lr` preserves isolation.
@@ -508,6 +509,42 @@ pub proof fn thread_exit_release_step_lr(old_u: KernelU, new_u: KernelU, cpu_id:
     };
 }
 
+/// The view of `b` after a `thread_exit_release` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn thread_exit_release_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
+    let thread = v.threads[thrd_ptr];
+    let index = thread_exit_first_held_descriptor(thread.edp_descriptors, thread.syscall_progress->Some_0->ThreadExit_next as int);
+    thread_exit_endpoint_released_view(v, thrd_ptr, index, ThreadU {
+        edp_descriptors: thread.edp_descriptors.update(index, None), syscall_progress: Some(SyscallProgress::ThreadExit { next: (index + 1) as EndpointIdx }), ..thread
+    })
+}
+
+/// The view of `b` after a `thread_exit_release` step on a cpu of `b` is `thread_exit_release_post_view` of its view before.
+pub proof fn thread_exit_release_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u), kernel_u_ownership_wf(n),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        thread_exit_drop_step_pre(u, cpu_id), thread_exit_release_step(u, n, cpu_id),
+    ensures domain_view(n, b) == thread_exit_release_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= thread_exit_release_post_view(domain_view(u, b), cpu_id)) by {
+        reveal(thread_exit_release_post_view); let thrd_ptr = u.cpu_arr[cpu_id as int].current_thrd->Some_0;
+        let thread = u.thrd_mp[thrd_ptr];
+        let next = thread.syscall_progress->Some_0->ThreadExit_next as int;
+        let index = thread_exit_first_held_descriptor(thread.edp_descriptors, next);
+        reveal(thread_exit_drop_step_pre); reveal(thread_exit_release_step); reveal(kernel_u_endpoint_released); reveal(kernel_u_cpu_ownership_wf);
+        thread_exit_first_held_descriptor_implies_earlier_descriptors_empty(thread.edp_descriptors, next);
+        if index >= thread.edp_descriptors.len() {
+            assert(thread.edp_descriptors.update(index, None) =~= thread.edp_descriptors); reveal(kernel_u_endpoint_ownership_wf);
+            assert(n.thrd_mp[thrd_ptr].edp_descriptors[(index as EndpointIdx) as int] is Some);
+        }
+        thread_exit_endpoint_released_implies_domain_view_is_released_view(u, n, b, thrd_ptr, index, ThreadU {
+            edp_descriptors: thread.edp_descriptors.update(index, None), syscall_progress: Some(SyscallProgress::ThreadExit { next: (index + 1) as EndpointIdx }), ..thread
+        });
+    };
+}
+
 /// Equal views of `b` and the same endpoint release, taken by a cpu of `b` in both states, give equal views of `b` afterwards: the
 /// exiting thread releases its first held descriptor at or after its recorded position, the only one naming its endpoint.
 pub proof fn thread_exit_release_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -522,46 +559,11 @@ pub proof fn thread_exit_release_steps_from_equal_views_implies_equal_views(u1: 
         peer_objects_agree(StepLabel::ThreadExitRelease, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
-        let thread = v.threads[thrd_ptr];
-        let index = thread_exit_first_held_descriptor(thread.edp_descriptors, thread.syscall_progress->Some_0->ThreadExit_next as int);
-        thread_exit_endpoint_released_view(v, thrd_ptr, index, ThreadU {
-            edp_descriptors: thread.edp_descriptors.update(index, None), syscall_progress: Some(SyscallProgress::ThreadExit { next: (index + 1) as EndpointIdx }), ..thread
-        })
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int])); assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
     assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
     assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        let thrd_ptr = u1.cpu_arr[cpu_id as int].current_thrd->Some_0;
-        let thread = u1.thrd_mp[thrd_ptr];
-        let next = thread.syscall_progress->Some_0->ThreadExit_next as int;
-        let index = thread_exit_first_held_descriptor(thread.edp_descriptors, next);
-        reveal(thread_exit_drop_step_pre); reveal(thread_exit_release_step); reveal(kernel_u_endpoint_released); reveal(kernel_u_cpu_ownership_wf);
-        thread_exit_first_held_descriptor_implies_earlier_descriptors_empty(thread.edp_descriptors, next);
-        if index >= thread.edp_descriptors.len() {
-            assert(thread.edp_descriptors.update(index, None) =~= thread.edp_descriptors); reveal(kernel_u_endpoint_ownership_wf);
-            assert(n1.thrd_mp[thrd_ptr].edp_descriptors[(index as EndpointIdx) as int] is Some);
-        }
-        thread_exit_endpoint_released_implies_domain_view_is_released_view(u1, n1, b, thrd_ptr, index, ThreadU {
-            edp_descriptors: thread.edp_descriptors.update(index, None), syscall_progress: Some(SyscallProgress::ThreadExit { next: (index + 1) as EndpointIdx }), ..thread
-        });
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        let thrd_ptr = u2.cpu_arr[cpu_id as int].current_thrd->Some_0;
-        let thread = u2.thrd_mp[thrd_ptr];
-        let next = thread.syscall_progress->Some_0->ThreadExit_next as int;
-        let index = thread_exit_first_held_descriptor(thread.edp_descriptors, next);
-        reveal(thread_exit_drop_step_pre); reveal(thread_exit_release_step); reveal(kernel_u_endpoint_released); reveal(kernel_u_cpu_ownership_wf);
-        thread_exit_first_held_descriptor_implies_earlier_descriptors_empty(thread.edp_descriptors, next);
-        if index >= thread.edp_descriptors.len() {
-            assert(thread.edp_descriptors.update(index, None) =~= thread.edp_descriptors); reveal(kernel_u_endpoint_ownership_wf);
-            assert(n2.thrd_mp[thrd_ptr].edp_descriptors[(index as EndpointIdx) as int] is Some);
-        }
-        thread_exit_endpoint_released_implies_domain_view_is_released_view(u2, n2, b, thrd_ptr, index, ThreadU {
-            edp_descriptors: thread.edp_descriptors.update(index, None), syscall_progress: Some(SyscallProgress::ThreadExit { next: (index + 1) as EndpointIdx }), ..thread
-        });
-    };
+    thread_exit_release_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    thread_exit_release_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `thread_exit_release_step_lr` preserves isolation.
@@ -887,6 +889,28 @@ pub proof fn thread_exit_tlb_flush_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(kernel_u_cpu_ownership_wf); }
 
+/// The view of `b` after a `thread_exit_tlb_flush` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn thread_exit_tlb_flush_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let ctn_ptr = v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].owning_ctn;
+    let container = v.containers[ctn_ptr];
+    DomainView { containers: v.containers.insert(ctn_ptr, ContainerU { cpu_set_lock: container.cpu_set_lock.with_reader(cpu_id), ..container }), ..v }
+}
+
+/// The view of `b` after a `thread_exit_tlb_flush` step on a cpu of `b` is `thread_exit_tlb_flush_post_view` of its view before.
+pub proof fn thread_exit_tlb_flush_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        thread_exit_flush_step_pre(u, cpu_id), current_process_tlb_flush_step(u, n, cpu_id),
+    ensures domain_view(n, b) == thread_exit_tlb_flush_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= thread_exit_tlb_flush_post_view(domain_view(u, b), cpu_id)) by {
+        reveal(thread_exit_tlb_flush_post_view); reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
+        reveal(kernel_u_cpu_ownership_wf);
+    };
+}
+
 /// Equal views of `b` and the same reclaim TLB flush, taken by a cpu of `b` in both states, give equal views of `b` afterwards: only
 /// the cpu-set lock mode of the exiting thread's container changes in the view.
 pub proof fn thread_exit_tlb_flush_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -901,19 +925,10 @@ pub proof fn thread_exit_tlb_flush_steps_from_equal_views_implies_equal_views(u1
         peer_objects_agree(StepLabel::ThreadExitTlbFlush, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let ctn_ptr = v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].owning_ctn;
-        let container = v.containers[ctn_ptr];
-        DomainView { containers: v.containers.insert(ctn_ptr, ContainerU { cpu_set_lock: container.cpu_set_lock.with_reader(cpu_id), ..container }), ..v }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
-        reveal(kernel_u_cpu_ownership_wf);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
-        reveal(kernel_u_cpu_ownership_wf);
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    thread_exit_tlb_flush_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    thread_exit_tlb_flush_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `thread_exit_tlb_flush_step_lr` preserves isolation.
@@ -1143,6 +1158,45 @@ pub proof fn thread_exit_quota_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: C
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(thread_exit_return_quota_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_return_quota_step); reveal(kernel_u_cpu_ownership_wf); }
 
+/// The view of `b` after a `thread_exit_quota` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn thread_exit_quota_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
+    let thread = v.threads[thrd_ptr];
+    let process = v.processes[thread.owning_prc];
+    let container = v.containers[thread.owning_ctn];
+    let progress = thread_exit_quota_progress_after(thread.syscall_progress->Some_0);
+    DomainView {
+        containers: v.containers.insert(thread.owning_ctn, match progress->Some_0->ThreadExitQuota_returned {
+            PageSize::SZ4k => ContainerU { quota_4k: (container.quota_4k + process.quota_4k + thread.quota_4k) as usize, ..container },
+            PageSize::SZ2m => ContainerU { quota_2m: (container.quota_2m + process.quota_2m + thread.quota_2m) as usize, ..container },
+            PageSize::SZ1g => ContainerU { quota_1g: (container.quota_1g + process.quota_1g + thread.quota_1g) as usize, ..container },
+        }),
+        processes: v.processes.insert(thread.owning_prc, match progress->Some_0->ThreadExitQuota_returned {
+            PageSize::SZ4k => ProcessU { quota_4k: 0, ..process },
+            PageSize::SZ2m => ProcessU { quota_2m: 0, ..process },
+            PageSize::SZ1g => ProcessU { quota_1g: 0, ..process },
+        }),
+        threads: v.threads.insert(thrd_ptr, match progress->Some_0->ThreadExitQuota_returned {
+            PageSize::SZ4k => ThreadU { quota_4k: 0, syscall_progress: progress, ..thread },
+            PageSize::SZ2m => ThreadU { quota_2m: 0, syscall_progress: progress, ..thread },
+            PageSize::SZ1g => ThreadU { quota_1g: 0, syscall_progress: progress, ..thread },
+        }),
+        ..v
+    }
+}
+
+/// The view of `b` after a `thread_exit_quota` step on a cpu of `b` is `thread_exit_quota_post_view` of its view before.
+pub proof fn thread_exit_quota_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        thread_exit_return_quota_step_pre(u, cpu_id), thread_exit_return_quota_step(u, n, cpu_id),
+    ensures domain_view(n, b) == thread_exit_quota_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= thread_exit_quota_post_view(domain_view(u, b), cpu_id)) by { reveal(thread_exit_quota_post_view); reveal(thread_exit_return_quota_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_return_quota_step); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// Equal views of `b` and the same quota return, taken by a cpu of `b` in both states, give equal views of `b` afterwards: the size
 /// returned follows the exiting thread's recorded progress.
 pub proof fn thread_exit_quota_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -1157,37 +1211,10 @@ pub proof fn thread_exit_quota_steps_from_equal_views_implies_equal_views(u1: Ke
         peer_objects_agree(StepLabel::ThreadExitQuota, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
-        let thread = v.threads[thrd_ptr];
-        let process = v.processes[thread.owning_prc];
-        let container = v.containers[thread.owning_ctn];
-        let progress = thread_exit_quota_progress_after(thread.syscall_progress->Some_0);
-        DomainView {
-            containers: v.containers.insert(thread.owning_ctn, match progress->Some_0->ThreadExitQuota_returned {
-                PageSize::SZ4k => ContainerU { quota_4k: (container.quota_4k + process.quota_4k + thread.quota_4k) as usize, ..container },
-                PageSize::SZ2m => ContainerU { quota_2m: (container.quota_2m + process.quota_2m + thread.quota_2m) as usize, ..container },
-                PageSize::SZ1g => ContainerU { quota_1g: (container.quota_1g + process.quota_1g + thread.quota_1g) as usize, ..container },
-            }),
-            processes: v.processes.insert(thread.owning_prc, match progress->Some_0->ThreadExitQuota_returned {
-                PageSize::SZ4k => ProcessU { quota_4k: 0, ..process },
-                PageSize::SZ2m => ProcessU { quota_2m: 0, ..process },
-                PageSize::SZ1g => ProcessU { quota_1g: 0, ..process },
-            }),
-            threads: v.threads.insert(thrd_ptr, match progress->Some_0->ThreadExitQuota_returned {
-                PageSize::SZ4k => ThreadU { quota_4k: 0, syscall_progress: progress, ..thread },
-                PageSize::SZ2m => ThreadU { quota_2m: 0, syscall_progress: progress, ..thread },
-                PageSize::SZ1g => ThreadU { quota_1g: 0, syscall_progress: progress, ..thread },
-            }),
-            ..v
-        }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(thread_exit_return_quota_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_return_quota_step); reveal(kernel_u_cpu_ownership_wf);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(thread_exit_return_quota_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_return_quota_step); reveal(kernel_u_cpu_ownership_wf);
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    thread_exit_quota_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    thread_exit_quota_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `thread_exit_quota_step_lr` preserves isolation.
@@ -1226,6 +1253,33 @@ pub proof fn thread_exit_unlock_table_step_lr(old_u: KernelU, new_u: KernelU, cp
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(thread_exit_unlock_table_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_unlock_table_step); reveal(kernel_u_cpu_ownership_wf); }
 
+/// The view of `b` after a `thread_exit_unlock_table` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn thread_exit_unlock_table_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
+    let thread = v.threads[thrd_ptr];
+    let process = v.processes[thread.owning_prc];
+    DomainView {
+        threads: v.threads.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::ThreadExitTablesEmptied), ..thread }),
+        processes: v.processes.insert(thread.owning_prc, ProcessU {
+            pt: Some(PageTableU { lock_state: LockStateU::Unlocked, ..process.pt->Some_0 }),
+            it: match process.it { Some(t) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..t }), None => None }, ..process
+        }),
+        ..v
+    }
+}
+
+/// The view of `b` after a `thread_exit_unlock_table` step on a cpu of `b` is `thread_exit_unlock_table_post_view` of its view before.
+pub proof fn thread_exit_unlock_table_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        thread_exit_unlock_table_step_pre(u, cpu_id), thread_exit_unlock_table_step(u, n, cpu_id),
+    ensures domain_view(n, b) == thread_exit_unlock_table_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= thread_exit_unlock_table_post_view(domain_view(u, b), cpu_id)) by { reveal(thread_exit_unlock_table_post_view); reveal(thread_exit_unlock_table_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_unlock_table_step); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// Equal views of `b` and the same table unlocking, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn thread_exit_unlock_table_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
     b: RwLockContainerPtr)
@@ -1239,25 +1293,10 @@ pub proof fn thread_exit_unlock_table_steps_from_equal_views_implies_equal_views
         peer_objects_agree(StepLabel::ThreadExitUnlockTable, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
-        let thread = v.threads[thrd_ptr];
-        let process = v.processes[thread.owning_prc];
-        DomainView {
-            threads: v.threads.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::ThreadExitTablesEmptied), ..thread }),
-            processes: v.processes.insert(thread.owning_prc, ProcessU {
-                pt: Some(PageTableU { lock_state: LockStateU::Unlocked, ..process.pt->Some_0 }),
-                it: match process.it { Some(t) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..t }), None => None }, ..process
-            }),
-            ..v
-        }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(thread_exit_unlock_table_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_unlock_table_step); reveal(kernel_u_cpu_ownership_wf);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(thread_exit_unlock_table_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_unlock_table_step); reveal(kernel_u_cpu_ownership_wf);
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    thread_exit_unlock_table_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    thread_exit_unlock_table_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `thread_exit_unlock_table_step_lr` preserves isolation.

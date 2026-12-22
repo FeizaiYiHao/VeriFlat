@@ -151,6 +151,16 @@ pub proof fn kill_process_lock_dead_caller_step_iso(old_u: KernelU, new_u: Kerne
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
 
+/// The view of `b` after a `kill_process_lock_dead_caller` step on a cpu of `b` is its post view.
+pub proof fn kill_process_lock_dead_caller_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u), u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        labeled_step(StepLabel::KillProcessLockDeadCaller, u, n, cpu_id),
+    ensures domain_view(n, b) == kill_process_lock_dead_caller_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= kill_process_lock_dead_caller_post_view(domain_view(u, b), cpu_id)) by { reveal(kill_process_lock_dead_caller_step); kill_process_victim_and_caller_in_killer_domain(u, cpu_id, b); kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b); };
+}
+
 /// Equal views of `b` and the same lock of a dead caller by a process kill on a cpu of `b` give equal views of `b` afterwards.
 pub proof fn kill_process_lock_dead_caller_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
     b: RwLockContainerPtr)
@@ -160,12 +170,8 @@ pub proof fn kill_process_lock_dead_caller_steps_from_equal_views_implies_equal_
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= kill_process_lock_dead_caller_post_view(domain_view(u1, b), cpu_id)) by {
-        reveal(kill_process_lock_dead_caller_step); kill_process_victim_and_caller_in_killer_domain(u1, cpu_id, b); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
-    };
-    assert(domain_view(n2, b) =~~= kill_process_lock_dead_caller_post_view(domain_view(u2, b), cpu_id)) by {
-        reveal(kill_process_lock_dead_caller_step); kill_process_victim_and_caller_in_killer_domain(u2, cpu_id, b); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-    };
+    kill_process_lock_dead_caller_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_lock_dead_caller_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -562,6 +568,19 @@ pub proof fn thread_exit_dangling_caller_locked_step_iso(old_u: KernelU, new_u: 
     thread_exit_holders_shrunk_implies_isolated_preserved(old_u, new_u, a, b);
 }
 
+/// The view of `b` after a `thread_exit_dangling_caller_locked` step on a cpu of `b` is its post view.
+pub proof fn thread_exit_dangling_caller_locked_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u), u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        labeled_step(StepLabel::ThreadExitDanglingCallerLocked, u, n, cpu_id),
+    ensures domain_view(n, b) == thread_exit_dangling_caller_locked_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= thread_exit_dangling_caller_locked_post_view(domain_view(u, b), cpu_id)) by {
+        reveal(thread_exit_enter_step_pre); reveal(thread_exit_dangling_caller_locked_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf);
+        reveal(kernel_u_process_threads_wf); reveal(kernel_u_process_ownership_wf);
+    };
+}
+
 /// Equal views of `b` and the same exit lock step on a cpu of `b` give equal views of `b` afterwards.
 pub proof fn thread_exit_dangling_caller_locked_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
     b: RwLockContainerPtr)
@@ -571,14 +590,8 @@ pub proof fn thread_exit_dangling_caller_locked_steps_from_equal_views_implies_e
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= thread_exit_dangling_caller_locked_post_view(domain_view(u1, b), cpu_id)) by {
-        reveal(thread_exit_enter_step_pre); reveal(thread_exit_dangling_caller_locked_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf);
-        reveal(kernel_u_process_threads_wf); reveal(kernel_u_process_ownership_wf);
-    };
-    assert(domain_view(n2, b) =~~= thread_exit_dangling_caller_locked_post_view(domain_view(u2, b), cpu_id)) by {
-        reveal(thread_exit_enter_step_pre); reveal(thread_exit_dangling_caller_locked_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf);
-        reveal(kernel_u_process_threads_wf); reveal(kernel_u_process_ownership_wf);
-    };
+    thread_exit_dangling_caller_locked_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    thread_exit_dangling_caller_locked_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

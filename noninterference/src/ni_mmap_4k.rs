@@ -211,6 +211,30 @@ pub proof fn mmap_4k_directory_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: C
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(mmap_4k_directory_step_pre); reveal(mmap_4k_directory_step); reveal(kernel_u_cpu_ownership_wf); }
 
+/// The view of `b` after a `mmap_4k_directory` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn mmap_4k_directory_post_view(v: DomainView, cpu_id: CpuId, choice: StepChoice) -> DomainView {
+    let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
+    let thread = v.threads[thrd_ptr];
+    let process = v.processes[thread.owning_prc];
+    let table = process.pt->Some_0;
+    DomainView {
+        processes: v.processes.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { pt_window_locks: choice->Directory_1, ..table }), ..process }),
+        threads: v.threads.insert(thrd_ptr, ThreadU { quota_4k: (thread.quota_4k - 1) as usize, syscall_progress: Some(choice->Directory_0), ..thread }), ..v
+    }
+}
+
+/// The view of `b` after a `mmap_4k_directory` step on a cpu of `b` is `mmap_4k_directory_post_view` of its view before.
+pub proof fn mmap_4k_directory_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        mmap_4k_directory_step_pre(u, cpu_id), mmap_4k_directory_step(u, n, cpu_id),
+    ensures domain_view(n, b) == mmap_4k_directory_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::Map4kDirectory, u, n, cpu_id, b)),
+{
+    assert(domain_view(n, b) =~~= mmap_4k_directory_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::Map4kDirectory, u, n, cpu_id, b))) by { reveal(mmap_4k_directory_post_view); reveal(mmap_4k_directory_step_pre); reveal(mmap_4k_directory_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); };
+}
+
 /// Equal views of `b` and the same mmap directory step, taken by a cpu of `b` in both states and installing the same directory
 /// level and window locks, give equal views of `b` afterwards.
 pub proof fn mmap_4k_directory_steps_from_equal_views_and_directory_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
@@ -225,22 +249,10 @@ pub proof fn mmap_4k_directory_steps_from_equal_views_and_directory_implies_equa
         peer_objects_agree(StepLabel::Map4kDirectory, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView, choice: StepChoice| {
-        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
-        let thread = v.threads[thrd_ptr];
-        let process = v.processes[thread.owning_prc];
-        let table = process.pt->Some_0;
-        DomainView {
-            processes: v.processes.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { pt_window_locks: choice->Directory_1, ..table }), ..process }),
-            threads: v.threads.insert(thrd_ptr, ThreadU { quota_4k: (thread.quota_4k - 1) as usize, syscall_progress: Some(choice->Directory_0), ..thread }), ..v
-        }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::Map4kDirectory, u1, n1, cpu_id, b))) by {
-        reveal(mmap_4k_directory_step_pre); reveal(mmap_4k_directory_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::Map4kDirectory, u2, n2, cpu_id, b))) by {
-        reveal(mmap_4k_directory_step_pre); reveal(mmap_4k_directory_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    mmap_4k_directory_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    mmap_4k_directory_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `mmap_4k_directory_step_lr` preserves isolation.

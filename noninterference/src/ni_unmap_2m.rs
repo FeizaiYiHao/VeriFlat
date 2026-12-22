@@ -87,6 +87,33 @@ pub proof fn unmap_2m_leaf_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(unmap_2m_leaf_step_pre); reveal(unmap_2m_leaf_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
 
+/// The view of `b` after a `unmap_2m_leaf` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn unmap_2m_leaf_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
+    let thread = v.threads[thrd_ptr];
+    let process = v.processes[thread.owning_prc];
+    let table = process.pt->Some_0;
+    let progress = thread.syscall_progress->Some_0;
+    let range = progress->Unmap2m_range;
+    let unmapped = progress->Unmap2m_unmapped;
+    DomainView {
+        processes: v.processes.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { mapping_2m: table.mapping_2m.remove(range.view()[unmapped as int]), ..table }), ..process }),
+        threads: v.threads.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::Unmap2m { range, unmapped: (unmapped + 1) as usize, flushed: false }), ..thread }), ..v
+    }
+}
+
+/// The view of `b` after a `unmap_2m_leaf` step on a cpu of `b` is `unmap_2m_leaf_post_view` of its view before.
+pub proof fn unmap_2m_leaf_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        unmap_2m_leaf_step_pre(u, cpu_id), unmap_2m_leaf_step(u, n, cpu_id),
+    ensures domain_view(n, b) == unmap_2m_leaf_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= unmap_2m_leaf_post_view(domain_view(u, b), cpu_id)) by { reveal(unmap_2m_leaf_post_view); reveal(unmap_2m_leaf_step_pre); reveal(unmap_2m_leaf_step); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// Equal views of `b` and the same 2M unmap leaf, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn unmap_2m_leaf_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
     b: RwLockContainerPtr)
@@ -100,21 +127,10 @@ pub proof fn unmap_2m_leaf_steps_from_equal_views_implies_equal_views(u1: Kernel
         peer_objects_agree(StepLabel::Unmap2mLeaf, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
-        let thread = v.threads[thrd_ptr];
-        let process = v.processes[thread.owning_prc];
-        let table = process.pt->Some_0;
-        let progress = thread.syscall_progress->Some_0;
-        let range = progress->Unmap2m_range;
-        let unmapped = progress->Unmap2m_unmapped;
-        DomainView {
-            processes: v.processes.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { mapping_2m: table.mapping_2m.remove(range.view()[unmapped as int]), ..table }), ..process }),
-            threads: v.threads.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::Unmap2m { range, unmapped: (unmapped + 1) as usize, flushed: false }), ..thread }), ..v
-        }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(unmap_2m_leaf_step_pre); reveal(unmap_2m_leaf_step); reveal(kernel_u_cpu_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(unmap_2m_leaf_step_pre); reveal(unmap_2m_leaf_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    unmap_2m_leaf_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    unmap_2m_leaf_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `unmap_2m_leaf_step_lr` preserves isolation.
@@ -313,6 +329,26 @@ pub proof fn unmap_2m_refund_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf); }
 
+/// The view of `b` after a `unmap_2m_refund` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn unmap_2m_refund_post_view(v: DomainView, cpu_id: CpuId, choice: StepChoice) -> DomainView {
+    DomainView {
+    containers: Map::new(v.containers.dom(), |c: RwLockContainerPtr| ContainerU { quota_2m: choice->Quotas_0[c].1, ..v.containers[c] }),
+    threads: v.threads.insert(v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0, choice->Quotas_1->Some_0), ..v
+    }
+}
+
+/// The view of `b` after a `unmap_2m_refund` step on a cpu of `b` is `unmap_2m_refund_post_view` of its view before.
+pub proof fn unmap_2m_refund_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        unmap_2m_refund_step_pre(u, cpu_id), unmap_2m_refund_step(u, n, cpu_id),
+    ensures domain_view(n, b) == unmap_2m_refund_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::Unmap2mRefund, u, n, cpu_id, b)),
+{
+    assert(domain_view(n, b) =~~= unmap_2m_refund_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::Unmap2mRefund, u, n, cpu_id, b))) by { reveal(unmap_2m_refund_post_view); reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// Equal views of `b` and the same 2M unmap refund step, taken by a cpu of `b` in both states and leaving the same quotas to the
 /// containers of `b` and the same running thread, give equal views of `b` afterwards.
 pub proof fn unmap_2m_refund_steps_from_equal_views_and_quotas_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
@@ -327,17 +363,11 @@ pub proof fn unmap_2m_refund_steps_from_equal_views_and_quotas_implies_equal_vie
         peer_objects_agree(StepLabel::Unmap2mRefund, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView, choice: StepChoice| DomainView {
-        containers: Map::new(v.containers.dom(), |c: RwLockContainerPtr| ContainerU { quota_2m: choice->Quotas_0[c].1, ..v.containers[c] }),
-        threads: v.threads.insert(v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0, choice->Quotas_1->Some_0), ..v
-    };
     assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::Unmap2mRefund, u1, n1, cpu_id, b))) by {
-        reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_cpu_ownership_wf);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::Unmap2mRefund, u2, n2, cpu_id, b))) by {
-        reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_cpu_ownership_wf);
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    unmap_2m_refund_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    unmap_2m_refund_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `unmap_2m_refund_step_lr` preserves isolation.
@@ -366,6 +396,33 @@ pub proof fn unmap_2m_exit_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_exit_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
 
+/// The view of `b` after a `unmap_2m_exit` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn unmap_2m_exit_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let cpu = v.cpus[cpu_id as int]->Some_0;
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let thread = v.threads[thrd_ptr];
+    let process = v.processes[thread.owning_prc];
+    let table = process.pt->Some_0;
+    let windows = pagetable_window_locks_after_unlocking_range(table.pt_window_locks, thread.syscall_progress->Some_0->Unmap2m_range.covering_4k_range());
+    DomainView {
+        cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu })),
+        processes: v.processes.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { lock_state: table.lock_state.without_reader(cpu_id), pt_window_locks: windows, ..table }), ..process }),
+        threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }), ..v
+    }
+}
+
+/// The view of `b` after a `unmap_2m_exit` step on a cpu of `b` is `unmap_2m_exit_post_view` of its view before.
+pub proof fn unmap_2m_exit_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        unmap_2m_refund_step_pre(u, cpu_id), unmap_2m_exit_step(u, n, cpu_id),
+    ensures domain_view(n, b) == unmap_2m_exit_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= unmap_2m_exit_post_view(domain_view(u, b), cpu_id)) by { reveal(unmap_2m_exit_post_view); reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_exit_step); reveal(kernel_u_cpu_ownership_wf); };
+}
+
 /// Equal views of `b` and the same 2M unmap exit, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn unmap_2m_exit_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
     b: RwLockContainerPtr)
@@ -379,21 +436,10 @@ pub proof fn unmap_2m_exit_steps_from_equal_views_implies_equal_views(u1: Kernel
         peer_objects_agree(StepLabel::Unmap2mExit, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let cpu = v.cpus[cpu_id as int]->Some_0;
-        let thrd_ptr = cpu.current_thrd->Some_0;
-        let thread = v.threads[thrd_ptr];
-        let process = v.processes[thread.owning_prc];
-        let table = process.pt->Some_0;
-        let windows = pagetable_window_locks_after_unlocking_range(table.pt_window_locks, thread.syscall_progress->Some_0->Unmap2m_range.covering_4k_range());
-        DomainView {
-            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu })),
-            processes: v.processes.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { lock_state: table.lock_state.without_reader(cpu_id), pt_window_locks: windows, ..table }), ..process }),
-            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }), ..v
-        }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_exit_step); reveal(kernel_u_cpu_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_exit_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    unmap_2m_exit_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    unmap_2m_exit_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `unmap_2m_exit_step_lr` preserves isolation.

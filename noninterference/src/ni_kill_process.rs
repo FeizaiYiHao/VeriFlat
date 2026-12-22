@@ -370,6 +370,33 @@ pub proof fn kill_process_mark_child_step_lr(old_u: KernelU, new_u: KernelU, cpu
     assert(target.children.contains(target.children[0]));
 }
 
+/// The view of `b` after a `kill_process_mark_child` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn kill_process_mark_child_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
+    let killer = v.threads[killer_ptr];
+    let child_ptr = v.processes[kill_process_record_of(killer.syscall_progress->Some_0).0].children[0];
+    DomainView {
+        processes: v.processes.insert(child_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..v.processes[child_ptr] }),
+        threads: v.threads.insert(killer_ptr, kill_process_killer_moved(killer, child_ptr, KillStage::Walk)), ..v
+    }
+}
+
+/// The view of `b` after a `kill_process_mark_child` step on a cpu of `b` is `kill_process_mark_child_post_view` of its view before.
+pub proof fn kill_process_mark_child_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        kill_process_middle_step_pre(u, cpu_id), kill_process_mark_child_step(u, n, cpu_id),
+    ensures domain_view(n, b) == kill_process_mark_child_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= kill_process_mark_child_post_view(domain_view(u, b), cpu_id)) by {
+        reveal(kill_process_mark_child_post_view); let target = u.prc_mp[kill_process_target(u, cpu_id)];
+        reveal(kill_process_mark_child_step); reveal(kernel_u_process_children_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b);
+        assert(target.children.contains(target.children[0]));
+    };
+}
+
 /// Equal views of `b` and the same descent of a process kill into a child, taken by a cpu of `b` in both states, give equal views
 /// of `b` afterwards.
 pub proof fn kill_process_mark_child_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -384,26 +411,11 @@ pub proof fn kill_process_mark_child_steps_from_equal_views_implies_equal_views(
         peer_objects_agree(StepLabel::KillProcessMarkChild, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
-        let killer = v.threads[killer_ptr];
-        let child_ptr = v.processes[kill_process_record_of(killer.syscall_progress->Some_0).0].children[0];
-        DomainView {
-            processes: v.processes.insert(child_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..v.processes[child_ptr] }),
-            threads: v.threads.insert(killer_ptr, kill_process_killer_moved(killer, child_ptr, KillStage::Walk)), ..v
-        }
-    };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        let target = u1.prc_mp[kill_process_target(u1, cpu_id)];
-        reveal(kill_process_mark_child_step); reveal(kernel_u_process_children_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
-        assert(target.children.contains(target.children[0]));
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        let target = u2.prc_mp[kill_process_target(u2, cpu_id)];
-        reveal(kill_process_mark_child_step); reveal(kernel_u_process_children_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-        assert(target.children.contains(target.children[0]));
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    kill_process_mark_child_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_mark_child_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `kill_process_mark_child_step_lr` preserves isolation.
@@ -445,6 +457,34 @@ pub proof fn kill_process_dangling_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
     assert(target.owned_thrds.contains(target.owned_thrds[0]));
 }
 
+/// The view of `b` after a `kill_process_dangling` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn kill_process_dangling_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let prc_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).0;
+    let target = v.processes[prc_ptr];
+    let victim_ptr = target.owned_thrds[0];
+    let victim = v.threads[victim_ptr];
+    DomainView {
+        processes: v.processes.insert(prc_ptr, kill_process_absorb_thread(target, victim_ptr, victim)),
+        threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::DANGLING, lock_state: LockStateU::Unlocked, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }), ..v
+    }
+}
+
+/// The view of `b` after a `kill_process_dangling` step on a cpu of `b` is `kill_process_dangling_post_view` of its view before.
+pub proof fn kill_process_dangling_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        kill_process_middle_step_pre(u, cpu_id), kill_process_make_dangling_step(u, n, cpu_id),
+    ensures domain_view(n, b) == kill_process_dangling_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= kill_process_dangling_post_view(domain_view(u, b), cpu_id)) by {
+        reveal(kill_process_dangling_post_view); let target = u.prc_mp[kill_process_target(u, cpu_id)];
+        reveal(kill_process_make_dangling_step); reveal(kernel_u_process_threads_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b);
+        assert(target.owned_thrds.contains(target.owned_thrds[0]));
+    };
+}
+
 /// Equal views of `b` and the same turn of a thread of a process kill's target into a dangling thread, taken by a cpu of `b` in
 /// both states, give equal views of `b` afterwards.
 pub proof fn kill_process_dangling_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -459,27 +499,11 @@ pub proof fn kill_process_dangling_steps_from_equal_views_implies_equal_views(u1
         peer_objects_agree(StepLabel::KillProcessDangling, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let prc_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).0;
-        let target = v.processes[prc_ptr];
-        let victim_ptr = target.owned_thrds[0];
-        let victim = v.threads[victim_ptr];
-        DomainView {
-            processes: v.processes.insert(prc_ptr, kill_process_absorb_thread(target, victim_ptr, victim)),
-            threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::DANGLING, lock_state: LockStateU::Unlocked, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }), ..v
-        }
-    };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        let target = u1.prc_mp[kill_process_target(u1, cpu_id)];
-        reveal(kill_process_make_dangling_step); reveal(kernel_u_process_threads_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
-        assert(target.owned_thrds.contains(target.owned_thrds[0]));
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        let target = u2.prc_mp[kill_process_target(u2, cpu_id)];
-        reveal(kill_process_make_dangling_step); reveal(kernel_u_process_threads_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-        assert(target.owned_thrds.contains(target.owned_thrds[0]));
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    kill_process_dangling_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_dangling_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `kill_process_dangling_step_lr` preserves isolation.
@@ -596,6 +620,32 @@ pub proof fn kill_process_dequeue_scheduled_step_lr(old_u: KernelU, new_u: Kerne
     };
 }
 
+/// The view of `b` after a `kill_process_dequeue_scheduled` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn kill_process_dequeue_scheduled_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let victim_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).1->Thread_thrd_ptr;
+    let victim = v.threads[victim_ptr];
+    let shard = victim.state->SCHEDULED_cpu_id;
+    let container = v.containers[victim.owning_ctn];
+    DomainView {
+        containers: v.containers.insert(victim.owning_ctn, ContainerU {
+            run_queues: container.run_queues.update(shard as int, container.run_queues[shard as int].remove_value(victim_ptr)), ..container
+        }),
+        threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, pending_ret: None, fp: None, ..victim }), ..v
+    }
+}
+
+/// The view of `b` after a `kill_process_dequeue_scheduled` step on a cpu of `b` is `kill_process_dequeue_scheduled_post_view` of its view before.
+pub proof fn kill_process_dequeue_scheduled_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        kill_process_middle_step_pre(u, cpu_id), kill_process_kill_scheduled_victim_step(u, n, cpu_id),
+    ensures domain_view(n, b) == kill_process_dequeue_scheduled_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= kill_process_dequeue_scheduled_post_view(domain_view(u, b), cpu_id)) by { reveal(kill_process_dequeue_scheduled_post_view); reveal(kill_process_kill_scheduled_victim_step); reveal(kernel_u_process_threads_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b); };
+}
+
 /// Equal views of `b` and the same dequeue of a process kill's victim from a scheduler shard, taken by a cpu of `b` in both
 /// states, give equal views of `b` afterwards.
 pub proof fn kill_process_dequeue_scheduled_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
@@ -610,25 +660,11 @@ pub proof fn kill_process_dequeue_scheduled_steps_from_equal_views_implies_equal
         peer_objects_agree(StepLabel::KillProcessDequeueScheduled, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let victim_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).1->Thread_thrd_ptr;
-        let victim = v.threads[victim_ptr];
-        let shard = victim.state->SCHEDULED_cpu_id;
-        let container = v.containers[victim.owning_ctn];
-        DomainView {
-            containers: v.containers.insert(victim.owning_ctn, ContainerU {
-                run_queues: container.run_queues.update(shard as int, container.run_queues[shard as int].remove_value(victim_ptr)), ..container
-            }),
-            threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, pending_ret: None, fp: None, ..victim }), ..v
-        }
-    };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(kill_process_kill_scheduled_victim_step); reveal(kernel_u_process_threads_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(kill_process_kill_scheduled_victim_step); reveal(kernel_u_process_threads_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    kill_process_dequeue_scheduled_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_dequeue_scheduled_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `kill_process_dequeue_scheduled_step_lr` preserves isolation.
@@ -701,6 +737,36 @@ pub proof fn kill_process_dequeue_endpoint_step_lr(old_u: KernelU, new_u: Kernel
     };
 }
 
+/// The view of `b` after a `kill_process_dequeue_endpoint` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn kill_process_dequeue_endpoint_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let victim_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).1->Thread_thrd_ptr;
+    let victim = v.threads[victim_ptr];
+    let ep_ptr = victim.blocking_edp_ptr->Some_0;
+    DomainView {
+        threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, blocking_edp_ptr: None, fp: None, ..victim }),
+        endpoints: if v.endpoints.dom().contains(ep_ptr) {
+            v.endpoints.insert(ep_ptr, EndpointU { queue: v.endpoints[ep_ptr].queue.remove_value(victim_ptr), ..v.endpoints[ep_ptr] })
+        } else { v.endpoints },
+        held_endpoints: Map::new(v.held_endpoints.dom(), |t: RwLockThreadPtr| Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int|
+            if v.threads[t].edp_descriptors[i] == Some(ep_ptr) {
+                Some(EndpointU { queue: v.held_endpoints[t][i]->Some_0.queue.remove_value(victim_ptr), ..v.held_endpoints[t][i]->Some_0 })
+            } else { v.held_endpoints[t][i] })),
+        ..v
+    }
+}
+
+/// The view of `b` after a `kill_process_dequeue_endpoint` step on a cpu of `b` is `kill_process_dequeue_endpoint_post_view` of its view before.
+pub proof fn kill_process_dequeue_endpoint_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        kill_process_middle_step_pre(u, cpu_id), kill_process_kill_waiting_victim_step(u, n, cpu_id),
+    ensures domain_view(n, b) == kill_process_dequeue_endpoint_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= kill_process_dequeue_endpoint_post_view(domain_view(u, b), cpu_id)) by { reveal(kill_process_dequeue_endpoint_post_view); reveal(kill_process_kill_waiting_victim_step); reveal(kernel_u_process_threads_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b); };
+}
+
 /// Equal views of `b` and the same dequeue of a process kill's victim from an endpoint queue, taken by a cpu of `b` in both
 /// states, give equal views of `b` afterwards. The endpoint may lie outside `b`; the view holds it wherever a thread of `b` holds it.
 pub proof fn kill_process_dequeue_endpoint_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
@@ -715,29 +781,11 @@ pub proof fn kill_process_dequeue_endpoint_steps_from_equal_views_implies_equal_
         peer_objects_agree(StepLabel::KillProcessDequeueEndpoint, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let victim_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).1->Thread_thrd_ptr;
-        let victim = v.threads[victim_ptr];
-        let ep_ptr = victim.blocking_edp_ptr->Some_0;
-        DomainView {
-            threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, blocking_edp_ptr: None, fp: None, ..victim }),
-            endpoints: if v.endpoints.dom().contains(ep_ptr) {
-                v.endpoints.insert(ep_ptr, EndpointU { queue: v.endpoints[ep_ptr].queue.remove_value(victim_ptr), ..v.endpoints[ep_ptr] })
-            } else { v.endpoints },
-            held_endpoints: Map::new(v.held_endpoints.dom(), |t: RwLockThreadPtr| Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int|
-                if v.threads[t].edp_descriptors[i] == Some(ep_ptr) {
-                    Some(EndpointU { queue: v.held_endpoints[t][i]->Some_0.queue.remove_value(victim_ptr), ..v.held_endpoints[t][i]->Some_0 })
-                } else { v.held_endpoints[t][i] })),
-            ..v
-        }
-    };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(kill_process_kill_waiting_victim_step); reveal(kernel_u_process_threads_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(kill_process_kill_waiting_victim_step); reveal(kernel_u_process_threads_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    kill_process_dequeue_endpoint_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_dequeue_endpoint_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `kill_process_dequeue_endpoint_step_lr` preserves isolation: the endpoint's queue only shrinks.
@@ -782,6 +830,34 @@ pub proof fn kill_process_cpu_to_idle_step_lr(old_u: KernelU, new_u: KernelU, cp
     };
 }
 
+/// The view of `b` after a `kill_process_cpu_to_idle` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn kill_process_cpu_to_idle_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let victim_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).1->Thread_thrd_ptr;
+    let victim = v.threads[victim_ptr];
+    let remote = victim.state->RUNNING_cpu_id;
+    DomainView {
+        cpus: v.cpus.update(remote as int, Some(CpuU {
+            state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..v.cpus[remote as int]->Some_0
+        })),
+        threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, fp: None, ..victim }), ..v
+    }
+}
+
+/// The view of `b` after a `kill_process_cpu_to_idle` step on a cpu of `b` is `kill_process_cpu_to_idle_post_view` of its view before.
+pub proof fn kill_process_cpu_to_idle_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        kill_process_middle_step_pre(u, cpu_id), kill_process_kill_running_victim_step(u, n, cpu_id),
+    ensures domain_view(n, b) == kill_process_cpu_to_idle_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= kill_process_cpu_to_idle_post_view(domain_view(u, b), cpu_id)) by {
+        reveal(kill_process_cpu_to_idle_post_view); reveal(kill_process_kill_running_victim_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_running_thread_cpu_wf);
+        kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b);
+    };
+}
+
 /// Equal views of `b` and the same forcing of the cpu running a process kill's victim to idle, taken by a cpu of `b` in both
 /// states, give equal views of `b` afterwards.
 pub proof fn kill_process_cpu_to_idle_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -796,26 +872,11 @@ pub proof fn kill_process_cpu_to_idle_steps_from_equal_views_implies_equal_views
         peer_objects_agree(StepLabel::KillProcessCpuToIdle, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let victim_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).1->Thread_thrd_ptr;
-        let victim = v.threads[victim_ptr];
-        let remote = victim.state->RUNNING_cpu_id;
-        DomainView {
-            cpus: v.cpus.update(remote as int, Some(CpuU {
-                state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..v.cpus[remote as int]->Some_0
-            })),
-            threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, fp: None, ..victim }), ..v
-        }
-    };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(kill_process_kill_running_victim_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_running_thread_cpu_wf);
-        kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(kill_process_kill_running_victim_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_running_thread_cpu_wf);
-        kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    kill_process_cpu_to_idle_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_cpu_to_idle_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `kill_process_cpu_to_idle_step_lr` preserves isolation.
@@ -920,6 +981,32 @@ pub proof fn kill_process_unlink_step_lr(old_u: KernelU, new_u: KernelU, cpu_id:
     };
 }
 
+/// The view of `b` after a `kill_process_unlink` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn kill_process_unlink_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
+    let killer = v.threads[killer_ptr];
+    let (prc_ptr, stage) = kill_process_record_of(killer.syscall_progress->Some_0);
+    let victim_ptr = stage->Thread_thrd_ptr;
+    let victim = v.threads[victim_ptr];
+    DomainView {
+        processes: v.processes.insert(prc_ptr, kill_process_absorb_thread(v.processes[prc_ptr], victim_ptr, victim)),
+        threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim })
+            .insert(killer_ptr, kill_process_killer_moved(killer, prc_ptr, KillStage::Walk)), ..v
+    }
+}
+
+/// The view of `b` after a `kill_process_unlink` step on a cpu of `b` is `kill_process_unlink_post_view` of its view before.
+pub proof fn kill_process_unlink_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        kill_process_middle_step_pre(u, cpu_id), kill_process_unlink_step(u, n, cpu_id),
+    ensures domain_view(n, b) == kill_process_unlink_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= kill_process_unlink_post_view(domain_view(u, b), cpu_id)) by { reveal(kill_process_unlink_post_view); reveal(kill_process_unlink_step); reveal(kernel_u_process_threads_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b); };
+}
+
 /// Equal views of `b` and the same unlink of a process kill's victim, taken by a cpu of `b` in both states, give equal views of
 /// `b` afterwards.
 pub proof fn kill_process_unlink_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -934,25 +1021,11 @@ pub proof fn kill_process_unlink_steps_from_equal_views_implies_equal_views(u1: 
         peer_objects_agree(StepLabel::KillProcessUnlink, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
-        let killer = v.threads[killer_ptr];
-        let (prc_ptr, stage) = kill_process_record_of(killer.syscall_progress->Some_0);
-        let victim_ptr = stage->Thread_thrd_ptr;
-        let victim = v.threads[victim_ptr];
-        DomainView {
-            processes: v.processes.insert(prc_ptr, kill_process_absorb_thread(v.processes[prc_ptr], victim_ptr, victim)),
-            threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim })
-                .insert(killer_ptr, kill_process_killer_moved(killer, prc_ptr, KillStage::Walk)), ..v
-        }
-    };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(kill_process_unlink_step); reveal(kernel_u_process_threads_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(kill_process_unlink_step); reveal(kernel_u_process_threads_wf); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    kill_process_unlink_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_unlink_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `kill_process_unlink_step_lr` preserves isolation.
@@ -1823,6 +1896,30 @@ pub proof fn kill_process_lock_table_step_lr(old_u: KernelU, new_u: KernelU, cpu
     };
 }
 
+/// The view of `b` after a `kill_process_lock_table` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn kill_process_lock_table_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
+    let killer = v.threads[killer_ptr];
+    let prc_ptr = kill_process_record_of(killer.syscall_progress->Some_0).0;
+    let target = v.processes[prc_ptr];
+    DomainView {
+        processes: v.processes.insert(prc_ptr, ProcessU { pt: Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..target.pt->Some_0 }), ..target }),
+        threads: v.threads.insert(killer_ptr, kill_process_killer_moved(killer, prc_ptr, KillStage::Reclaim { flushed: false })), ..v
+    }
+}
+
+/// The view of `b` after a `kill_process_lock_table` step on a cpu of `b` is `kill_process_lock_table_post_view` of its view before.
+pub proof fn kill_process_lock_table_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        kill_process_middle_step_pre(u, cpu_id), kill_process_lock_table_step(u, n, cpu_id),
+    ensures domain_view(n, b) == kill_process_lock_table_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= kill_process_lock_table_post_view(domain_view(u, b), cpu_id)) by { reveal(kill_process_lock_table_post_view); reveal(kill_process_lock_table_step); kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b); };
+}
+
 /// Equal views of `b` and the same lock of a process kill target's page table, taken by a cpu of `b` in both states, give equal
 /// views of `b` afterwards.
 pub proof fn kill_process_lock_table_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -1837,19 +1934,11 @@ pub proof fn kill_process_lock_table_steps_from_equal_views_implies_equal_views(
         peer_objects_agree(StepLabel::KillProcessLockTable, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
-        let killer = v.threads[killer_ptr];
-        let prc_ptr = kill_process_record_of(killer.syscall_progress->Some_0).0;
-        let target = v.processes[prc_ptr];
-        DomainView {
-            processes: v.processes.insert(prc_ptr, ProcessU { pt: Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..target.pt->Some_0 }), ..target }),
-            threads: v.threads.insert(killer_ptr, kill_process_killer_moved(killer, prc_ptr, KillStage::Reclaim { flushed: false })), ..v
-        }
-    };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kill_process_lock_table_step); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kill_process_lock_table_step); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b); };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    kill_process_lock_table_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_lock_table_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `kill_process_lock_table_step_lr` preserves isolation.
@@ -1890,6 +1979,32 @@ pub proof fn kill_process_table_hidden_step_lr(old_u: KernelU, new_u: KernelU, c
     };
 }
 
+/// The view of `b` after a `kill_process_table_hidden` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn kill_process_table_hidden_post_view(v: DomainView, cpu_id: CpuId, choice: StepChoice) -> DomainView {
+    let prc_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).0;
+    let target = v.processes[prc_ptr];
+    DomainView {
+        processes: if choice->Held_0 { v.processes.insert(prc_ptr, ProcessU { pt: Some(kill_process_lowest_l4_hidden(target.pt->Some_0)), ..target }) }
+            else { v.processes },
+        ..v
+    }
+}
+
+/// The view of `b` after a `kill_process_table_hidden` step on a cpu of `b` is `kill_process_table_hidden_post_view` of its view before.
+pub proof fn kill_process_table_hidden_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        kill_process_middle_step_pre(u, cpu_id), kill_process_hide_table_step(u, n, cpu_id),
+    ensures domain_view(n, b) == kill_process_table_hidden_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::KillProcessTableHidden, u, n, cpu_id, b)),
+{
+    assert(domain_view(n, b) =~~= kill_process_table_hidden_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::KillProcessTableHidden, u, n, cpu_id, b))) by {
+        reveal(kill_process_table_hidden_post_view); reveal(kill_process_hide_table_step); reveal(process_pagetable_lowest_l4_hidden); kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b);
+        kill_process_table_hidden_implies_lowest_l4_hidden(u, n, kill_process_target(u, cpu_id));
+    };
+}
+
 /// Equal views of `b` and the same root-entry hiding of a process kill target's page table, taken by a cpu of `b` in both states
 /// and either changing the table in both or in neither, give equal views of `b` afterwards.
 pub proof fn kill_process_table_hidden_steps_from_equal_views_and_hiding_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
@@ -1904,24 +2019,11 @@ pub proof fn kill_process_table_hidden_steps_from_equal_views_and_hiding_implies
         peer_objects_agree(StepLabel::KillProcessTableHidden, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView, choice: StepChoice| {
-        let prc_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).0;
-        let target = v.processes[prc_ptr];
-        DomainView {
-            processes: if choice->Held_0 { v.processes.insert(prc_ptr, ProcessU { pt: Some(kill_process_lowest_l4_hidden(target.pt->Some_0)), ..target }) }
-                else { v.processes },
-            ..v
-        }
-    };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::KillProcessTableHidden, u1, n1, cpu_id, b))) by {
-        reveal(kill_process_hide_table_step); reveal(process_pagetable_lowest_l4_hidden); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
-        kill_process_table_hidden_implies_lowest_l4_hidden(u1, n1, kill_process_target(u1, cpu_id));
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::KillProcessTableHidden, u2, n2, cpu_id, b))) by {
-        reveal(kill_process_hide_table_step); reveal(process_pagetable_lowest_l4_hidden); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-        kill_process_table_hidden_implies_lowest_l4_hidden(u2, n2, kill_process_target(u2, cpu_id));
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    kill_process_table_hidden_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_table_hidden_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `kill_process_table_hidden_step_lr` preserves isolation: the target's mappings only shrink.
@@ -2141,6 +2243,36 @@ pub proof fn kill_process_refund_step_lr(old_u: KernelU, new_u: KernelU, cpu_id:
     };
 }
 
+/// The view of `b` after a `kill_process_refund` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn kill_process_refund_post_view(v: DomainView, cpu_id: CpuId, choice: StepChoice) -> DomainView {
+    let killer_prc_ptr = v.cpus[cpu_id as int]->Some_0.current_prc->Some_0;
+    let killer_quotas = choice->KillQuotas_1;
+    DomainView {
+        containers: Map::new(v.containers.dom(), |c: RwLockContainerPtr| ContainerU {
+            quota_4k: choice->KillQuotas_0[c].0, quota_2m: choice->KillQuotas_0[c].1, quota_1g: choice->KillQuotas_0[c].2, ..v.containers[c]
+        }),
+        processes: v.processes.insert(killer_prc_ptr, ProcessU {
+            quota_4k: killer_quotas.0, quota_2m: killer_quotas.1, quota_1g: killer_quotas.2, ..v.processes[killer_prc_ptr]
+        }),
+        ..v
+    }
+}
+
+/// The view of `b` after a `kill_process_refund` step on a cpu of `b` is `kill_process_refund_post_view` of its view before.
+pub proof fn kill_process_refund_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        kill_process_middle_step_pre(u, cpu_id), kill_process_refund_step(u, n, cpu_id),
+    ensures domain_view(n, b) == kill_process_refund_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::KillProcessRefund, u, n, cpu_id, b)),
+{
+    assert(domain_view(n, b) =~~= kill_process_refund_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::KillProcessRefund, u, n, cpu_id, b))) by {
+        reveal(kill_process_refund_post_view); reveal(kill_process_refund_step); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_1g_increased);
+        reveal(kernel_u_process_quota_increased); kill_process_step_pre_implies_killer_process_in_domain(u, cpu_id, b);
+    };
+}
+
 /// Equal views of `b` and the same process kill refund, taken by a cpu of `b` in both states and leaving the same quotas to the
 /// containers of `b` and to the killer's process, give equal views of `b` afterwards.
 pub proof fn kill_process_refund_steps_from_equal_views_and_quotas_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
@@ -2155,28 +2287,11 @@ pub proof fn kill_process_refund_steps_from_equal_views_and_quotas_implies_equal
         peer_objects_agree(StepLabel::KillProcessRefund, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView, choice: StepChoice| {
-        let killer_prc_ptr = v.cpus[cpu_id as int]->Some_0.current_prc->Some_0;
-        let killer_quotas = choice->KillQuotas_1;
-        DomainView {
-            containers: Map::new(v.containers.dom(), |c: RwLockContainerPtr| ContainerU {
-                quota_4k: choice->KillQuotas_0[c].0, quota_2m: choice->KillQuotas_0[c].1, quota_1g: choice->KillQuotas_0[c].2, ..v.containers[c]
-            }),
-            processes: v.processes.insert(killer_prc_ptr, ProcessU {
-                quota_4k: killer_quotas.0, quota_2m: killer_quotas.1, quota_1g: killer_quotas.2, ..v.processes[killer_prc_ptr]
-            }),
-            ..v
-        }
-    };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::KillProcessRefund, u1, n1, cpu_id, b))) by {
-        reveal(kill_process_refund_step); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_1g_increased);
-        reveal(kernel_u_process_quota_increased); kill_process_step_pre_implies_killer_process_in_domain(u1, cpu_id, b);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::KillProcessRefund, u2, n2, cpu_id, b))) by {
-        reveal(kill_process_refund_step); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_1g_increased);
-        reveal(kernel_u_process_quota_increased); kill_process_step_pre_implies_killer_process_in_domain(u2, cpu_id, b);
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    kill_process_refund_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_refund_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `kill_process_refund_step_lr` preserves isolation: it changes only container or process quotas.
@@ -2321,6 +2436,33 @@ pub proof fn kill_process_unlock_table_step_lr(old_u: KernelU, new_u: KernelU, c
     };
 }
 
+/// The view of `b` after a `kill_process_unlock_table` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn kill_process_unlock_table_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
+    let killer = v.threads[killer_ptr];
+    let prc_ptr = kill_process_record_of(killer.syscall_progress->Some_0).0;
+    let target = v.processes[prc_ptr];
+    DomainView {
+        processes: v.processes.insert(prc_ptr, ProcessU {
+            pt: Some(PageTableU { lock_state: LockStateU::Unlocked, ..target.pt->Some_0 }),
+            it: match target.it { Some(t) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..t }), None => None }, ..target
+        }),
+        threads: v.threads.insert(killer_ptr, kill_process_killer_moved(killer, prc_ptr, KillStage::TablesEmptied)), ..v
+    }
+}
+
+/// The view of `b` after a `kill_process_unlock_table` step on a cpu of `b` is `kill_process_unlock_table_post_view` of its view before.
+pub proof fn kill_process_unlock_table_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        kill_process_middle_step_pre(u, cpu_id), kill_process_unlock_table_step(u, n, cpu_id),
+    ensures domain_view(n, b) == kill_process_unlock_table_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= kill_process_unlock_table_post_view(domain_view(u, b), cpu_id)) by { reveal(kill_process_unlock_table_post_view); reveal(kill_process_unlock_table_step); kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b); };
+}
+
 /// Equal views of `b` and the same unlock of a process kill target's tables, taken by a cpu of `b` in both states, give equal
 /// views of `b` afterwards.
 pub proof fn kill_process_unlock_table_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
@@ -2335,22 +2477,11 @@ pub proof fn kill_process_unlock_table_steps_from_equal_views_implies_equal_view
         peer_objects_agree(StepLabel::KillProcessUnlockTable, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
-        let killer = v.threads[killer_ptr];
-        let prc_ptr = kill_process_record_of(killer.syscall_progress->Some_0).0;
-        let target = v.processes[prc_ptr];
-        DomainView {
-            processes: v.processes.insert(prc_ptr, ProcessU {
-                pt: Some(PageTableU { lock_state: LockStateU::Unlocked, ..target.pt->Some_0 }),
-                it: match target.it { Some(t) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..t }), None => None }, ..target
-            }),
-            threads: v.threads.insert(killer_ptr, kill_process_killer_moved(killer, prc_ptr, KillStage::TablesEmptied)), ..v
-        }
-    };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kill_process_unlock_table_step); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kill_process_unlock_table_step); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b); };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    kill_process_unlock_table_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_unlock_table_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `kill_process_unlock_table_step_lr` preserves isolation.
