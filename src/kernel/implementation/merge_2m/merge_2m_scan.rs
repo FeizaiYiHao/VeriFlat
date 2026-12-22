@@ -14,7 +14,9 @@ impl Merge2mCandidate {
         &&& self.sources.wf()
         &&& self.sources.len() <= 512
         &&& self.sources.len() > 0 ==> page_index_2m_valid(self.head)
-        &&& forall|i: int| #![trigger self.sources.view().spec_index(i)] 0 <= i < self.sources.len() ==> self.sources.view().spec_index(i) as usize <= NUM_CPUS
+        &&& forall|i: int|
+            #![trigger self.sources.view().spec_index(i)]
+            0 <= i < self.sources.len() ==> self.sources.view().spec_index(i) as usize <= NUM_CPUS
     }
 
     pub fn new() -> (ret: Self)
