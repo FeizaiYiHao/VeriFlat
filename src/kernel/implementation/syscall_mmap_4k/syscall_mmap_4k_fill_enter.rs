@@ -287,7 +287,7 @@ fn mmap_4k_fill_and_map_ready_range(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
         RetValueType::Success == mmap_4k_syscall_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, va, range),
-        range + 3 <= final(steps).view().len(),
+        range + 3 <= final(steps).view().len() <= 4 * range + 4,
         final(steps).view()[1].old_u == kernel_k_to_kernel_u(old(steps).snapshot_k()),
         mmap_4k_syscall_trace(final(steps).view(), cpu_id, va, range, Map4kPhase::Fill),
         mmap_4k_syscall_success_mapped(final(krnl), cpu_id, va, range),

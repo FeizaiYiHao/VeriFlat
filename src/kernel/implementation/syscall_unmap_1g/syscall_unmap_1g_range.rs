@@ -320,7 +320,7 @@ fn unmap_1g_flush_and_reclaim_range(
         forall|j: int| #![trigger range.view()[j]] 0 <= j < range.len ==> !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_1g().spec_index(range.view()[j]).present,
     ensures
         final(steps).snapshot_k() == *final(krnl),
-        entry_steps.len() + range.len + 1 <= final(steps).view().len(),
+        entry_steps.len() + range.len + 1 <= final(steps).view().len() <= entry_steps.len() + range.len + NUM_CPUS + MAX_CONTAINER_TREE_DEPTH + 2,
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < entry_steps.len() ==> final(steps).view()[j] == entry_steps[j],
         forall|j: int| #![trigger final(steps).view()[j]] entry_steps.len() <= j < final(steps).view().len() ==> unmap_1g_middle_step(final(steps).view()[j], cpu_id),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == entry_k.cpu_hw_cr3_pcid[cpu_id as int].view(),

@@ -322,7 +322,8 @@ fn unmap_1g_credit_thread_quota_1g(
         forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)] old(lctx).cpu_lock_map().dom().contains(held_cpu_id) ==> !(old(krnl).cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off),
     ensures
         forall|held_cpu_id: CpuId| #![trigger final(lctx).cpu_lock_map().dom().contains(held_cpu_id)] final(lctx).cpu_lock_map().dom().contains(held_cpu_id) ==> !(final(krnl).cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off),
-        entry_steps.len() <= final(steps).view().len(),
+        entry_steps.len() <= final(steps).view().len() <= entry_steps.len() + 1,
+        *final(direct) != 0 ==> final(steps).view().len() == entry_steps.len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < entry_steps.len() ==> final(steps).view()[j] == entry_steps[j],
         forall|j: int| #![trigger final(steps).view()[j]] start <= j < final(steps).view().len() ==> unmap_1g_middle_step(final(steps).view()[j], cpu_id),
         final(steps).snapshot_k() == *final(krnl),
