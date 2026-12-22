@@ -9,6 +9,125 @@ use super::syscall_merge_2m_spec::*;
 use super::syscall_merge_2m_trace::*;
 
 verus! {
+/// One block of the merge loop: lock the 512 pages of the scanner's candidate, merge them into one free 2M page of the running
+/// thread's container in exchange for 512 4K quota of the thread, and unlock them; stated against the state at entry.
+#[inline(always)]
+fn syscall_merge_2m_merge_candidate(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, thrd_ptr: RwLockThreadPtr, alloc_ptr_4k: RwLockPageAllocatorPtr,
+    alloc_ptr_2m: RwLockPageAllocatorPtr, scanner: &Merge2mScanner, Tracked(source_locks): Tracked<&Merge2mSourceLocks>, Tracked(thread_lock_perm): Tracked<&LockPerm>,
+    Ghost(cpu_id): Ghost<CpuId>, Ghost(ctn_ptr): Ghost<RwLockContainerPtr>)
+    requires
+        old(krnl).inv(),
+        typed_lock_maps_aligned(old(krnl), old(lctx)),
+        old(krnl).allc_4k_mp.dom().contains(alloc_ptr_4k),
+        old(krnl).allc_2m_mp.dom().contains(alloc_ptr_2m),
+        forall|cpu: CpuId| #![trigger source_locks.cache.dom().contains(cpu)] source_locks.cache.dom().contains(cpu) <==> cpu < NUM_CPUS,
+        forall|cpu: CpuId| #![trigger source_locks.cache[cpu]] cpu < NUM_CPUS ==> {
+            &&& typed_lock_map_contains_mode(old(lctx).allocator_cache_4k_lock_map(), (alloc_ptr_4k, cpu), TypedLockMode::Write)
+            &&& source_locks.cache[cpu].state() is WriteLock
+            &&& source_locks.cache[cpu].thread_id() == old(lctx).thread_id()
+            &&& old(krnl).allc_4k_mp.spec_index(alloc_ptr_4k).cpu_caches.spec_index(cpu).view().locking_thread() is Write
+            &&& source_locks.cache[cpu].token() == old(krnl).allc_4k_mp.spec_index(alloc_ptr_4k).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
+        },
+        typed_lock_map_contains_mode(old(lctx).allocator_global_pool_4k_lock_map(), alloc_ptr_4k, TypedLockMode::Write),
+        typed_lock_map_contains_mode(old(lctx).allocator_global_pool_2m_lock_map(), alloc_ptr_2m, TypedLockMode::Write),
+        source_locks.pool4k.state() is WriteLock,
+        source_locks.pool2m.state() is WriteLock,
+        source_locks.pool4k.thread_id() == old(lctx).thread_id(),
+        source_locks.pool2m.thread_id() == old(lctx).thread_id(),
+        old(krnl).allc_4k_mp.spec_index(alloc_ptr_4k).global_pool.locking_thread() is Write,
+        old(krnl).allc_2m_mp.spec_index(alloc_ptr_2m).global_pool.locking_thread() is Write,
+        source_locks.pool4k.token() == old(krnl).allc_4k_mp.spec_index(alloc_ptr_4k).global_pool.locking_thread()->Write_lock_id,
+        source_locks.pool2m.token() == old(krnl).allc_2m_mp.spec_index(alloc_ptr_2m).global_pool.locking_thread()->Write_lock_id,
+        index_valid(NUM_CPUS, cpu_id),
+        old(lctx).cpu_lock_map().dom() == set![cpu_id],
+        typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
+        old(krnl).thrd_mp.dom().contains(thrd_ptr),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 512,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(cpu_id),
+        thread_lock_perm.state() is WriteLock,
+        thread_lock_perm.thread_id() == old(lctx).thread_id(),
+        thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        old(krnl).ctn_mp.dom().contains(ctn_ptr),
+        old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == alloc_ptr_4k,
+        old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m == alloc_ptr_2m,
+        scanner.wf(old(krnl).allc_4k_mp.spec_index(alloc_ptr_4k)),
+        scanner.candidate.sources.len() == 512,
+        scanner.candidate_prefix_valid(old(krnl), alloc_ptr_4k),
+        merge_2m_complete_heads(merge_2m_source_pages(old(krnl).allc_4k_mp.spec_index(alloc_ptr_4k))).contains(scanner.candidate.head),
+        scanner.candidate.head <= NUM_PAGES - 512,
+        forall|page: PageIndex| #![trigger old(krnl).pg_arr.lock_id_by_index(page)] scanner.candidate.head <= page < scanner.candidate.head + 512 ==>
+            old(krnl).pg_arr.lock_id_by_index(page).major == FREE_PAGE_LOCK_MAJOR,
+        scanner.returned_heads.view().contains(scanner.candidate.head),
+        old(lctx).lock_phase() is Acquire,
+        old(lctx).page_lock_map().dom().is_empty(),
+        old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
+    ensures
+        final(krnl).inv(),
+        typed_lock_maps_aligned(final(krnl), final(lctx)),
+        final(lctx).cpu_id() == old(lctx).cpu_id(),
+        final(lctx).thread_id() == old(lctx).thread_id(),
+        final(lctx).lock_phase() is Release,
+        final(lctx).page_lock_map().dom().is_empty(),
+        final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
+        final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
+        final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
+        final(lctx).container_lock_map() == old(lctx).container_lock_map(),
+        final(lctx).process_lock_map() == old(lctx).process_lock_map(),
+        final(lctx).thread_lock_map() == old(lctx).thread_lock_map(),
+        final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
+        final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
+        final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
+        final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
+        final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
+        final(lctx).pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map(),
+        final(lctx).iommu_table_lock_map() == old(lctx).iommu_table_lock_map(),
+        final(lctx).iommu_root_table_lock_map() == old(lctx).iommu_root_table_lock_map(),
+        final(lctx).allocator_quota_4k_lock_map() == old(lctx).allocator_quota_4k_lock_map(),
+        final(lctx).allocator_cache_4k_lock_map() == old(lctx).allocator_cache_4k_lock_map(),
+        final(lctx).allocator_global_pool_4k_lock_map() == old(lctx).allocator_global_pool_4k_lock_map(),
+        final(lctx).allocator_quota_2m_lock_map() == old(lctx).allocator_quota_2m_lock_map(),
+        final(lctx).allocator_cache_2m_lock_map() == old(lctx).allocator_cache_2m_lock_map(),
+        final(lctx).allocator_global_pool_2m_lock_map() == old(lctx).allocator_global_pool_2m_lock_map(),
+        final(lctx).allocator_quota_1g_lock_map() == old(lctx).allocator_quota_1g_lock_map(),
+        final(lctx).allocator_cache_1g_lock_map() == old(lctx).allocator_cache_1g_lock_map(),
+        final(lctx).allocator_global_pool_1g_lock_map() == old(lctx).allocator_global_pool_1g_lock_map(),
+        scanner.wf(final(krnl).allc_4k_mp.spec_index(alloc_ptr_4k)),
+        merge_2m_complete_heads(merge_2m_source_pages(final(krnl).allc_4k_mp.spec_index(alloc_ptr_4k))).len() + 1
+            == merge_2m_complete_heads(merge_2m_source_pages(old(krnl).allc_4k_mp.spec_index(alloc_ptr_4k))).len(),
+        *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, thrd_mp: final(krnl).thrd_mp, allc_4k_mp: final(krnl).allc_4k_mp, allc_2m_mp: final(krnl).allc_2m_mp, ..*old(krnl) }),
+        final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, thrd_ptr),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { quota_4k: (old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k - 512) as usize,
+            quota_2m: (old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m + 1) as usize, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread(),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
+        final(krnl).allc_4k_mp.unchanged_except(&old(krnl).allc_4k_mp, alloc_ptr_4k),
+        final(krnl).allc_2m_mp.unchanged_except(&old(krnl).allc_2m_mp, alloc_ptr_2m),
+        final(krnl).allc_4k_mp.spec_index(alloc_ptr_4k).quota == old(krnl).allc_4k_mp.spec_index(alloc_ptr_4k).quota,
+        final(krnl).allc_2m_mp.spec_index(alloc_ptr_2m).quota == old(krnl).allc_2m_mp.spec_index(alloc_ptr_2m).quota,
+        final(krnl).allc_4k_mp.spec_index(alloc_ptr_4k).global_pool.locking_thread() == old(krnl).allc_4k_mp.spec_index(alloc_ptr_4k).global_pool.locking_thread(),
+        final(krnl).allc_2m_mp.spec_index(alloc_ptr_2m).global_pool.locking_thread() == old(krnl).allc_2m_mp.spec_index(alloc_ptr_2m).global_pool.locking_thread(),
+        forall|cpu: CpuId| #![trigger final(krnl).allc_4k_mp.spec_index(alloc_ptr_4k).cpu_caches.spec_index(cpu)] cpu < NUM_CPUS ==>
+            final(krnl).allc_4k_mp.spec_index(alloc_ptr_4k).cpu_caches.spec_index(cpu).view().locking_thread()
+                == old(krnl).allc_4k_mp.spec_index(alloc_ptr_4k).cpu_caches.spec_index(cpu).view().locking_thread(),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k + 512 == old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k,
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m == old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m + 1,
+{
+    proof { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); }
+    let head = scanner.candidate.head;
+    let Tracked(page_locks) = merge_2m_lock_block(krnl, head, Tracked(&mut *lctx));
+    merge_2m_commit(krnl, thrd_ptr, alloc_ptr_4k, alloc_ptr_2m, &scanner.candidate, Tracked(&*lctx),
+        Tracked(&source_locks.cache), Tracked(&source_locks.pool4k), Tracked(&source_locks.pool2m),
+        Tracked(thread_lock_perm), Tracked(&page_locks), Ghost(*scanner));
+    merge_2m_unlock_block(krnl, head, Tracked(&mut *lctx), Tracked(page_locks));
+}
+
 /// The merge loop of `syscall_merge_2m` with the frozen sources of the running thread's container: merge up to `len` complete
 /// blocks found by `scanner`, record one step per merged block before the last, release the sources, and return the number
 /// merged; the trace and the step boundary are stated against the state at entry, where no step of the syscall is recorded yet.
@@ -362,13 +481,8 @@ pub(super) fn syscall_merge_2m_merge_blocks(krnl: &mut KernelK, Tracked(lctx): T
             quota_4k >= 512 * len,
         decreases len - m,
     {
-        proof { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); }
-        let head = scanner.candidate.head;
-        let Tracked(page_locks) = merge_2m_lock_block(krnl, head, Tracked(&mut *lctx));
-        merge_2m_commit(krnl, thrd_ptr, alloc_ptr_4k, alloc_ptr_2m, &scanner.candidate, Tracked(&*lctx),
-            Tracked(&source_locks.cache), Tracked(&source_locks.pool4k), Tracked(&source_locks.pool2m),
-            Tracked(thread_lock_perm), Tracked(&page_locks), Ghost(scanner));
-        merge_2m_unlock_block(krnl, head, Tracked(&mut *lctx), Tracked(page_locks));
+        syscall_merge_2m_merge_candidate(krnl, Tracked(&mut *lctx), thrd_ptr, alloc_ptr_4k, alloc_ptr_2m, &scanner, Tracked(&source_locks), Tracked(thread_lock_perm),
+            Ghost(cpu_id), Ghost(ctn_ptr));
         m += 1;
         if m < len {
             available = scanner.next_candidate(krnl, alloc_ptr_4k, Tracked(&*lctx), Tracked(&source_locks.cache), Tracked(&source_locks.pool4k));
