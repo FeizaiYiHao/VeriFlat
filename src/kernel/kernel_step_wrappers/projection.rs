@@ -1267,10 +1267,17 @@ pub proof fn kernel_peer_scheduled_and_locks_released_implies_u_step(
             })
         }),
 {
-    kernel_peer_scheduled_and_locks_released_implies_u_cpu_array(before, after, cpu_id, caller, peer, wake_cpu_id, endpoint, result, dequeue, descriptor);
-    kernel_peer_scheduled_and_locks_released_implies_u_process_map(before, after, cpu_id, caller, peer, wake_cpu_id, endpoint, result, dequeue, descriptor);
-    kernel_peer_scheduled_and_locks_released_implies_u_container_map(before, after, cpu_id, caller, peer, wake_cpu_id, endpoint, result, dequeue, descriptor);
-    kernel_peer_scheduled_and_locks_released_implies_u_thread_map(before, after, cpu_id, caller, peer, wake_cpu_id, endpoint, result, dequeue, descriptor);
+    if descriptor is Some {
+        kernel_peer_scheduled_and_locks_released_implies_u_cpu_array(before, after, cpu_id, caller, peer, wake_cpu_id, endpoint, result, dequeue, descriptor);
+        kernel_peer_scheduled_and_locks_released_implies_u_process_map(before, after, cpu_id, caller, peer, wake_cpu_id, endpoint, result, dequeue, descriptor);
+        kernel_peer_scheduled_and_locks_released_implies_u_container_map(before, after, cpu_id, caller, peer, wake_cpu_id, endpoint, result, dequeue, descriptor);
+        kernel_peer_scheduled_and_locks_released_implies_u_thread_map(before, after, cpu_id, caller, peer, wake_cpu_id, endpoint, result, dequeue, descriptor);
+    } else {
+        kernel_peer_scheduled_and_locks_released_implies_u_cpu_array(before, after, cpu_id, caller, peer, wake_cpu_id, endpoint, result, dequeue, descriptor);
+        kernel_peer_scheduled_and_locks_released_implies_u_process_map(before, after, cpu_id, caller, peer, wake_cpu_id, endpoint, result, dequeue, descriptor);
+        kernel_peer_scheduled_and_locks_released_implies_u_container_map(before, after, cpu_id, caller, peer, wake_cpu_id, endpoint, result, dequeue, descriptor);
+        kernel_peer_scheduled_and_locks_released_implies_u_thread_map(before, after, cpu_id, caller, peer, wake_cpu_id, endpoint, result, dequeue, descriptor);
+    }
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after); kernel_thread_projection_at(before, caller); kernel_thread_projection_at(before, peer);
     assert(cpu_tlb_to_u(*before) == cpu_tlb_to_u(*after)) by { reveal(kernel_cpu_nonlock_fields_unchanged); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after); };
     let pre = kernel_k_to_kernel_u(*before);
