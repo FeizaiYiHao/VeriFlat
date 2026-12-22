@@ -520,6 +520,50 @@ proof fn kill_reclaim_unmapped_iommu_4k_page_scoped_eof_page_relations(
         allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr),
         allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr),
 {
+    kill_reclaim_unmapped_iommu_4k_page_scoped_eof_page_relations_mappings(pre, post, iommu_table, indices, pg_ptr, owner, allc_ptr, cpu_id, node_addr);
+    kill_reclaim_unmapped_iommu_4k_page_scoped_eof_page_relations_allocators(pre, post, iommu_table, indices, pg_ptr, owner, allc_ptr, cpu_id, node_addr);
+}
+
+/// `kill_reclaim_unmapped_iommu_4k_page_scoped_eof_page_relations` for the page-mapping and table relations.
+proof fn kill_reclaim_unmapped_iommu_4k_page_scoped_eof_page_relations_mappings(
+    pre: KernelK, post: KernelK, iommu_table: RwLockPageTableRoot, indices: (L4Index, L3Index, L2Index, L1Index), pg_ptr: PagePtr, owner: RwLockContainerPtr,
+    allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId, node_addr: usize,
+)
+    requires
+        pre.inv(),
+        kill_reclaim_unmapped_iommu_4k_page_scoped_eof_transition_framing(pre, post, iommu_table, indices, pg_ptr, allc_ptr, cpu_id, node_addr),
+        ({
+            let iova = spec_index2va(indices);
+            let old_page = pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view();
+            &&& pre.it_mp.dom().contains(iommu_table)
+            &&& pei_valid(indices.0)
+            &&& pei_valid(indices.1)
+            &&& pei_valid(indices.2)
+            &&& pei_valid(indices.3)
+            &&& pre.it_mp.spec_index(iommu_table).view().mapping_4k().dom().contains(iova)
+            &&& !pre.it_mp.spec_index(iommu_table).view().mapping_4k().spec_index(iova).present
+            &&& pre.it_mp.spec_index(iommu_table).view().mapping_4k().spec_index(iova).addr == pg_ptr
+            &&& pre.it_mp.spec_index(iommu_table).locking_thread() is Write
+            &&& page_ptr_valid(pg_ptr)
+            &&& old_page.ref_count == 1
+            &&& old_page.state is Mapped4k
+            &&& old_page.owning_ctn == owner
+            &&& old_page.free_list_node_storage.addr() == node_addr
+            &&& index_valid(NUM_CPUS, cpu_id)
+            &&& pre.allc_4k_mp.dom().contains(allc_ptr)
+            &&& !pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(node_addr)
+            &&& pre.ctn_mp.dom().contains(owner)
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr
+        }),
+        post.subsystems_inv(),
+    ensures
+        page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
+        container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr),
+        page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
+        process_pagetable_wf(post.prc_mp, post.pt_mp),
+        process_iommu_table_wf(post.prc_mp, post.it_mp),
+        process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr),
+{
     reveal(kill_reclaim_unmapped_iommu_4k_page_scoped_eof_transition_framing);
     let pg_idx = page_ptr2page_index(pg_ptr);
     assert(index_valid(NUM_PAGES, pg_idx)) by { page_ptr_valid_implies_page_index_valid(); };
@@ -538,6 +582,56 @@ proof fn kill_reclaim_unmapped_iommu_4k_page_scoped_eof_page_relations(
     };
     assert(process_iommu_table_wf(post.prc_mp, post.it_mp)) by { reveal(process_iommu_table_wf); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_iommu_table_wf); };
+}
+
+/// `kill_reclaim_unmapped_iommu_4k_page_scoped_eof_page_relations` for the allocator relations.
+proof fn kill_reclaim_unmapped_iommu_4k_page_scoped_eof_page_relations_allocators(
+    pre: KernelK, post: KernelK, iommu_table: RwLockPageTableRoot, indices: (L4Index, L3Index, L2Index, L1Index), pg_ptr: PagePtr, owner: RwLockContainerPtr,
+    allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId, node_addr: usize,
+)
+    requires
+        pre.inv(),
+        kill_reclaim_unmapped_iommu_4k_page_scoped_eof_transition_framing(pre, post, iommu_table, indices, pg_ptr, allc_ptr, cpu_id, node_addr),
+        ({
+            let iova = spec_index2va(indices);
+            let old_page = pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view();
+            &&& pre.it_mp.dom().contains(iommu_table)
+            &&& pei_valid(indices.0)
+            &&& pei_valid(indices.1)
+            &&& pei_valid(indices.2)
+            &&& pei_valid(indices.3)
+            &&& pre.it_mp.spec_index(iommu_table).view().mapping_4k().dom().contains(iova)
+            &&& !pre.it_mp.spec_index(iommu_table).view().mapping_4k().spec_index(iova).present
+            &&& pre.it_mp.spec_index(iommu_table).view().mapping_4k().spec_index(iova).addr == pg_ptr
+            &&& pre.it_mp.spec_index(iommu_table).locking_thread() is Write
+            &&& page_ptr_valid(pg_ptr)
+            &&& old_page.ref_count == 1
+            &&& old_page.state is Mapped4k
+            &&& old_page.owning_ctn == owner
+            &&& old_page.free_list_node_storage.addr() == node_addr
+            &&& index_valid(NUM_CPUS, cpu_id)
+            &&& pre.allc_4k_mp.dom().contains(allc_ptr)
+            &&& !pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(node_addr)
+            &&& pre.ctn_mp.dom().contains(owner)
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr
+        }),
+        post.subsystems_inv(),
+    ensures
+        allocator_free_page_ptrs_wf(post.allc_4k_mp),
+        allocator_free_page_ptrs_wf(post.allc_2m_mp),
+        allocator_free_page_ptrs_wf(post.allc_1g_mp),
+        container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp),
+        container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp),
+        allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr),
+        allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr),
+        allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr),
+{
+    reveal(kill_reclaim_unmapped_iommu_4k_page_scoped_eof_transition_framing);
+    let pg_idx = page_ptr2page_index(pg_ptr);
+    assert(index_valid(NUM_PAGES, pg_idx)) by { page_ptr_valid_implies_page_index_valid(); };
+    assert(pre.pg_arr.spec_index(pg_idx).view().view().iommu_mappings().contains((iommu_table, spec_index2va(indices))) && pre.pg_arr.spec_index(pg_idx).view().view().mappings().len() == 0) by {
+        reveal(page_mappings_iommu_table_wf); page_array_wf_at(pre.pg_arr, pg_idx); page_ptr_roundtrip();
+    };
     assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_allocator_wf); };
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by {
         let proc_ptr = pre.it_mp.spec_index(iommu_table).view().prc_ptr;
