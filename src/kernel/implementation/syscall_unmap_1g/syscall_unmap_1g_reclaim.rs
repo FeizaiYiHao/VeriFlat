@@ -315,7 +315,6 @@ fn unmap_1g_credit_thread_quota_1g(
         forall|v: VAddr| #![trigger entry.mapping_4k().dom().contains(v)] entry.mapping_4k().dom().contains(v) ==> entry.mapping_4k().spec_index(v).present,
         forall|v: VAddr| #![trigger entry.mapping_2m().dom().contains(v)] entry.mapping_2m().dom().contains(v) ==> entry.mapping_2m().spec_index(v).present,
         range.wf(),
-        range.len <= range.len,
         forall|j: int| #![trigger range.view()[j]] 0 <= j < range.len ==> !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_1g().dom().contains(range.view()[j]),
         forall|v: VAddr| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_1g().dom().contains(v)]
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_1g().dom().contains(v) && !range.view().contains(v)

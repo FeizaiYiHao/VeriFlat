@@ -314,11 +314,9 @@ fn unmap_1g_flush_and_reclaim_range(
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_4k() == entry.mapping_4k() && whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_2m() == entry.mapping_2m(),
         old(krnl).pt_mp.spec_index(pagetable).view().higher.no_hidden_user_l4_l3_entries(),
         range.wf(),
-        range.len <= range.len,
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_1g().dom() == entry.mapping_1g().dom(),
         forall|v: VAddr| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_1g().spec_index(v)]
             !range.view().contains(v) ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_1g().spec_index(v) == entry.mapping_1g().spec_index(v),
-        forall|j: int| #![trigger range.view()[j]] range.len <= j < range.len ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_1g().spec_index(range.view()[j]) == entry.mapping_1g().spec_index(range.view()[j]),
         forall|j: int| #![trigger range.view()[j]] 0 <= j < range.len ==> !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_1g().spec_index(range.view()[j]).present,
     ensures
         final(steps).snapshot_k() == *final(krnl),
