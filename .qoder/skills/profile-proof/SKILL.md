@@ -125,8 +125,8 @@ every variant SUCCEEDS and reports its true consumption. Restore the original
   SMT context, inflating every downstream obligation a little. Fix is to SCOPE the
   reveals into the `assert(<goal>) by { reveal(P); }` that own them — re-profile
   after scoping; the flat cost should drop across the board. If it's genuinely
-  irreducible, `#[verifier::spinoff_prover]` is the remedy — but that is
-  Xiangdong's call: flag it, don't add it.
+  irreducible, flag it: `#[verifier::spinoff_prover]` is not a remedy
+  (`AGENTS.md` allows it only for scheduling, on the functions it lists by name).
 - **Ablating a postcondition drops rlimit far more than its body work suggests.**
   The postcondition is pulling in an expensive lemma/reveal only it needs —
   candidate for a narrower framing lemma or a scoped reveal.
@@ -146,8 +146,9 @@ to confirm the win -> verify.
   commented `ensures` / bumped `rlimit` may survive. Restore byte-for-byte
   (shasum match) and re-verify green before finishing.
 - **rlimit is the reported metric**, not wall-clock time.
-- **Do NOT add `#[verifier::spinoff_prover]`** to fix what profiling finds — it's
-  Xiangdong's call. Flag it as a candidate; don't apply it.
+- **Do NOT add `#[verifier::spinoff_prover]`** to fix what profiling finds:
+  `AGENTS.md` allows it only for scheduling, on the functions it lists by name,
+  and any addition to that list is Xiangdong's call.
 - **Invariant/opaque-spec triggers are ASK-FIRST**. Profiling may point at a
   mis-set spec trigger; present the fix, don't make it unprompted.
 - Follow the proof-gap protocol: if an ablation reveals a real gap, flag it —

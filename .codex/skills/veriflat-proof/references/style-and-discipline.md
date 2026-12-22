@@ -275,10 +275,17 @@
   expansion and focused/full measurements.
 - Once green, delete every added assert, reveal, lemma call, and ghost one at a
   time; retain only fail-on-delete proof. Preserve measured reveal order.
-- `#[verifier::spinoff_prover]` is wall-time scheduling only. Add, remove, or
-  move it after paired same-scope wall measurements. Ignore rlimit for this
-  decision. It is never a fix for a flaky or unstable proof (user rule
-  2026-10-12): diagnose the trigger/context cause and repair the proof.
+- `#[verifier::spinoff_prover]` is wall-time scheduling only, and only on the
+  functions `AGENTS.md` lists by name (`syscall_merge_2m`,
+  `syscall_kill_container`, `syscall_iommu_unmap_4k`, `syscall_split_2m`):
+  each is alone in its module and would otherwise be queued last and end the
+  full run (`syscall_merge_2m` shares its module only with its own inline tail
+  helper `syscall_merge_2m_unlock_and_finish`, which stays in the module's
+  bucket). Any addition to the list needs the owner, shown with paired
+  same-scope wall measurements; ignore rlimit for this decision. It never
+  isolates a proof and is never a fix for a flaky or unstable proof (user rule
+  2026-10-12): diagnose the trigger/context cause and repair the proof. Older
+  uses elsewhere in the tree predate the list and are no precedent.
 - Prefer direct operation facts. Do not hide a hard callsite inside a new helper
   or split equations merely for prover parallelism. Splitting is appropriate
   when required to isolate solver context or bring a >10-second equation below

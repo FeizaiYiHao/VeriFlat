@@ -9,6 +9,7 @@ use super::syscall_split_2m_trace::*;
 verus! {
 /// Exchange `len` 2M quota of the running thread for `512 * len` 4K quota, one recorded step per 2M quota. The result is described
 /// by `split_2m_ret_allowed` of the state at entry; a failure records no step.
+#[verifier::spinoff_prover]
 pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, len: usize) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
