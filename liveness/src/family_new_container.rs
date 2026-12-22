@@ -171,10 +171,9 @@ pub proof fn new_container_step_implies_others_kept(u: KernelU, u2: KernelU, l: 
     };
 }
 
-/// `new_container_step_implies_frame` for the labels `NewContainerEnter`, `NewContainerPublish`, `NewContainerFinish`.
-proof fn new_container_enter_to_finish_steps_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is NewContainerEnter || l is NewContainerPublish || l is NewContainerFinish,
-        kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
+/// A container-creation step of `d` gives up no foreign hold, and after it `d` holds what it needs inside.
+pub proof fn new_container_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
     ensures foreign_holds_kept(u, u2, d), in_new_container(u2, d) ==> new_container_holds_at(u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
@@ -191,19 +190,6 @@ proof fn new_container_enter_to_finish_steps_implies_frame(u: KernelU, u2: Kerne
             reveal(new_container_exit_step_pre); reveal(new_container_exit_step); reveal(kernel_u_new_thread_changed);
             assert(table_sharer(u, d) && new_container_holds(u, d));
         },
-        _ => {},
-    }
-}
-
-/// `new_container_step_implies_frame` for the labels `Share4kDirectory`, `Share4kLeaf`.
-proof fn share_4k_directory_to_leaf_steps_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is Share4kDirectory || l is Share4kLeaf,
-        kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
-    ensures foreign_holds_kept(u, u2, d), in_new_container(u2, d) ==> new_container_holds_at(u2, d),
-{
-    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
-    new_container_step_implies_others_kept(u, u2, l, d);
-    match l {
         StepLabel::Share4kDirectory => {
             reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at);
             assert(table_sharer(u, d) && new_container_holds(u, d));
@@ -213,18 +199,6 @@ proof fn share_4k_directory_to_leaf_steps_implies_frame(u: KernelU, u2: KernelU,
             assert(table_sharer(u, d) && new_container_holds(u, d));
         },
         _ => {},
-    }
-}
-
-/// A container-creation step of `d` gives up no foreign hold, and after it `d` holds what it needs inside.
-pub proof fn new_container_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
-    ensures foreign_holds_kept(u, u2, d), in_new_container(u2, d) ==> new_container_holds_at(u2, d),
-{
-    if l is NewContainerEnter || l is NewContainerPublish || l is NewContainerFinish {
-        new_container_enter_to_finish_steps_implies_frame(u, u2, l, d);
-    } else {
-        share_4k_directory_to_leaf_steps_implies_frame(u, u2, l, d);
     }
 }
 
@@ -272,10 +246,10 @@ pub proof fn frame_implies_new_container_locks_held_kept(u: KernelU, u2: KernelU
     };
 }
 
-/// `new_container_step_implies_kill_frame` for the labels `NewContainerEnter`, `NewContainerPublish`, `NewContainerFinish`.
-proof fn new_container_enter_to_finish_steps_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is NewContainerEnter || l is NewContainerPublish || l is NewContainerFinish,
-        kernel_u_ownership_wf(u), kill_world_inv(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
+/// A container-creation step of `d` keeps the kill frame: it changes its own process and thread, creates the root process
+/// write-held by it, and gives that process its first thread; no container disappears.
+pub proof fn new_container_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_process_ownership_wf);
@@ -311,38 +285,6 @@ proof fn new_container_enter_to_finish_steps_implies_kill_frame(u: KernelU, u2: 
                 let i = choose|i: int| 0 <= i < s.push(n).len() && s.push(n)[i] == t;
             };
         },
-        _ => {},
-    }
-    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {
-        assert(u2.prc_mp[p].lock_state != u.prc_mp[p].lock_state ==> u.prc_mp[p].lock_state is Unlocked || u.prc_mp[p].lock_state == (LockStateU::WriteLocked { writer: d }));
-        assert(u2.prc_mp[p].owned_thrds != u.prc_mp[p].owned_thrds ==> u.prc_mp[p].lock_state == (LockStateU::WriteLocked { writer: d }) && owned_grown_fresh(u, u2, p)
-            && !u.prc_mp[p].zombie);
-    };
-    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
-        if u.thrd_mp.dom().contains(t) {
-            assert(u2.thrd_mp[t].being_killed == u.thrd_mp[t].being_killed && u2.thrd_mp[t].owning_prc == u.thrd_mp[t].owning_prc);
-            assert(u2.thrd_mp[t].state is DANGLING ==> u.thrd_mp[t].state is DANGLING);
-            assert(thread_wf_at(u2.thrd_mp[t]) || thread_wf_view(u2.thrd_mp[t]) == thread_wf_view(u.thrd_mp[t]));
-        }
-    };
-    assert(forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && cpu_outside(u2, x) && u2.cpu_arr[x as int].op is InStep
-        ==> cpu_outside(u, x) && u.cpu_arr[x as int].op is InStep);
-    assert(!cpu_outside(u2, d) && u2.cpu_arr[d as int].current_thrd is Some ==> cur_thread(u2, d).lock_state == (LockStateU::WriteLocked { writer: d })
-        || !cpu_outside(u, d) && u2.cpu_arr[d as int].current_thrd == u.cpu_arr[d as int].current_thrd && cur_thread(u2, d).lock_state == cur_thread(u, d).lock_state
-            && cur_thread(u, d).lock_state == (LockStateU::WriteLocked { writer: d }));
-    assert(u.prc_mp.dom().subset_of(u2.prc_mp.dom()) && u.thrd_mp.dom().subset_of(u2.thrd_mp.dom()) && u2.kernel_l4_end == u.kernel_l4_end);
-    assert(containers_kept(u, u2, d));
-}
-
-/// `new_container_step_implies_kill_frame` for the labels `Share4kDirectory`, `Share4kLeaf`.
-proof fn share_4k_directory_to_leaf_steps_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is Share4kDirectory || l is Share4kLeaf,
-        kernel_u_ownership_wf(u), kill_world_inv(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
-    ensures kill_frame(u, u2, d),
-{
-    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_process_ownership_wf);
-    new_container_step_implies_others_kept(u, u2, l, d);
-    match l {
         StepLabel::Share4kDirectory => {
             reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at);
             assert(table_sharer(u, d) && new_container_holds(u, d));
@@ -374,23 +316,9 @@ proof fn share_4k_directory_to_leaf_steps_implies_kill_frame(u: KernelU, u2: Ker
     assert(containers_kept(u, u2, d));
 }
 
-/// A container-creation step of `d` keeps the kill frame: it changes its own process and thread, creates the root process
-/// write-held by it, and gives that process its first thread; no container disappears.
-pub proof fn new_container_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
-    ensures kill_frame(u, u2, d),
-{
-    if l is NewContainerEnter || l is NewContainerPublish || l is NewContainerFinish {
-        new_container_enter_to_finish_steps_implies_kill_frame(u, u2, l, d);
-    } else {
-        share_4k_directory_to_leaf_steps_implies_kill_frame(u, u2, l, d);
-    }
-}
-
-/// `new_container_step_implies_table_invariants_kept` for the labels `NewContainerEnter`, `NewContainerPublish`,
-/// `Share4kDirectory`.
-proof fn new_container_enter_to_share_4k_directory_steps_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is NewContainerEnter || l is NewContainerPublish || l is Share4kDirectory,
+/// Every container-creation step keeps pagetable lock consistency, VA progress, both fill quotas, and every IOMMU table.
+pub proof fn new_container_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
         kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), new_container_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u),
         fill_quota(u), fill_quota_2m(u), new_container_step(u, l, d), labeled_step(l, u, u2, d), kill_frame(u, u2, d),
     ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
@@ -448,23 +376,6 @@ proof fn new_container_enter_to_share_4k_directory_steps_implies_table_invariant
             windows_grown_implies_fill_quota_kept(u, u2, d);
             windows_grown_implies_fill_quota_2m_kept(u, u2, d);
         },
-        _ => {},
-    }
-}
-
-/// `new_container_step_implies_table_invariants_kept` for the labels `Share4kLeaf`, `NewContainerFinish`.
-proof fn share_4k_leaf_to_new_container_finish_steps_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is Share4kLeaf || l is NewContainerFinish,
-        kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), new_container_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u),
-        fill_quota(u), fill_quota_2m(u), new_container_step(u, l, d), labeled_step(l, u, u2, d), kill_frame(u, u2, d),
-    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
-{
-    reveal(kernel_u_cpu_ownership_wf);
-    new_container_step_implies_others_kept(u, u2, l, d);
-    kill_frames_implies_holder_refs_kept(u, u2, d);
-    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
-    let pd = cur_thread(u, d).owning_prc;
-    match l {
         StepLabel::Share4kLeaf => {
             reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at);
             assert(table_sharer(u, d) && new_container_holds(u, d) && sharer_holds_tables(u, d));
@@ -483,20 +394,6 @@ proof fn share_4k_leaf_to_new_container_finish_steps_implies_table_invariants_ke
             windows_grown_implies_fill_quota_2m_kept(u, u2, d);
         },
         _ => {},
-    }
-}
-
-/// Every container-creation step keeps pagetable lock consistency, VA progress, both fill quotas, and every IOMMU table.
-pub proof fn new_container_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires
-        kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), new_container_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u),
-        fill_quota(u), fill_quota_2m(u), new_container_step(u, l, d), labeled_step(l, u, u2, d), kill_frame(u, u2, d),
-    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
-{
-    if l is NewContainerEnter || l is NewContainerPublish || l is Share4kDirectory {
-        new_container_enter_to_share_4k_directory_steps_implies_table_invariants_kept(u, u2, l, d);
-    } else {
-        share_4k_leaf_to_new_container_finish_steps_implies_table_invariants_kept(u, u2, l, d);
     }
 }
 

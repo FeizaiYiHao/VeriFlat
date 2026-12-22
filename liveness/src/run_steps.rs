@@ -591,10 +591,9 @@ proof fn split_merge_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLa
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 { reveal(kernel_u_cpu_ownership_wf); }
 
-/// `env_step_implies_sched_frame` for the labels `TrapEnter`, `TrapReturn`, `TrapDivert`.
-proof fn trap_enter_to_divert_steps_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is TrapEnter || l is TrapReturn || l is TrapDivert,
-        kernel_u_ownership_wf(u), env_label(l), labeled_step(l, u, u2, d),
+/// Environment events touch no run queue.
+proof fn env_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), env_label(l), labeled_step(l, u, u2, d),
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
@@ -602,51 +601,13 @@ proof fn trap_enter_to_divert_steps_implies_sched_frame(u: KernelU, u2: KernelU,
         StepLabel::TrapEnter => { reveal(kernel_u_trap_enter_step_pre); reveal(kernel_u_trap_enter_step); },
         StepLabel::TrapReturn => { reveal(kernel_u_trap_return_step_pre); reveal(kernel_u_trap_return_step); },
         StepLabel::TrapDivert => { reveal(kernel_u_trap_divert_step_pre); reveal(kernel_u_trap_divert_step); },
-        _ => {},
-    }
-}
-
-/// `env_step_implies_sched_frame` for the labels `RegsChanged`, `FpRegsChanged`, `TrapReturnValuesWritten`.
-proof fn regs_changed_to_trap_return_values_written_steps_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is RegsChanged || l is FpRegsChanged || l is TrapReturnValuesWritten,
-        kernel_u_ownership_wf(u), env_label(l), labeled_step(l, u, u2, d),
-    ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
-{
-    reveal(kernel_u_cpu_ownership_wf);
-    match l {
         StepLabel::RegsChanged { .. } => { reveal(kernel_u_regs_written_step_pre); reveal(kernel_u_regs_written_step); },
         StepLabel::FpRegsChanged { .. } => { reveal(kernel_u_fp_regs_written_step_pre); reveal(kernel_u_fp_regs_written_step); },
         StepLabel::TrapReturnValuesWritten { .. } => { reveal(kernel_u_trap_return_values_written_step_pre); reveal(kernel_u_trap_return_values_written_step); },
-        _ => {},
-    }
-}
-
-/// `env_step_implies_sched_frame` for the labels `CpuTlbFilled`, `IommuTlbFilled`, `IommuContextCacheFilled`.
-proof fn cpu_tlb_filled_to_iommu_context_cache_filled_steps_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is CpuTlbFilled || l is IommuTlbFilled || l is IommuContextCacheFilled,
-        kernel_u_ownership_wf(u), env_label(l), labeled_step(l, u, u2, d),
-    ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
-{
-    reveal(kernel_u_cpu_ownership_wf);
-    match l {
         StepLabel::CpuTlbFilled { .. } => { reveal(kernel_u_cpu_tlb_filled_step); },
         StepLabel::IommuTlbFilled { .. } => { reveal(kernel_u_iommu_tlb_filled_step); },
         StepLabel::IommuContextCacheFilled => { reveal(kernel_u_iommu_context_cache_filled_step); },
         _ => {},
-    }
-}
-
-/// Environment events touch no run queue.
-proof fn env_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), env_label(l), labeled_step(l, u, u2, d),
-    ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
-{
-    if l is TrapEnter || l is TrapReturn || l is TrapDivert {
-        trap_enter_to_divert_steps_implies_sched_frame(u, u2, l, d);
-    } else if l is RegsChanged || l is FpRegsChanged || l is TrapReturnValuesWritten {
-        regs_changed_to_trap_return_values_written_steps_implies_sched_frame(u, u2, l, d);
-    } else {
-        cpu_tlb_filled_to_iommu_context_cache_filled_steps_implies_sched_frame(u, u2, l, d);
     }
 }
 
@@ -964,12 +925,11 @@ proof fn call_reply_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLab
     }
 }
 
-/// `kc_step_implies_sched_frame` for the labels `KillContainerEnter`, `KillContainerMarkChild`, `KillContainerMarkRoot`,
-/// `KillContainerRetireRoot`, `KillContainerCpus`.
-proof fn kill_container_enter_to_cpus_steps_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is KillContainerEnter || l is KillContainerMarkChild || l is KillContainerMarkRoot || l is KillContainerRetireRoot
-        || l is KillContainerCpus,
-        kernel_u_ownership_wf(u), kc_label(l), !(l is KillContainerRetire), labeled_step(l, u, u2, d),
+/// Every world step keeps the run-queue invariant and the cpu frame, and does to a waiting thread what `waiting_step` says.
+/// The steps of `kill_container` other than retiring a container touch no run queue; moving a cpu changes only its
+/// container, and only an Off cpu of the target, whose cpu set the killer write-holds.
+proof fn kc_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), kc_label(l), !(l is KillContainerRetire), labeled_step(l, u, u2, d),
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kill_container_middle_step_pre);
@@ -979,20 +939,6 @@ proof fn kill_container_enter_to_cpus_steps_implies_sched_frame(u: KernelU, u2: 
         StepLabel::KillContainerMarkRoot => { reveal(kill_container_mark_root_step); },
         StepLabel::KillContainerRetireRoot => { reveal(kill_container_retire_root_step); },
         StepLabel::KillContainerCpus => { reveal(kill_container_mark_cpu_set_step); },
-        _ => {},
-    }
-}
-
-/// `kc_step_implies_sched_frame` for the labels `KillContainerMoveCpu`, `KillContainerPages`, `KillContainerMovePage`,
-/// `KillContainerRetireStage`, `KillContainerFinish`.
-proof fn kill_container_move_cpu_to_finish_steps_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is KillContainerMoveCpu || l is KillContainerPages || l is KillContainerMovePage || l is KillContainerRetireStage
-        || l is KillContainerFinish,
-        kernel_u_ownership_wf(u), kc_label(l), !(l is KillContainerRetire), labeled_step(l, u, u2, d),
-    ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
-{
-    reveal(kernel_u_cpu_ownership_wf); reveal(kill_container_middle_step_pre);
-    match l {
         StepLabel::KillContainerMoveCpu => {
             reveal(kill_container_move_cpu_step);
             let tc = kill_container_target(u, d);
@@ -1011,21 +957,6 @@ proof fn kill_container_move_cpu_to_finish_steps_implies_sched_frame(u: KernelU,
         StepLabel::KillContainerRetireStage => { reveal(kill_container_start_retire_step); },
         StepLabel::KillContainerFinish => { reveal(kill_container_exit_step_pre); reveal(kill_container_exit_step); },
         _ => {},
-    }
-}
-
-/// Every world step keeps the run-queue invariant and the cpu frame, and does to a waiting thread what `waiting_step` says.
-/// The steps of `kill_container` other than retiring a container touch no run queue; moving a cpu changes only its
-/// container, and only an Off cpu of the target, whose cpu set the killer write-holds.
-proof fn kc_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kc_label(l), !(l is KillContainerRetire), labeled_step(l, u, u2, d),
-    ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
-{
-    if l is KillContainerEnter || l is KillContainerMarkChild || l is KillContainerMarkRoot || l is KillContainerRetireRoot
-        || l is KillContainerCpus {
-        kill_container_enter_to_cpus_steps_implies_sched_frame(u, u2, l, d);
-    } else {
-        kill_container_move_cpu_to_finish_steps_implies_sched_frame(u, u2, l, d);
     }
 }
 

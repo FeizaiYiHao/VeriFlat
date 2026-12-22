@@ -108,10 +108,11 @@ pub proof fn unmap_caller_step_implies_frame(u: KernelU, u2: KernelU, l: StepLab
     assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by { assert(u2.cpu_arr[x as int] == u.cpu_arr[x as int]); };
 }
 
-/// `unmap_caller_step_implies_kill_frame` for the labels `UnmapCaller4kEnter`, `UnmapCaller4kLeaf`.
-proof fn unmap_caller_4k_enter_to_leaf_steps_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is UnmapCaller4kEnter || l is UnmapCaller4kLeaf,
-        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), unmap_callers_hold(u), unmap_caller_label(l), labeled_step(l, u, u2, d),
+/// An `unmap_caller_4k` step keeps the kill frame, the caller's table by `caller_table_changed`: it changes its own cpu and thread, the
+/// lock of its caller, which it takes unlocked and releases, the page table of the caller's process, and the quotas and cpu
+/// set of containers.
+pub proof fn unmap_caller_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), unmap_callers_hold(u), unmap_caller_label(l), labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
@@ -121,46 +122,8 @@ proof fn unmap_caller_4k_enter_to_leaf_steps_implies_kill_frame(u: KernelU, u2: 
     match l {
         StepLabel::UnmapCaller4kEnter { range } => { reveal(unmap_caller_4k_enter_step_pre); reveal(unmap_caller_4k_enter_step); },
         StepLabel::UnmapCaller4kLeaf => { reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_leaf_step); },
-        _ => {},
-    }
-    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
-        if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
-    };
-    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
-}
-
-/// `unmap_caller_step_implies_kill_frame` for the labels `UnmapCaller4kTlbFlush`, `UnmapCaller4kTlbVaFlush`.
-proof fn unmap_caller_4k_tlb_flush_to_va_flush_steps_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is UnmapCaller4kTlbFlush || l is UnmapCaller4kTlbVaFlush,
-        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), unmap_callers_hold(u), unmap_caller_label(l), labeled_step(l, u, u2, d),
-    ensures kill_frame(u, u2, d),
-{
-    reveal(kernel_u_cpu_ownership_wf);
-    unmap_caller_step_implies_frame(u, u2, l, d);
-    assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
-    if in_unmap_caller(u, d) { assert(unmap_caller_holds(u, d)); assert(table_op(u, d)); assert(table_op_holds_locks(u, d)); }
-    match l {
         StepLabel::UnmapCaller4kTlbFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::UnmapCaller4kTlbVaFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_va_flush_step); },
-        _ => {},
-    }
-    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
-        if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
-    };
-    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
-}
-
-/// `unmap_caller_step_implies_kill_frame` for the labels `UnmapCaller4kFlushed`, `UnmapCaller4kRefund`, `UnmapCaller4kExit`.
-proof fn unmap_caller_4k_flushed_to_exit_steps_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is UnmapCaller4kFlushed || l is UnmapCaller4kRefund || l is UnmapCaller4kExit,
-        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), unmap_callers_hold(u), unmap_caller_label(l), labeled_step(l, u, u2, d),
-    ensures kill_frame(u, u2, d),
-{
-    reveal(kernel_u_cpu_ownership_wf);
-    unmap_caller_step_implies_frame(u, u2, l, d);
-    assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
-    if in_unmap_caller(u, d) { assert(unmap_caller_holds(u, d)); assert(table_op(u, d)); assert(table_op_holds_locks(u, d)); }
-    match l {
         StepLabel::UnmapCaller4kFlushed => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_record_flush_step); },
         StepLabel::UnmapCaller4kRefund => { reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::UnmapCaller4kExit => { reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_caller_4k_exit_step); },
@@ -170,22 +133,6 @@ proof fn unmap_caller_4k_flushed_to_exit_steps_implies_kill_frame(u: KernelU, u2
         if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
     };
     assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
-}
-
-/// An `unmap_caller_4k` step keeps the kill frame, the caller's table by `caller_table_changed`: it changes its own cpu and thread, the
-/// lock of its caller, which it takes unlocked and releases, the page table of the caller's process, and the quotas and cpu
-/// set of containers.
-pub proof fn unmap_caller_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), unmap_callers_hold(u), unmap_caller_label(l), labeled_step(l, u, u2, d),
-    ensures kill_frame(u, u2, d),
-{
-    if l is UnmapCaller4kEnter || l is UnmapCaller4kLeaf {
-        unmap_caller_4k_enter_to_leaf_steps_implies_kill_frame(u, u2, l, d);
-    } else if l is UnmapCaller4kTlbFlush || l is UnmapCaller4kTlbVaFlush {
-        unmap_caller_4k_tlb_flush_to_va_flush_steps_implies_kill_frame(u, u2, l, d);
-    } else {
-        unmap_caller_4k_flushed_to_exit_steps_implies_kill_frame(u, u2, l, d);
-    }
 }
 
 /// An `unmap_caller_4k` step keeps what the status of every other cpu reads beyond its own entry: the threads other cpus

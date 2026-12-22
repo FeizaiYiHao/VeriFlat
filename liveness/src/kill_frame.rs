@@ -615,10 +615,9 @@ pub proof fn call_reply_step_implies_kill_frame(u: KernelU, u2: KernelU, l: Step
     };
 }
 
-/// `env_step_implies_kill_frame` for the labels `TrapEnter`, `TrapReturn`, `TrapDivert`, `RegsChanged`, `FpRegsChanged`.
-proof fn trap_enter_to_fp_regs_changed_steps_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is TrapEnter || l is TrapReturn || l is TrapDivert || l is RegsChanged || l is FpRegsChanged,
-        kernel_u_ownership_wf(u), kill_world_inv(u), locked_cpus_in_step(u), env_label(l), labeled_step(l, u, u2, d),
+/// An environment step keeps the kill frame.
+pub proof fn env_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), locked_cpus_in_step(u), env_label(l), labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
@@ -633,24 +632,6 @@ proof fn trap_enter_to_fp_regs_changed_steps_implies_kill_frame(u: KernelU, u2: 
         StepLabel::TrapDivert => { reveal(kernel_u_trap_divert_step_pre); reveal(kernel_u_trap_divert_step); },
         StepLabel::RegsChanged { regs } => { reveal(kernel_u_regs_written_step_pre); reveal(kernel_u_regs_written_step); },
         StepLabel::FpRegsChanged { fp } => { reveal(kernel_u_fp_regs_written_step_pre); reveal(kernel_u_fp_regs_written_step); },
-        _ => {},
-    }
-}
-
-/// `env_step_implies_kill_frame` for the labels `TrapReturnValuesWritten`, `CpuTlbFilled`, `IommuTlbFilled`,
-/// `IommuContextCacheFilled`.
-proof fn trap_return_values_written_to_iommu_context_cache_filled_steps_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is TrapReturnValuesWritten || l is CpuTlbFilled || l is IommuTlbFilled || l is IommuContextCacheFilled,
-        kernel_u_ownership_wf(u), kill_world_inv(u), locked_cpus_in_step(u), env_label(l), labeled_step(l, u, u2, d),
-    ensures kill_frame(u, u2, d),
-{
-    reveal(kernel_u_cpu_ownership_wf);
-    env_step_implies_frame(u, u2, l, d);
-    if index_valid(NUM_CPUS, d) && !cpu_outside(u, d) {
-        assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
-        assert(u2.cpu_arr == u.cpu_arr && u2.thrd_mp == u.thrd_mp);
-    }
-    match l {
         StepLabel::TrapReturnValuesWritten { rax, rdx, rsi } => {
             reveal(kernel_u_trap_return_values_written_step_pre); reveal(kernel_u_trap_return_values_written_step);
         },
@@ -658,18 +639,6 @@ proof fn trap_return_values_written_to_iommu_context_cache_filled_steps_implies_
         StepLabel::IommuTlbFilled { did, added } => { reveal(kernel_u_iommu_tlb_filled_step); },
         StepLabel::IommuContextCacheFilled => { reveal(kernel_u_iommu_context_cache_filled_step); },
         _ => {},
-    }
-}
-
-/// An environment step keeps the kill frame.
-pub proof fn env_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), locked_cpus_in_step(u), env_label(l), labeled_step(l, u, u2, d),
-    ensures kill_frame(u, u2, d),
-{
-    if l is TrapEnter || l is TrapReturn || l is TrapDivert || l is RegsChanged || l is FpRegsChanged {
-        trap_enter_to_fp_regs_changed_steps_implies_kill_frame(u, u2, l, d);
-    } else {
-        trap_return_values_written_to_iommu_context_cache_filled_steps_implies_kill_frame(u, u2, l, d);
     }
 }
 } // verus!

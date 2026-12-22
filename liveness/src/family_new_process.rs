@@ -274,10 +274,10 @@ pub proof fn frame_implies_new_process_locks_held_kept(u: KernelU, u2: KernelU, 
     };
 }
 
-/// `new_process_step_implies_kill_frame` for the labels `NewProcessEnter`, `NewProcessSharePcidEnter`, `NewProcessPublish`.
-proof fn new_process_enter_to_publish_steps_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is NewProcessEnter || l is NewProcessSharePcidEnter || l is NewProcessPublish,
-        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), new_process_label(l), !sharer_downgrades(u, d), !in_new_container(u, d), labeled_step(l, u, u2, d),
+/// A process-creation step of `d` keeps the kill frame: it changes its own process, the child it creates and write-holds,
+/// and the subtree sets of the ancestors, and the child's first thread is well formed.
+pub proof fn new_process_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), new_process_label(l), !sharer_downgrades(u, d), !in_new_container(u, d), labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_process_ownership_wf);
@@ -321,39 +321,6 @@ proof fn new_process_enter_to_publish_steps_implies_kill_frame(u: KernelU, u2: K
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u2.prc_mp.dom().contains(p) && !u.prc_mp.dom().contains(p)
                 implies proc_new_ok(u2, d, p) by { assert(p == child); };
         },
-        _ => {},
-    }
-    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {
-        assert(u2.prc_mp[p].lock_state != u.prc_mp[p].lock_state ==> u.prc_mp[p].lock_state is Unlocked || u.prc_mp[p].lock_state == (LockStateU::WriteLocked { writer: d }));
-        assert(u2.prc_mp[p].owned_thrds != u.prc_mp[p].owned_thrds ==> u.prc_mp[p].lock_state == (LockStateU::WriteLocked { writer: d }) && owned_grown_fresh(u, u2, p)
-            && !u.prc_mp[p].zombie);
-    };
-    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
-        if u.thrd_mp.dom().contains(t) {
-            assert(u2.thrd_mp[t].being_killed == u.thrd_mp[t].being_killed && u2.thrd_mp[t].owning_prc == u.thrd_mp[t].owning_prc);
-            assert(u2.thrd_mp[t].state is DANGLING ==> u.thrd_mp[t].state is DANGLING);
-            assert(thread_wf_at(u2.thrd_mp[t]) || thread_wf_view(u2.thrd_mp[t]) == thread_wf_view(u.thrd_mp[t]));
-        }
-    };
-    assert(forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && cpu_outside(u2, x) && u2.cpu_arr[x as int].op is InStep
-        ==> cpu_outside(u, x) && u.cpu_arr[x as int].op is InStep);
-    assert(!cpu_outside(u2, d) && u2.cpu_arr[d as int].current_thrd is Some ==> cur_thread(u2, d).lock_state == (LockStateU::WriteLocked { writer: d })
-        || !cpu_outside(u, d) && u2.cpu_arr[d as int].current_thrd == u.cpu_arr[d as int].current_thrd && cur_thread(u2, d).lock_state == cur_thread(u, d).lock_state
-            && cur_thread(u, d).lock_state == (LockStateU::WriteLocked { writer: d }));
-    assert(u.prc_mp.dom().subset_of(u2.prc_mp.dom()) && u.thrd_mp.dom().subset_of(u2.thrd_mp.dom()) && u2.kernel_l4_end == u.kernel_l4_end);
-}
-
-/// `new_process_step_implies_kill_frame` for the labels `NewProcessFinish`, `Share4kDirectory`, `Share4kLeaf`.
-proof fn new_process_finish_to_share_4k_leaf_steps_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is NewProcessFinish || l is Share4kDirectory || l is Share4kLeaf,
-        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), new_process_label(l), !sharer_downgrades(u, d), !in_new_container(u, d), labeled_step(l, u, u2, d),
-    ensures kill_frame(u, u2, d),
-{
-    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_process_ownership_wf);
-    new_process_step_implies_others_kept(u, u2, l, d);
-    let ud = u.cpu_arr[d as int];
-    let pd = ud.current_prc->Some_0;
-    match l {
         StepLabel::NewProcessFinish => {
             reveal(new_process_exit_step_pre); reveal(new_process_exit_step); reveal(kernel_u_new_thread_changed);
             assert(in_new_process(u, d) && new_process_holds(u, d));
@@ -398,19 +365,6 @@ proof fn new_process_finish_to_share_4k_leaf_steps_implies_kill_frame(u: KernelU
         || !cpu_outside(u, d) && u2.cpu_arr[d as int].current_thrd == u.cpu_arr[d as int].current_thrd && cur_thread(u2, d).lock_state == cur_thread(u, d).lock_state
             && cur_thread(u, d).lock_state == (LockStateU::WriteLocked { writer: d }));
     assert(u.prc_mp.dom().subset_of(u2.prc_mp.dom()) && u.thrd_mp.dom().subset_of(u2.thrd_mp.dom()) && u2.kernel_l4_end == u.kernel_l4_end);
-}
-
-/// A process-creation step of `d` keeps the kill frame: it changes its own process, the child it creates and write-holds,
-/// and the subtree sets of the ancestors, and the child's first thread is well formed.
-pub proof fn new_process_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), new_process_label(l), !sharer_downgrades(u, d), !in_new_container(u, d), labeled_step(l, u, u2, d),
-    ensures kill_frame(u, u2, d),
-{
-    if l is NewProcessEnter || l is NewProcessSharePcidEnter || l is NewProcessPublish {
-        new_process_enter_to_publish_steps_implies_kill_frame(u, u2, l, d);
-    } else {
-        new_process_finish_to_share_4k_leaf_steps_implies_kill_frame(u, u2, l, d);
-    }
 }
 
 /// A step that only grows the windows of every pagetable, keeps every other cpu, and leaves `d` filling nothing keeps the

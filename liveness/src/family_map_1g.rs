@@ -322,10 +322,9 @@ pub proof fn writer_step_implies_fill_quota_kept(u: KernelU, u2: KernelU, d: Cpu
     };
 }
 
-/// `map_1g_step_implies_table_invariants_kept` for the labels `Mmap1gEnter`, `Mmap1gHide`, `Mmap1gFlush`, `Mmap1gFlushed`,
-/// `Mmap1gReclaim`.
-proof fn mmap_1g_enter_to_reclaim_steps_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is Mmap1gEnter || l is Mmap1gHide || l is Mmap1gFlush || l is Mmap1gFlushed || l is Mmap1gReclaim,
+/// A 1G step keeps pagetable lock consistency, the VA progress of every cpu inside, both fill quotas, and every IOMMU table.
+pub proof fn map_1g_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
         new_container_locks_held(u),
         kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
         map_1g_label(l), labeled_step(l, u, u2, d),
@@ -344,40 +343,6 @@ proof fn mmap_1g_enter_to_reclaim_steps_implies_table_invariants_kept(u: KernelU
         StepLabel::Mmap1gFlush => { reveal(mmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Mmap1gFlushed => { reveal(mmap_1g_flush_step_pre); reveal(mmap_1g_record_flush_step); },
         StepLabel::Mmap1gReclaim => { reveal(mmap_1g_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased); },
-        _ => {},
-    }
-    assert(table_present(u, p0) && table_present(u2, p0));
-    assert forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] p != p0 implies table_view(u2, p) == table_view(u, p) && table_maps(u2, p) == table_maps(u, p) by {};
-    assert forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 implies table_maps(u2, p) == table_maps(u, p) by { assert(table_view(u2, p) == table_view(u, p)); };
-    writer_or_unlocked_implies_windows_free(u, d, p0);
-    assert forall|w: WindowVa| #![trigger table_windows(u2, p0).dom().contains(w)] table_windows(u2, p0).dom().contains(w) implies table_windows(u2, p0)[w] is Unlocked by {
-        assert(table_windows(u, p0).dom().contains(w) && table_windows(u2, p0)[w] == table_windows(u, p0)[w]);
-    };
-    writer_step_implies_locks_consistent_kept(u, u2, d, p0);
-    writer_step_implies_vas_kept(u, u2, d, p0);
-    writer_step_implies_fill_quota_kept(u, u2, d, p0);
-    views_kept_off_writers_implies_fill_quota_2m_kept(u, u2, d, p0);
-    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p)
-        implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it by {};
-}
-
-/// `map_1g_step_implies_table_invariants_kept` for the labels `Mmap1gDirectory`, `Mmap1gLeaf`, `Mmap1gExit`, `Unmap1gEnter`,
-/// `Unmap1gLeaf`.
-proof fn mmap_1g_directory_to_unmap_1g_leaf_steps_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is Mmap1gDirectory || l is Mmap1gLeaf || l is Mmap1gExit || l is Unmap1gEnter || l is Unmap1gLeaf,
-        new_container_locks_held(u),
-        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
-        map_1g_label(l), labeled_step(l, u, u2, d),
-    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
-{
-    reveal(kernel_u_cpu_ownership_wf);
-    map_1g_step_implies_frame(u, u2, l, d);
-    map_1g_step_implies_kill_frame(u, u2, l, d);
-    kill_frames_implies_holder_refs_kept(u, u2, d);
-    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
-    let p0 = cur_thread(u, d).owning_prc;
-    if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && table_op_vas(u, d)); }
-    match l {
         StepLabel::Mmap1gDirectory => { reveal(mmap_1g_directory_step_pre); reveal(mmap_1g_directory_step); },
         StepLabel::Mmap1gLeaf => {
             reveal(mmap_1g_leaf_step_pre); reveal(mmap_1g_leaf_step);
@@ -401,40 +366,6 @@ proof fn mmap_1g_directory_to_unmap_1g_leaf_steps_implies_table_invariants_kept(
                 assert(table_pagetable(u, d).mapping_1g.dom().contains(r.view()[k]));
             };
         },
-        _ => {},
-    }
-    assert(table_present(u, p0) && table_present(u2, p0));
-    assert forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] p != p0 implies table_view(u2, p) == table_view(u, p) && table_maps(u2, p) == table_maps(u, p) by {};
-    assert forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 implies table_maps(u2, p) == table_maps(u, p) by { assert(table_view(u2, p) == table_view(u, p)); };
-    writer_or_unlocked_implies_windows_free(u, d, p0);
-    assert forall|w: WindowVa| #![trigger table_windows(u2, p0).dom().contains(w)] table_windows(u2, p0).dom().contains(w) implies table_windows(u2, p0)[w] is Unlocked by {
-        assert(table_windows(u, p0).dom().contains(w) && table_windows(u2, p0)[w] == table_windows(u, p0)[w]);
-    };
-    writer_step_implies_locks_consistent_kept(u, u2, d, p0);
-    writer_step_implies_vas_kept(u, u2, d, p0);
-    writer_step_implies_fill_quota_kept(u, u2, d, p0);
-    views_kept_off_writers_implies_fill_quota_2m_kept(u, u2, d, p0);
-    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p)
-        implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it by {};
-}
-
-/// `map_1g_step_implies_table_invariants_kept` for the labels `Unmap1gTlbFlush`, `Unmap1gFlushed`, `Unmap1gRefund`,
-/// `Unmap1gExit`.
-proof fn unmap_1g_tlb_flush_to_exit_steps_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires l is Unmap1gTlbFlush || l is Unmap1gFlushed || l is Unmap1gRefund || l is Unmap1gExit,
-        new_container_locks_held(u),
-        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
-        map_1g_label(l), labeled_step(l, u, u2, d),
-    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
-{
-    reveal(kernel_u_cpu_ownership_wf);
-    map_1g_step_implies_frame(u, u2, l, d);
-    map_1g_step_implies_kill_frame(u, u2, l, d);
-    kill_frames_implies_holder_refs_kept(u, u2, d);
-    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
-    let p0 = cur_thread(u, d).owning_prc;
-    if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && table_op_vas(u, d)); }
-    match l {
         StepLabel::Unmap1gTlbFlush => { reveal(unmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Unmap1gFlushed => { reveal(unmap_1g_flush_step_pre); reveal(unmap_1g_record_flush_step); },
         StepLabel::Unmap1gRefund => { reveal(unmap_1g_refund_step_pre); reveal(unmap_1g_refund_step); reveal(kernel_u_container_quota_1g_increased); },
@@ -454,23 +385,6 @@ proof fn unmap_1g_tlb_flush_to_exit_steps_implies_table_invariants_kept(u: Kerne
     views_kept_off_writers_implies_fill_quota_2m_kept(u, u2, d, p0);
     assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p)
         implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it by {};
-}
-
-/// A 1G step keeps pagetable lock consistency, the VA progress of every cpu inside, both fill quotas, and every IOMMU table.
-pub proof fn map_1g_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires
-        new_container_locks_held(u),
-        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
-        map_1g_label(l), labeled_step(l, u, u2, d),
-    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
-{
-    if l is Mmap1gEnter || l is Mmap1gHide || l is Mmap1gFlush || l is Mmap1gFlushed || l is Mmap1gReclaim {
-        mmap_1g_enter_to_reclaim_steps_implies_table_invariants_kept(u, u2, l, d);
-    } else if l is Mmap1gDirectory || l is Mmap1gLeaf || l is Mmap1gExit || l is Unmap1gEnter || l is Unmap1gLeaf {
-        mmap_1g_directory_to_unmap_1g_leaf_steps_implies_table_invariants_kept(u, u2, l, d);
-    } else {
-        unmap_1g_tlb_flush_to_exit_steps_implies_table_invariants_kept(u, u2, l, d);
-    }
 }
 
 /// Never blocked inside a 1G call: while pages remain the leaf step is enabled, since the call holds its table for writing,
