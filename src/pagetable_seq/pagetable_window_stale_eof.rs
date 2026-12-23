@@ -399,7 +399,7 @@ proof fn window_stale_cpus_update_eof_page_tables(pre: KernelK, post: KernelK, r
     };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(pagetable_pages_wf); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
-        reveal(process_emptied_tables_wf); reveal(process_pagetable_wf);
+        reveal(process_emptied_tables_wf);
     };
 }
 } // verus!

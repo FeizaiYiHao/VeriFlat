@@ -152,7 +152,7 @@ proof fn reclaim_last_4k_mapping_to_cpu_cache_eof_process_tables(
     };
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); };
     process_pagetable_match_preserved_for_pagetable_fields_eq(pre.prc_mp, pre.pt_mp, post.pt_mp);
-    assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); };
+    assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
 }
 
 proof fn reclaim_last_4k_mapping_to_cpu_cache_eof_free_4k_pages(

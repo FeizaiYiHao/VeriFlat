@@ -17,6 +17,8 @@ pub open spec fn process_emptied_tables_wf(
             && (prc_mp.spec_index(p).view().state.view() is TablesEmptied || prc_mp.spec_index(p).view().state.view() is Zombie)
             ==> {
                 let process = prc_mp.spec_index(p).view();
+                // Its page table is in the page-table map (process_pagetable_wf states it too).
+                &&& pt_mp.dom().contains(process.pt_ptr)
                 // Its IOMMU table has no 4K leaf.
                 &&& process.it_ptr is Some ==> it_mp.spec_index(process.it_ptr->Some_0).view().mapping_4k().dom() =~= Set::<VAddr>::empty()
                 // Its page table's PCI function array is empty.
