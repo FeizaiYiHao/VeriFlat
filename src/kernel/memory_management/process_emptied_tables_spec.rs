@@ -2,13 +2,11 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// The IOMMU table, if any, of a process whose tables were emptied or that is a zombie maps no 4K leaf; no mapped page lists its
-/// page table in its mappings, no user L4 entry of its page table resolves, its page table holds no user leaf of any size, RAM or
-/// IO, and its page table's PCI function array is empty. Its page table's `mapping_4k` is then empty too
-/// (`process_emptied_tables_wf_no_4k_leaf_at`). `mapping_4k` of an IOMMU table holds hidden leaves too, so the first clause covers
-/// them; an IOMMU table maps 4K leaves only.
-/// The three non-empty-leaf clauses are stated separately because no page lists an IO leaf: the no-listing clause, with
-/// `mapped_2m_page_pagetable_wf` and `mapped_1g_page_pagetable_wf`, excludes RAM leaves only.
+/// The IOMMU table, if any, of a process whose tables were emptied or that is a zombie maps no 4K leaf; no user L4 entry of its
+/// page table resolves, its page table holds no user leaf of any size, RAM or IO, and its page table's PCI function array is empty.
+/// Its page table's `mapping_4k` is then empty too (`process_emptied_tables_wf_no_4k_leaf_at`), and no mapped page lists its page
+/// table (a listed mapping names a user leaf there: `mapped_4k_page_pagetable_wf` and its 2M / 1G twins). `mapping_4k` of an IOMMU
+/// table holds hidden leaves too, so the first clause covers them; an IOMMU table maps 4K leaves only.
 #[verifier::opaque]
 pub open spec fn process_emptied_tables_wf(
     prc_mp: ProcessLockedMap, pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, it_mp: IommuTableLockedMap, pg_arr: PageLockedArray,
@@ -23,13 +21,6 @@ pub open spec fn process_emptied_tables_wf(
                 &&& process.it_ptr is Some ==> it_mp.spec_index(process.it_ptr->Some_0).view().mapping_4k().dom() =~= Set::<VAddr>::empty()
                 // Its page table's PCI function array is empty.
                 &&& pt_mp.spec_index(process.pt_ptr).view().higher.pci.view().dom() =~= Set::<PciBdf>::empty()
-                // No mapped page lists its page table in its mappings.
-                &&& forall|p_i: PageIndex, va: VAddr|
-                    #![trigger pg_arr.spec_index(p_i).view().view().mappings().contains((process.pt_ptr, va))]
-                    index_valid(NUM_PAGES, p_i)
-                        && pg_arr.spec_index(p_i).view().view().is_mapped()
-                        ==>
-                        !pg_arr.spec_index(p_i).view().view().mappings().contains((process.pt_ptr, va))
                 // No user L4 entry resolves.
                 &&& whole_pagetable(pt_mp, pt_lower, process.pt_ptr).no_user_l4_entry_resolves()
                 // Its page table holds no user leaf of any size.
@@ -73,12 +64,6 @@ pub proof fn process_emptied_tables_wf_at(
                 let process = prc_mp.spec_index(prc_ptr).view();
                 &&& process.it_ptr is Some ==> it_mp.spec_index(process.it_ptr.unwrap()).view().mapping_4k().dom() =~= Set::<VAddr>::empty()
                 &&& pt_mp.spec_index(process.pt_ptr).view().higher.pci.view().dom() =~= Set::<PciBdf>::empty()
-                &&& forall|p_i: PageIndex, va: VAddr|
-                    #![trigger pg_arr.spec_index(p_i).view().view().mappings().contains((process.pt_ptr, va))]
-                    index_valid(NUM_PAGES, p_i)
-                        && pg_arr.spec_index(p_i).view().view().is_mapped()
-                        ==>
-                        !pg_arr.spec_index(p_i).view().view().mappings().contains((process.pt_ptr, va))
                 &&& whole_pagetable(pt_mp, pt_lower, process.pt_ptr).no_user_l4_entry_resolves()
                 &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
                     #![trigger whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)]
@@ -118,4 +103,31 @@ pub broadcast proof fn process_emptied_tables_wf_no_4k_leaf_at(
         whole_pagetable(pt_mp, pt_lower, pt).wf_mapping_4k_at(l4i, l3i, l2i, l1i);
     }
 }
+
+/// A process whose tables were emptied or that is a zombie has no mapped page that lists its page table in its mappings: a
+/// listed mapping names a user leaf of the table (`mapped_4k_page_pagetable_wf` and its 2M / 1G twins), and the table holds no
+/// user leaf.
+pub proof fn process_emptied_tables_wf_implies_no_page_lists_table(
+    prc_mp: ProcessLockedMap, pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, it_mp: IommuTableLockedMap, pg_arr: PageLockedArray,
+    prc_ptr: RwLockProcessPtr,
+)
+    requires
+        process_emptied_tables_wf(prc_mp, pt_mp, pt_lower, it_mp, pg_arr),
+        page_mappings_pagetable_wf(pt_mp, pt_lower, pg_arr),
+        pagetable_objects_wf(pt_mp),
+        prc_mp.dom().contains(prc_ptr),
+        prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied || prc_mp.spec_index(prc_ptr).view().state.view() is Zombie,
+    ensures
+        forall|p_i: PageIndex, va: VAddr|
+            #![trigger pg_arr.spec_index(p_i).view().view().mappings().contains((prc_mp.spec_index(prc_ptr).view().pt_ptr, va))]
+            index_valid(NUM_PAGES, p_i)
+                && pg_arr.spec_index(p_i).view().view().is_mapped()
+                ==>
+                !pg_arr.spec_index(p_i).view().view().mappings().contains((prc_mp.spec_index(prc_ptr).view().pt_ptr, va)),
+{
+    process_emptied_tables_wf_at(prc_mp, pt_mp, pt_lower, it_mp, pg_arr, prc_ptr);
+    reveal(pagetable_objects_wf); reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf);
+    broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_va_1g_valid_index_roundtrip;
+}
+
 }
