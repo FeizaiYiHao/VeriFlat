@@ -73,7 +73,9 @@ impl Scheduler {
 
     pub open spec fn inv(&self) -> bool {
         &&& self.shards.inv()
-        &&& forall|cpu_id: CpuId| #![trigger self.shards.spec_index(cpu_id)] index_valid(NUM_CPUS, cpu_id) ==> self.shards.spec_index(cpu_id).view().inv()
+        &&& forall|cpu_id: CpuId|
+            #![trigger self.shards.spec_index(cpu_id)]
+            index_valid(NUM_CPUS, cpu_id) ==> self.shards.spec_index(cpu_id).view().inv()
     }
 
     pub fn new_empty(owning_container: RwLockContainerPtr) -> (ret: Self)

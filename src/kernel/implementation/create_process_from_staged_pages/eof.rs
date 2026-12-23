@@ -52,6 +52,9 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
         #![trigger new_table.cells.spec_index(other)]
         #![trigger old_table.cells.spec_index(other)]
         other != pcid && pcid_valid(other) ==> new_table.cells.spec_index(other) == old_table.cells.spec_index(other)
+    &&& forall|table: RwLockPcidCountersPtr, c: Pcid, p: RwLockProcessPtr| #![trigger post.pcid_counters_mp.spec_index(table).cells.spec_index(c).view().view().holders.view().contains(p)]
+        pre.pcid_counters_mp.dom().contains(table) && pcid_valid(c) && !(table == pcid_counters_table_ptr && c == pcid)
+            ==> post.pcid_counters_mp.spec_index(table).cells.spec_index(c).view().view().holders.view().contains(p) == pre.pcid_counters_mp.spec_index(table).cells.spec_index(c).view().view().holders.view().contains(p)
     &&& post.cpu_tlb == pre.cpu_tlb
     &&& post.iommu_tlb == pre.iommu_tlb
     &&& post.rt_ctn == pre.rt_ctn
@@ -861,7 +864,7 @@ pub(crate) proof fn create_process_from_staged_pages_eof_process_tree_invariants
     assert(process_add_child_ensures(root_process, process_tree_dom, pre.prc_mp, post.prc_mp, parent_ptr, process_pg_ptr)) by { reveal(container_process_wf); ancestors.to_set_ensures(); seq_push_implies_contains::<RwLockProcessPtr>(); };
     process_add_child_ensures_implies_process_tree_wf(root_process, process_tree_dom, pre.prc_mp, post.prc_mp, parent_ptr, process_pg_ptr);
     assert(container_tree_wf(post.rt_ctn, post.ctn_mp)) by { container_no_change_to_tree_fields_implies_wf(pre.rt_ctn, pre.ctn_mp, post.ctn_mp); };
-    assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_wf); };
+    assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_wf); reveal(container_objects_wf); };
     assert(container_process_tree_wf(post.ctn_mp, post.prc_mp)) by {
         reveal(container_process_tree_wf); reveal(container_process_wf); reveal(process_uppertree_seq_wf); process_no_change_to_tree_fields_implies_wf_forall();
         ancestors.to_set_ensures();
@@ -927,10 +930,10 @@ pub(crate) proof fn create_process_from_staged_pages_eof_process_management_inv(
         };
         assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by {
             pcid_allocator_pcid_counters_wf_at(pre.pcid_allc_mp, pre.pcid_counters_mp, pcid_allc_ptr);
-            reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf);
+            reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf); reveal(process_objects_wf);
         };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by {
-            reveal(thread_pcid_counter_reservation_wf);
+            reveal(thread_pcid_counter_reservation_wf); reveal(pcid_allocator_reservations_wf);
             reveal(container_pcid_allocator_wf);
             reveal(pcid_allocator_pcid_counters_wf);
         };

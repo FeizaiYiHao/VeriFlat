@@ -209,6 +209,7 @@ pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
 )
     requires
         process_pcid_counter_wf(pre.ctn_mp, pre.prc_mp, pre.pcid_counters_mp),
+        process_objects_wf(pre.prc_mp),
         pcid_counters_objects_wf(pre.pcid_counters_mp),
         container_pcid_allocator_wf(pre.ctn_mp, pre.pcid_allc_mp),
         pcid_allocator_pcid_counters_wf(pre.pcid_allc_mp, pre.pcid_counters_mp),
@@ -309,6 +310,7 @@ proof fn kernel_thread_exit_fields_and_unlocks_implies_u_container_map(
 )
     requires
         process_pcid_counter_wf(pre.ctn_mp, pre.prc_mp, pre.pcid_counters_mp),
+        process_objects_wf(pre.prc_mp),
         pcid_counters_objects_wf(pre.pcid_counters_mp),
         container_pcid_allocator_wf(pre.ctn_mp, pre.pcid_allc_mp),
         pcid_allocator_pcid_counters_wf(pre.pcid_allc_mp, pre.pcid_counters_mp),

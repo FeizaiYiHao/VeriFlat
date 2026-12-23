@@ -53,7 +53,10 @@ pub open spec fn allocator_free_page_ptrs_wf<const SIZE: usize>(allc_mp: PageAll
     &&& forall|a: RwLockPageAllocatorPtr, pg_ptr: PagePtr|
         #![trigger allc_mp.dom().contains(a), page_ptr_valid(pg_ptr)]
         #![trigger allc_mp.spec_index(a).global_pool.view().view().contains(pg_ptr)]
-        allc_mp.dom().contains(a) && allc_mp.spec_index(a).global_pool.view().view().contains(pg_ptr) ==> page_ptr_valid(pg_ptr)
+        allc_mp.dom().contains(a)
+            && allc_mp.spec_index(a).global_pool.view().view().contains(pg_ptr)
+            ==>
+            page_ptr_valid(pg_ptr)
     &&& forall|a: RwLockPageAllocatorPtr, cpu_id: CpuId, pg_ptr: PagePtr|
         #![trigger allc_mp.dom().contains(a), index_valid(NUM_CPUS, cpu_id), page_ptr_valid(pg_ptr)]
         #![trigger allc_mp.spec_index(a).cpu_caches.spec_index(cpu_id).view().view().view().contains(pg_ptr)]

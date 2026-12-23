@@ -1188,7 +1188,9 @@ impl LockInvTrait for Thread {
         // A thread has a caller exactly when its call depth is not 0.
         &&& (self.caller is None) == (self.call_depth.view() == 0)
         // A dangling thread is a dead thread: it holds no endpoint descriptor; only its callee link is left.
-        &&& self.state is DANGLING ==> forall|i: int| #![trigger self.edp_descriptors.view()[i]] 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS ==> self.edp_descriptors.view()[i] is None
+        &&& self.state is DANGLING ==> forall|i: int|
+            #![trigger self.edp_descriptors.view()[i]]
+            0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS ==> self.edp_descriptors.view()[i] is None
         // A thread that left its process (dangling, or killed with its process node back) has no caller.
         &&& (self.state is DANGLING || (self.state is KILLED && self.prc_linkedlist_node.is_init())) ==> self.caller is None
         // A thread waiting for a call serves no caller.
@@ -1246,7 +1248,8 @@ pub open spec fn thread_temp_alloc_empty_unless_wlocked(thrd_mp: ThreadLockedMap
 /// A thread that is not write-held has no PCID reservation.
 #[verifier::opaque]
 pub open spec fn thread_reserved_pcid_none_unless_wlocked(thrd_mp: ThreadLockedMap) -> bool {
-    forall|t: RwLockThreadPtr| #![trigger thrd_mp.spec_index(t).locking_thread()]
+    forall|t: RwLockThreadPtr|
+        #![trigger thrd_mp.spec_index(t).locking_thread()]
         thrd_mp.dom().contains(t) ==> !(thrd_mp.spec_index(t).locking_thread() is Write) ==> thrd_mp.spec_index(t).view().reserved_pcid.view() is None
 }
 

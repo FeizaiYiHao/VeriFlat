@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Container owned_prcs and process owning_ctn agree; a non-empty container owns its root process.
+/// Container owned_prcs and process owning_ctn agree.
 #[verifier::opaque]
 pub open spec fn container_process_wf(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap) -> bool {
     // Container -> processes.
@@ -12,19 +12,18 @@ pub open spec fn container_process_wf(ctn_mp: ContainerLockedMap, prc_mp: Proces
         ctn_mp.dom().contains(c) ==> {
             let owned = ctn_mp.spec_index(c).view_ghost().owned_prcs.view();
             let root_prc_ptr = ctn_mp.spec_index(c).view().root_prc;
-            // a container that owns no process is write-held
-            &&& owned.is_empty() ==> ctn_mp.spec_index(c).wlocked()
-            &&& !owned.is_empty() ==> owned.contains(root_prc_ptr)
             // a container whose root process is not removed still has it
             &&& !ctn_mp.spec_index(c).view().root_prc_removed.view() ==> prc_mp.dom().contains(root_prc_ptr) && prc_mp.spec_index(root_prc_ptr).view_rodata().view().owning_ctn == c
             &&& owned.subset_of(prc_mp.dom())
-            // a zombie container still owns its root, which is a zombie
-            &&& ctn_mp.spec_index(c).view().zombie ==> owned.contains(root_prc_ptr) && prc_mp.spec_index(root_prc_ptr).view().zombie
+            // a zombie container's root process is a zombie
+            &&& ctn_mp.spec_index(c).view().zombie ==> prc_mp.spec_index(root_prc_ptr).view().zombie
         }
     &&& forall|c: RwLockContainerPtr, p: RwLockProcessPtr|
         #![trigger ctn_mp.spec_index(c).view_ghost().owned_prcs.view().contains(p)]
-        ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view_ghost().owned_prcs.view().contains(p)
-            ==> prc_mp.spec_index(p).view_rodata().view().owning_ctn == c
+        ctn_mp.dom().contains(c)
+            && ctn_mp.spec_index(c).view_ghost().owned_prcs.view().contains(p)
+            ==>
+            prc_mp.spec_index(p).view_rodata().view().owning_ctn == c
     // Process -> container.
     &&& forall|p: RwLockProcessPtr|
         #![trigger prc_mp.dom().contains(p), prc_mp.spec_index(p).view_rodata().view().owning_ctn]

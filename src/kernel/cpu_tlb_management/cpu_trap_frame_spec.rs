@@ -6,10 +6,13 @@ verus! {
 /// that thread's frame.
 #[verifier::opaque]
 pub open spec fn cpu_trap_frame_wf(cpu_trap_frame: Map<CpuId, TrapFramePerm>, cpu_arr: CpuLockedArray) -> bool {
-    forall|cpu_id: CpuId| #![trigger cpu_trap_frame.dom().contains(cpu_id)] #![trigger cpu_arr.spec_index(cpu_id).view().view().view()] {
-        &&& cpu_trap_frame.dom().contains(cpu_id) == (index_valid(NUM_CPUS, cpu_id) && cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some)
-        &&& cpu_trap_frame.dom().contains(cpu_id) ==> cpu_trap_frame.spec_index(cpu_id).addr() == thread_trap_frame_addr(cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0)
-    }
+    forall|cpu_id: CpuId|
+        #![trigger cpu_trap_frame.dom().contains(cpu_id)]
+        #![trigger cpu_arr.spec_index(cpu_id).view().view().view()]
+        {
+            &&& cpu_trap_frame.dom().contains(cpu_id) == (index_valid(NUM_CPUS, cpu_id) && cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some)
+            &&& cpu_trap_frame.dom().contains(cpu_id) ==> cpu_trap_frame.spec_index(cpu_id).addr() == thread_trap_frame_addr(cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0)
+        }
 }
 
 /// The trap-frame slot facts of cpu `cpu_id`.

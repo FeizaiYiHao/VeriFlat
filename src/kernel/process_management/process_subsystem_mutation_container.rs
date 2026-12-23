@@ -42,7 +42,9 @@ pub proof fn container_map_remove_owned_process(tracked ctn_mp: &mut ContainerLo
         container_objects_wf(*old(ctn_mp)),
         old(ctn_mp).dom().contains(ctn_ptr),
     ensures
-        container_objects_wf(*final(ctn_mp)),
+        (old(ctn_mp).spec_index(ctn_ptr).view().zombie ==> prc_ptr != old(ctn_mp).spec_index(ctn_ptr).view().root_prc)
+            && (old(ctn_mp).spec_index(ctn_ptr).view_ghost().owned_prcs.view().remove(prc_ptr).is_empty() ==> old(ctn_mp).spec_index(ctn_ptr).wlocked())
+            ==> container_objects_wf(*final(ctn_mp)),
         final(ctn_mp).perms_wf(),
         final(ctn_mp).unchanged_except(old(ctn_mp), ctn_ptr),
         final(ctn_mp).dom() == old(ctn_mp).dom(),
@@ -65,7 +67,9 @@ pub proof fn container_map_remove_owned_process(tracked ctn_mp: &mut ContainerLo
     assert(ctn_mp.perms_wf() && ctn_mp.spec_index(ctn_ptr).inv()) by { container_objects_wf_implies_map_perms_wf(*ctn_mp); container_objects_wf_at(*ctn_mp, ctn_ptr); };
     let ghost pre_ghost = ctn_mp.spec_index(ctn_ptr).view_ghost();
     ctn_mp.update_ghost(ctn_ptr, ContainerGhost { owned_prcs: Ghost(pre_ghost.owned_prcs.view().remove(prc_ptr)), ..pre_ghost });
-    assert(container_objects_wf(*ctn_mp)) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
+    assert((old(ctn_mp).spec_index(ctn_ptr).view().zombie ==> prc_ptr != old(ctn_mp).spec_index(ctn_ptr).view().root_prc)
+        && (old(ctn_mp).spec_index(ctn_ptr).view_ghost().owned_prcs.view().remove(prc_ptr).is_empty() ==> old(ctn_mp).spec_index(ctn_ptr).wlocked())
+        ==> container_objects_wf(*ctn_mp)) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
     assert(old(ctn_mp).typed_lock_map_aligned(held_locks, thread_id) ==> ctn_mp.typed_lock_map_aligned(held_locks, thread_id)) by { reveal(LockedMap::typed_lock_map_aligned); };
 }
 

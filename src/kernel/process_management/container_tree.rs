@@ -7,8 +7,9 @@ verus! {
 // indexed by depth; `subtree_set` holds all descendants; `parent_linkedlist_node` is the node in the parent's child list.
 
 /// The container map's permissions are well formed; every container satisfies its own invariant, keeps its parent node in its page's
-/// tail slot, is being killed if its root process was removed, and never has `LockOwnerId::Min` as its write owner; and the tree
-/// fields are well formed.
+/// tail slot, is being killed if its root process was removed, never has `LockOwnerId::Min` as its write owner, is write-held while
+/// it owns no process, still owns its root process while it is a zombie and lists only valid page addresses in its owned pages; and
+/// the tree fields are well formed.
 #[verifier::opaque]
 pub open spec fn container_objects_wf(ctn_mp: ContainerLockedMap) -> bool {
     &&& ctn_mp.perms_wf()
@@ -19,6 +20,14 @@ pub open spec fn container_objects_wf(ctn_mp: ContainerLockedMap) -> bool {
             &&& ctn_mp.spec_index(c).view().root_prc_removed.view() ==> ctn_mp.spec_index(c).being_killed()
             &&& ctn_mp.spec_index(c).view().parent_linkedlist_node.addr() == container_parent_node_addr(c)
             &&& ctn_mp.spec_index(c).write_owner() != Some(LockOwnerId::Min)
+            // A container that owns no process is write-held.
+            &&& ctn_mp.spec_index(c).view_ghost().owned_prcs.view().is_empty() ==> ctn_mp.spec_index(c).wlocked()
+            // A zombie container still owns its root process.
+            &&& ctn_mp.spec_index(c).view().zombie ==> ctn_mp.spec_index(c).view_ghost().owned_prcs.view().contains(ctn_mp.spec_index(c).view().root_prc)
+            // Every page the container lists in its owned pages is a valid page address.
+            &&& forall|pg_ptr: PagePtr|
+                #![trigger ctn_mp.spec_index(c).view().owned_pgs.view().contains(pg_ptr)]
+                ctn_mp.spec_index(c).view().owned_pgs.view().contains(pg_ptr) ==> page_ptr_valid(pg_ptr)
         }
     &&& container_tree_fields_wf(ctn_mp)
 }
@@ -40,6 +49,8 @@ pub proof fn container_objects_wf_at(ctn_mp: ContainerLockedMap, ctn_ptr: RwLock
         ctn_mp.spec_index(ctn_ptr).view().children.view().no_duplicates(),
         !ctn_mp.spec_index(ctn_ptr).view().children.view().contains(ctn_ptr),
         ctn_mp.spec_index(ctn_ptr).write_owner() != Some(LockOwnerId::Min),
+        ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty() ==> ctn_mp.spec_index(ctn_ptr).wlocked(),
+        ctn_mp.spec_index(ctn_ptr).view().zombie ==> ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(ctn_mp.spec_index(ctn_ptr).view().root_prc),
 { reveal(container_objects_wf); reveal(container_tree_fields_wf); }
 
 pub proof fn container_objects_wf_implies_parent_node_addr(ctn_mp: ContainerLockedMap, ctn_ptr: RwLockContainerPtr)
@@ -81,14 +92,19 @@ pub open spec fn container_root_wf(root_ctn_ptr: RwLockContainerPtr, ctn_mp: Con
     &&& ctn_mp.spec_index(root_ctn_ptr).view().parent_linkedlist_node.is_init()
     &&& forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.dom().contains(c)]
-        ctn_mp.dom().contains(c) && c != root_ctn_ptr ==> {
-            &&& ctn_mp.spec_index(c).view_rodata().view().depth != 0
-            // a non-root container's list node is linked into its parent's child list
-            &&& !ctn_mp.spec_index(c).view().parent_linkedlist_node.is_init()
-        }
+        ctn_mp.dom().contains(c)
+            && c != root_ctn_ptr
+            ==> {
+                &&& ctn_mp.spec_index(c).view_rodata().view().depth != 0
+                // a non-root container's list node is linked into its parent's child list
+                &&& !ctn_mp.spec_index(c).view().parent_linkedlist_node.is_init()
+            }
     &&& forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.dom().contains(c)]
-        ctn_mp.dom().contains(c) && c != root_ctn_ptr ==> ctn_mp.spec_index(c).view_rodata().view().parent is Some
+        ctn_mp.dom().contains(c)
+            && c != root_ctn_ptr
+            ==>
+            ctn_mp.spec_index(c).view_rodata().view().parent is Some
 }
 
 /// A container's children are containers one level deeper that name it as parent; a container's parent lists it as a child.
@@ -97,20 +113,27 @@ pub open spec fn container_children_parent_wf(root_ctn_ptr: RwLockContainerPtr, 
     // Container -> children.
     &&& forall|c: RwLockContainerPtr, child: RwLockContainerPtr|
         #![trigger ctn_mp.spec_index(c).view().children.view().contains(child)]
-        ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view().children.view().contains(child) ==> ctn_mp.dom().contains(child)
+        ctn_mp.dom().contains(c)
+            && ctn_mp.spec_index(c).view().children.view().contains(child)
+            ==>
+            ctn_mp.dom().contains(child)
     &&& forall|c: RwLockContainerPtr, child: RwLockContainerPtr|
         #![trigger ctn_mp.spec_index(c).view().children.view().contains(child)]
-        ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view().children.view().contains(child) ==> {
-            &&& ctn_mp.spec_index(child).view_rodata().view().parent->Some_0 == c
-            &&& ctn_mp.spec_index(child).view_rodata().view().depth == ctn_mp.spec_index(c).view_rodata().view().depth + 1
-        }
+        ctn_mp.dom().contains(c)
+            && ctn_mp.spec_index(c).view().children.view().contains(child)
+            ==> {
+                &&& ctn_mp.spec_index(child).view_rodata().view().parent->Some_0 == c
+                &&& ctn_mp.spec_index(child).view_rodata().view().depth == ctn_mp.spec_index(c).view_rodata().view().depth + 1
+            }
     // Container -> parent.
     &&& forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.dom().contains(c)]
-        ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view_rodata().view().parent is Some ==> {
-            &&& ctn_mp.dom().contains(ctn_mp.spec_index(c).view_rodata().view().parent->Some_0)
-            &&& ctn_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().parent->Some_0).view().children.view().contains(c)
-        }
+        ctn_mp.dom().contains(c)
+            && ctn_mp.spec_index(c).view_rodata().view().parent is Some
+            ==> {
+                &&& ctn_mp.dom().contains(ctn_mp.spec_index(c).view_rodata().view().parent->Some_0)
+                &&& ctn_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().parent->Some_0).view().children.view().contains(c)
+            }
 }
 
 pub proof fn container_root_wf_at(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap, ctn_ptr: RwLockContainerPtr)
@@ -190,8 +213,10 @@ pub proof fn container_linkedlist_wf_at(root_ctn_ptr: RwLockContainerPtr, ctn_mp
 pub open spec fn container_uppertree_seq_parent_wf(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
     forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.dom().contains(c)]
-        ctn_mp.dom().contains(c) && c != root_ctn_ptr
-            ==> ctn_mp.spec_index(c).view().uppertree_seq.view().spec_index(ctn_mp.spec_index(c).view_rodata().view().depth - 1) == ctn_mp.spec_index(c).view_rodata().view().parent->Some_0
+        ctn_mp.dom().contains(c)
+            && c != root_ctn_ptr
+            ==>
+            ctn_mp.spec_index(c).view().uppertree_seq.view().spec_index(ctn_mp.spec_index(c).view_rodata().view().depth - 1) == ctn_mp.spec_index(c).view_rodata().view().parent->Some_0
 }
 
 /// The last entry of non-root container `ctn_ptr`'s upper-tree sequence is its parent.
@@ -209,11 +234,13 @@ pub proof fn container_uppertree_seq_parent_wf_at(root_ctn_ptr: RwLockContainerP
 pub open spec fn container_subtree_set_wf(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
     forall|c: RwLockContainerPtr, sub: RwLockContainerPtr|
         #![trigger ctn_mp.spec_index(c).view_ghost().subtree_set.view().contains(sub)]
-        ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view_ghost().subtree_set.view().contains(sub) ==> {
-            &&& ctn_mp.dom().contains(sub)
-            &&& ctn_mp.spec_index(sub).view().uppertree_seq.view().len() > ctn_mp.spec_index(c).view_rodata().view().depth
-            &&& ctn_mp.spec_index(sub).view().uppertree_seq.view().spec_index(ctn_mp.spec_index(c).view_rodata().view().depth as int) == c
-        }
+        ctn_mp.dom().contains(c)
+            && ctn_mp.spec_index(c).view_ghost().subtree_set.view().contains(sub)
+            ==> {
+                &&& ctn_mp.dom().contains(sub)
+                &&& ctn_mp.spec_index(sub).view().uppertree_seq.view().len() > ctn_mp.spec_index(c).view_rodata().view().depth
+                &&& ctn_mp.spec_index(sub).view().uppertree_seq.view().spec_index(ctn_mp.spec_index(c).view_rodata().view().depth as int) == c
+            }
 }
 
 /// A member `sub_ctn_ptr` of the subtree of container `ctn_ptr` lists `ctn_ptr` at `ctn_ptr`'s depth in its upper tree.
@@ -235,12 +262,14 @@ pub proof fn container_subtree_set_wf_at(rt_ctn: RwLockContainerPtr, ctn_mp: Con
 pub open spec fn container_uppertree_seq_wf(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
     forall|c: RwLockContainerPtr, upper: RwLockContainerPtr|
         #![trigger ctn_mp.spec_index(c).view().uppertree_seq.view().contains(upper)]
-        ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view().uppertree_seq.view().contains(upper) ==> {
-            &&& ctn_mp.dom().contains(upper)
-            &&& ctn_mp.spec_index(c).view().uppertree_seq.view().spec_index(ctn_mp.spec_index(upper).view_rodata().view().depth as int) == upper
-            &&& ctn_mp.spec_index(upper).view_ghost().subtree_set.view().contains(c)
-            &&& ctn_mp.spec_index(upper).view().uppertree_seq.view() =~= ctn_mp.spec_index(c).view().uppertree_seq.view().subrange(0, ctn_mp.spec_index(upper).view_rodata().view().depth as int)
-        }
+        ctn_mp.dom().contains(c)
+            && ctn_mp.spec_index(c).view().uppertree_seq.view().contains(upper)
+            ==> {
+                &&& ctn_mp.dom().contains(upper)
+                &&& ctn_mp.spec_index(c).view().uppertree_seq.view().spec_index(ctn_mp.spec_index(upper).view_rodata().view().depth as int) == upper
+                &&& ctn_mp.spec_index(upper).view_ghost().subtree_set.view().contains(c)
+                &&& ctn_mp.spec_index(upper).view().uppertree_seq.view() =~= ctn_mp.spec_index(c).view().uppertree_seq.view().subrange(0, ctn_mp.spec_index(upper).view_rodata().view().depth as int)
+            }
 }
 
 /// Ancestor `upper_ctn_ptr` of container `ctn_ptr` is a container at its own depth in `ctn_ptr`'s upper-tree sequence, whose subtree holds `ctn_ptr`.

@@ -28,10 +28,12 @@ pub proof fn pcid_allocator_objects_wf_at(pcid_allc_mp: PcidAllocatorLockedMap, 
 /// against the matching counter table.
 #[verifier::opaque]
 pub open spec fn pcid_allocator_reservations_wf(pcid_allc_mp: PcidAllocatorLockedMap) -> bool {
-    forall|pa: RwLockPcidAllocatorPtr| #![trigger pcid_allc_mp.dom().contains(pa)]
+    forall|pa: RwLockPcidAllocatorPtr|
+        #![trigger pcid_allc_mp.dom().contains(pa)]
         pcid_allc_mp.dom().contains(pa) ==> {
             &&& pcid_allc_mp.spec_index(pa).view_ghost().wf()
-            &&& forall|pcid: Pcid| #![trigger pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(pcid)]
+            &&& forall|pcid: Pcid|
+                #![trigger pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(pcid)]
                 pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(pcid) ==> !pcid_allc_mp.spec_index(pa).view_ghost().reserved.dom().contains(pcid)
         }
 }

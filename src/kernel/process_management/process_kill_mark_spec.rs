@@ -9,24 +9,26 @@ verus! {
 pub open spec fn process_kill_mark_wf(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap) -> bool {
     forall|p: RwLockProcessPtr|
         #![trigger prc_mp.spec_index(p).killer_info()]
-        prc_mp.dom().contains(p) && prc_mp.spec_index(p).killer_info() is Some ==> {
-            let killer_prc_ptr = prc_mp.spec_index(p).killer_info()->Some_0.prc_ptr;
-            let killer_thread_id = prc_mp.spec_index(killer_prc_ptr).locking_thread()->Write_thrd_id;
-            let ro = prc_mp.spec_index(p).view_rodata().view();
-            &&& prc_mp.dom().contains(killer_prc_ptr)
-            &&& prc_mp.spec_index(killer_prc_ptr).locking_thread() is Write
-            &&& prc_mp.spec_index(p).wlocked_by_thread(killer_thread_id)
-            &&& ro.parent is Some ==> {
-                &&& prc_mp.dom().contains(ro.parent->Some_0)
-                &&& prc_mp.spec_index(ro.parent->Some_0).wlocked_by_thread(killer_thread_id)
+        prc_mp.dom().contains(p)
+            && prc_mp.spec_index(p).killer_info() is Some
+            ==> {
+                let killer_prc_ptr = prc_mp.spec_index(p).killer_info()->Some_0.prc_ptr;
+                let killer_thread_id = prc_mp.spec_index(killer_prc_ptr).locking_thread()->Write_thrd_id;
+                let ro = prc_mp.spec_index(p).view_rodata().view();
+                &&& prc_mp.dom().contains(killer_prc_ptr)
+                &&& prc_mp.spec_index(killer_prc_ptr).locking_thread() is Write
+                &&& prc_mp.spec_index(p).wlocked_by_thread(killer_thread_id)
+                &&& ro.parent is Some ==> {
+                    &&& prc_mp.dom().contains(ro.parent->Some_0)
+                    &&& prc_mp.spec_index(ro.parent->Some_0).wlocked_by_thread(killer_thread_id)
+                }
+                &&& ro.parent is None ==> {
+                    &&& ctn_mp.dom().contains(ro.owning_ctn)
+                    &&& ctn_mp.spec_index(ro.owning_ctn).view().root_prc == p
+                    &&& ctn_mp.spec_index(ro.owning_ctn).killer_info() == prc_mp.spec_index(p).killer_info()
+                    &&& ctn_mp.spec_index(ro.owning_ctn).wlocked_by_thread(killer_thread_id)
+                }
             }
-            &&& ro.parent is None ==> {
-                &&& ctn_mp.dom().contains(ro.owning_ctn)
-                &&& ctn_mp.spec_index(ro.owning_ctn).view().root_prc == p
-                &&& ctn_mp.spec_index(ro.owning_ctn).killer_info() == prc_mp.spec_index(p).killer_info()
-                &&& ctn_mp.spec_index(ro.owning_ctn).wlocked_by_thread(killer_thread_id)
-            }
-        }
 }
 
 pub proof fn process_kill_mark_wf_at(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, prc_ptr: RwLockProcessPtr)

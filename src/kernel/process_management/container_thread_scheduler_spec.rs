@@ -40,13 +40,15 @@ pub open spec fn thread_scheduler_wf(ctn_mp: ContainerLockedMap, thrd_mp: Thread
     &&& forall|t: RwLockThreadPtr|
         #![trigger thrd_mp.spec_index(t).view().state]
         #![trigger thrd_mp.spec_index(t).view().owning_ctn]
-        thrd_mp.dom().contains(t) && thrd_mp.spec_index(t).view().state is SCHEDULED ==> {
-            let thread = thrd_mp.spec_index(t).view();
-            let queue = sched_mp.spec_index(ctn_mp.spec_index(thread.owning_ctn).view_rodata().view().sched_ptr).shard(thread.state->SCHEDULED_cpu_id).queue;
-            &&& queue.view().contains(t)
-            &&& queue.map().dom().contains(thread.sched_linkedlist_node.addr())
-            &&& queue.map().spec_index(thread.sched_linkedlist_node.addr()) == t
-        }
+        thrd_mp.dom().contains(t)
+            && thrd_mp.spec_index(t).view().state is SCHEDULED
+            ==> {
+                let thread = thrd_mp.spec_index(t).view();
+                let queue = sched_mp.spec_index(ctn_mp.spec_index(thread.owning_ctn).view_rodata().view().sched_ptr).shard(thread.state->SCHEDULED_cpu_id).queue;
+                &&& queue.view().contains(t)
+                &&& queue.map().dom().contains(thread.sched_linkedlist_node.addr())
+                &&& queue.map().spec_index(thread.sched_linkedlist_node.addr()) == t
+            }
     // Shard queue -> scheduled thread of the scheduler's container.
     &&& forall|s: RwLockSchedulerPtr, cpu_id: CpuId, t: RwLockThreadPtr|
         #![trigger sched_mp.spec_index(s).shard(cpu_id).queue.view().contains(t)]

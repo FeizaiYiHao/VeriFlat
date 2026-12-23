@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// process_pcid_counter_wf at one process: its PCID is valid, not the kernel's, its read-only PCID, and its container's counter lists it exactly when it is not a zombie.
+/// process_pcid_counter_wf at one process: its container's counter lists it exactly when it is not a zombie.
 pub proof fn process_pcid_counter_wf_process_at(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, pcid_counters_mp: PcidCountersUnLockedMap, prc_ptr: RwLockProcessPtr)
     requires
         process_pcid_counter_wf(ctn_mp, prc_mp, pcid_counters_mp),
@@ -14,8 +14,6 @@ pub proof fn process_pcid_counter_wf_process_at(ctn_mp: ContainerLockedMap, prc_
         let pcid_counters_table_ptr = pcid_counters_ptr(ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr);
         &&& ctn_mp.dom().contains(ctn_ptr)
         &&& pcid_counters_mp.dom().contains(pcid_counters_table_ptr)
-        &&& pcid_valid(pcid)
-        &&& pcid == process_lock.view_rodata().view().pcid
         &&& pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view().holders.view().contains(prc_ptr) == !process_lock.view().zombie
     }),
 { reveal(process_pcid_counter_wf); }
@@ -74,6 +72,7 @@ pub proof fn thread_pcid_counter_reservation_wf_thread_at(
 )
     requires
         thread_pcid_counter_reservation_wf(ctn_mp, thrd_mp, pcid_allc_mp, pcid_counters_mp),
+        pcid_allocator_reservations_wf(pcid_allc_mp),
         thrd_mp.dom().contains(thrd_ptr),
     ensures
         thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is Some ==> ({
@@ -90,5 +89,5 @@ pub proof fn thread_pcid_counter_reservation_wf_thread_at(
             &&& pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved[pcid] == thrd_ptr
             &&& pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view().count == 0
         }),
-{ reveal(thread_pcid_counter_reservation_wf); }
+{ reveal(thread_pcid_counter_reservation_wf); reveal(pcid_allocator_reservations_wf); }
 }

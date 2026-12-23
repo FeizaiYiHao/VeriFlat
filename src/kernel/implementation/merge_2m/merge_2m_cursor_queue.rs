@@ -29,7 +29,9 @@ pub struct Merge2mCursorQueue {
 impl Merge2mCursorQueue {
     pub open spec fn cursors_wf(&self) -> bool {
         &&& self.cursors.wf()
-        &&& forall|i: int| #![trigger self.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==> self.cursors.view().spec_index(i).wf()
+        &&& forall|i: int|
+            #![trigger self.cursors.view().spec_index(i)]
+            0 <= i < NUM_CPUS + 1 ==> self.cursors.view().spec_index(i).wf()
     }
 
     /// Opaque: the trigger `spec_index(i)` instantiates `spec_index((i - 1) / 2)` and so feeds itself in every scanner proof.

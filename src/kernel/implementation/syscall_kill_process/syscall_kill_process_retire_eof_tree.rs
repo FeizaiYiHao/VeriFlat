@@ -313,6 +313,7 @@ pub(crate) proof fn kill_retire_eof_container_process_wf(
     requires
         container_process_tree_wf(pre.ctn_mp, pre.prc_mp),
         container_process_wf(pre.ctn_mp, pre.prc_mp),
+        container_objects_wf(pre.ctn_mp),
         pre.prc_mp.dom().contains(target),
         pre.prc_mp.spec_index(target).view_rodata().view().owning_ctn == ctn_ptr,
         pre.prc_mp.spec_index(target).view_rodata().view().parent == Some(parent_ptr),
@@ -338,6 +339,6 @@ pub(crate) proof fn kill_retire_eof_container_process_wf(
     assert(process_tree_dom.contains(parent_ptr) && root_process != target && post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(parent_ptr)) by {
         reveal(process_root_wf); reveal(process_children_parent_wf);
     };
-    assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_wf); };
+    assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_wf); reveal(container_objects_wf); };
 }
 } // verus!

@@ -9,16 +9,21 @@ verus! {
 pub open spec fn pci_function_ownership_wf(irt: IommuRootTable, prc_mp: ProcessLockedMap, pt_mp: PageTableLockedMap) -> bool {
     &&& forall|bus: usize, device: usize, function: usize|
         #![trigger irt.spec_index_owner(bus, device, function)]
-        pci_bdf_valid(bus, device, function) && irt.spec_index_owner(bus, device, function) is Some ==> {
-            let prc_ptr = irt.spec_index_owner(bus, device, function)->Some_0;
-            &&& prc_mp.dom().contains(prc_ptr)
-            &&& pt_mp.dom().contains(prc_mp.spec_index(prc_ptr).view().pt_ptr)
-            &&& pt_mp.spec_index(prc_mp.spec_index(prc_ptr).view().pt_ptr).view().higher.pci.view().dom().contains((bus, device, function))
-        }
+        pci_bdf_valid(bus, device, function)
+            && irt.spec_index_owner(bus, device, function) is Some
+            ==> {
+                let prc_ptr = irt.spec_index_owner(bus, device, function)->Some_0;
+                &&& prc_mp.dom().contains(prc_ptr)
+                &&& pt_mp.dom().contains(prc_mp.spec_index(prc_ptr).view().pt_ptr)
+                &&& pt_mp.spec_index(prc_mp.spec_index(prc_ptr).view().pt_ptr).view().higher.pci.view().dom().contains((bus, device, function))
+            }
     &&& forall|pt: RwLockPageTableRoot, bdf: PciBdf|
         #![trigger pt_mp.spec_index(pt).view().higher.pci.view().dom().contains(bdf)]
-        pt_mp.dom().contains(pt) && pt_mp.spec_index(pt).view().higher.pci.view().dom().contains(bdf)
-            ==> pci_bdf_valid(bdf.0, bdf.1, bdf.2) && irt.spec_index_owner(bdf.0, bdf.1, bdf.2) == Some(pt_mp.spec_index(pt).view().higher.prc_ptr)
+        pt_mp.dom().contains(pt)
+            && pt_mp.spec_index(pt).view().higher.pci.view().dom().contains(bdf)
+            ==>
+            pci_bdf_valid(bdf.0, bdf.1, bdf.2)
+            && irt.spec_index_owner(bdf.0, bdf.1, bdf.2) == Some(pt_mp.spec_index(pt).view().higher.prc_ptr)
 }
 
 /// `pci_function_ownership_wf` at the owned function `(bus, device, function)`.

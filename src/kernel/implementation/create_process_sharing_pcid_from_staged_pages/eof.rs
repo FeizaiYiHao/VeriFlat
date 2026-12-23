@@ -23,7 +23,7 @@ proof fn create_process_sharing_pcid_from_staged_pages_eof_process_pcid_counter_
         process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp),
 {
     reveal(create_process_from_staged_pages_eof_transition_framing);
-    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by { reveal(process_pcid_counter_wf); reveal(container_process_wf); };
+    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by { reveal(process_pcid_counter_wf); reveal(container_process_wf); reveal(process_objects_wf); };
 }
 
 /// `process_management_inv` after the child joins the calling process's PCID cell: the PCID allocator and every reservation are
@@ -86,7 +86,7 @@ proof fn create_process_sharing_pcid_from_staged_pages_eof_process_management_in
         };
         create_process_sharing_pcid_from_staged_pages_eof_process_pcid_counter_wf(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by {
-            reveal(thread_pcid_counter_reservation_wf);
+            reveal(thread_pcid_counter_reservation_wf); reveal(pcid_allocator_reservations_wf);
             reveal(container_pcid_allocator_wf);
             reveal(pcid_allocator_pcid_counters_wf);
         };

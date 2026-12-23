@@ -114,13 +114,15 @@ pub open spec fn boot_free_4k_pool_wf(pg_arr: PageLockedArray, layout: BootKerne
     &&& pool.minor.view() == Some(layout.root_ctn)
     &&& forall|p_i: PageIndex|
         #![trigger pg_arr.spec_index(p_i).view().view().state]
-        index_valid(NUM_PAGES, p_i) && pg_arr.spec_index(p_i).view().view().state is Free4k ==> {
-            let page = pg_arr.spec_index(p_i).view().view();
-            &&& page.state == PageState::Free4k { allc_ptr: Ghost(layout.allc_4k), state: FreePageAllocatorState::GlobalList }
-            &&& pool.view().contains(page_index2page_ptr(p_i))
-            &&& pool.map().dom().contains(page.free_list_node_storage.addr())
-            &&& pool.map().spec_index(page.free_list_node_storage.addr()) == page_index2page_ptr(p_i)
-        }
+        index_valid(NUM_PAGES, p_i)
+            && pg_arr.spec_index(p_i).view().view().state is Free4k
+            ==> {
+                let page = pg_arr.spec_index(p_i).view().view();
+                &&& page.state == PageState::Free4k { allc_ptr: Ghost(layout.allc_4k), state: FreePageAllocatorState::GlobalList }
+                &&& pool.view().contains(page_index2page_ptr(p_i))
+                &&& pool.map().dom().contains(page.free_list_node_storage.addr())
+                &&& pool.map().spec_index(page.free_list_node_storage.addr()) == page_index2page_ptr(p_i)
+            }
     &&& forall|pg_ptr: PagePtr|
         #![trigger pool.view().contains(pg_ptr)]
         pool.view().contains(pg_ptr) ==> {
@@ -141,13 +143,15 @@ pub open spec fn boot_free_2m_pool_wf(pg_arr: PageLockedArray, layout: BootKerne
     &&& pool.minor.view() == Some(layout.root_ctn)
     &&& forall|p_i: PageIndex|
         #![trigger pg_arr.spec_index(p_i).view().view().state]
-        index_valid(NUM_PAGES, p_i) && pg_arr.spec_index(p_i).view().view().state is Free2m ==> {
-            let page = pg_arr.spec_index(p_i).view().view();
-            &&& page.state == PageState::Free2m { allc_ptr: Ghost(layout.allc_2m), state: FreePageAllocatorState::GlobalList }
-            &&& pool.view().contains(page_index2page_ptr(p_i))
-            &&& pool.map().dom().contains(page.free_list_node_storage.addr())
-            &&& pool.map().spec_index(page.free_list_node_storage.addr()) == page_index2page_ptr(p_i)
-        }
+        index_valid(NUM_PAGES, p_i)
+            && pg_arr.spec_index(p_i).view().view().state is Free2m
+            ==> {
+                let page = pg_arr.spec_index(p_i).view().view();
+                &&& page.state == PageState::Free2m { allc_ptr: Ghost(layout.allc_2m), state: FreePageAllocatorState::GlobalList }
+                &&& pool.view().contains(page_index2page_ptr(p_i))
+                &&& pool.map().dom().contains(page.free_list_node_storage.addr())
+                &&& pool.map().spec_index(page.free_list_node_storage.addr()) == page_index2page_ptr(p_i)
+            }
     &&& forall|pg_ptr: PagePtr|
         #![trigger pool.view().contains(pg_ptr)]
         pool.view().contains(pg_ptr) ==> {
@@ -168,13 +172,15 @@ pub open spec fn boot_free_1g_pool_wf(pg_arr: PageLockedArray, layout: BootKerne
     &&& pool.minor.view() == Some(layout.root_ctn)
     &&& forall|p_i: PageIndex|
         #![trigger pg_arr.spec_index(p_i).view().view().state]
-        index_valid(NUM_PAGES, p_i) && pg_arr.spec_index(p_i).view().view().state is Free1g ==> {
-            let page = pg_arr.spec_index(p_i).view().view();
-            &&& page.state == PageState::Free1g { allc_ptr: Ghost(layout.allc_1g), state: FreePageAllocatorState::GlobalList }
-            &&& pool.view().contains(page_index2page_ptr(p_i))
-            &&& pool.map().dom().contains(page.free_list_node_storage.addr())
-            &&& pool.map().spec_index(page.free_list_node_storage.addr()) == page_index2page_ptr(p_i)
-        }
+        index_valid(NUM_PAGES, p_i)
+            && pg_arr.spec_index(p_i).view().view().state is Free1g
+            ==> {
+                let page = pg_arr.spec_index(p_i).view().view();
+                &&& page.state == PageState::Free1g { allc_ptr: Ghost(layout.allc_1g), state: FreePageAllocatorState::GlobalList }
+                &&& pool.view().contains(page_index2page_ptr(p_i))
+                &&& pool.map().dom().contains(page.free_list_node_storage.addr())
+                &&& pool.map().spec_index(page.free_list_node_storage.addr()) == page_index2page_ptr(p_i)
+            }
     &&& forall|pg_ptr: PagePtr|
         #![trigger pool.view().contains(pg_ptr)]
         pool.view().contains(pg_ptr) ==> {

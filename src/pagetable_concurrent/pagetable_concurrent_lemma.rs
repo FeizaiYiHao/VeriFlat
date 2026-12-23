@@ -62,16 +62,9 @@ impl PageTableHigher {
                 && self.mapping_1g.view().spec_index(spec_index2va((l4i, l3i, 0, 0))).present == self.spec_resolve_mapping_1g_l3(l4i, l3i)->0.perm.present,
     { reveal(PageTableHigher::wf_mapping_1g); }
 
-    pub proof fn kernel_entries_wf_l4_end_valid_at(&self)
-        requires self.kernel_entries_wf()
-        ensures pei_valid(self.kernel_l4_end)
-    { reveal(PageTableHigher::kernel_entries_wf); }
-
     pub proof fn kernel_entries_wf_len_at(&self)
         requires self.kernel_entries_wf()
-        ensures
-            pei_valid(self.kernel_l4_end),
-            self.kernel_entries.view().len() == self.kernel_l4_end as nat,
+        ensures self.kernel_entries.view().len() == self.kernel_l4_end as nat,
     { reveal(PageTableHigher::kernel_entries_wf); }
 
     /// A resolving user L4 entry is held as the same entry.

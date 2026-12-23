@@ -42,7 +42,7 @@ pub proof fn split_2m_commit_eof_implies_container_owned_pages_wf(pre: KernelK, 
     ensures
         container_owned_pages_wf(post.ctn_mp, post.pg_arr),
 {
-    assert(container_owned_pages_wf(post.ctn_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing);
+    assert(container_owned_pages_wf(post.ctn_mp, post.pg_arr)) by { reveal(container_objects_wf); reveal(split_2m_commit_eof_transition_framing);
         reveal(container_owned_pages_wf);
         container_owned_pages_wf_backward_at(pre.ctn_mp, pre.pg_arr, head);
         page_ptr_roundtrip(); page_index_roundtrip();

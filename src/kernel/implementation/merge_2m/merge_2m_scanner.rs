@@ -67,32 +67,47 @@ impl Merge2mScanner {
         &&& self.candidate.wf()
         &&& self.queue.cursors.view().map_values(Merge2mCursor::source_value()).no_duplicates()
         &&& self.queue.cursors.view().map_values(Merge2mCursor::source_value()).to_set() == Set::<usize>::range(0, (NUM_CPUS + 1) as usize)
-        &&& forall|source: usize| #![trigger allocator_state.merge_2m_source_list(source)] source <= NUM_CPUS ==>
-            LinkedList::<PagePtr, 233>::values_sorted(allocator_state.merge_2m_source_list(source).view())
-        &&& forall|i: int| #![trigger self.queue.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==>
-            Self::cursor_wf(allocator_state, self.queue.cursors.view().spec_index(i))
+        &&& forall|source: usize|
+            #![trigger allocator_state.merge_2m_source_list(source)]
+            source <= NUM_CPUS ==>
+                LinkedList::<PagePtr, 233>::values_sorted(allocator_state.merge_2m_source_list(source).view())
+        &&& forall|i: int|
+            #![trigger self.queue.cursors.view().spec_index(i)]
+            0 <= i < NUM_CPUS + 1 ==>
+                Self::cursor_wf(allocator_state, self.queue.cursors.view().spec_index(i))
         &&& self.initial_pgs.view() == self.consumed_pgs.view().union(self.unscanned_pages(allocator_state))
         &&& self.consumed_pgs.view().disjoint(self.unscanned_pages(allocator_state))
         &&& merge_2m_source_pages(allocator_state).subset_of(self.initial_pgs.view())
         &&& self.returned_heads.view().subset_of(merge_2m_complete_heads(self.initial_pgs.view()))
-        &&& forall|page: PagePtr, future: PagePtr| #![trigger self.consumed_pgs.view().contains(page), self.unscanned_pages(allocator_state).contains(future)]
-            self.consumed_pgs.view().contains(page) && self.unscanned_pages(allocator_state).contains(future) ==> page < future
-        &&& forall|head: PageIndex| #![trigger self.returned_heads.view().contains(head)] self.returned_heads.view().contains(head) ==> {
-            &&& self.consumed_pgs.view().contains(spec_page_index2page_ptr(head))
-            &&& forall|page: PageIndex| #![trigger self.consumed_pgs.view().contains(spec_page_index2page_ptr(page))]
-                head <= page < head + 512 ==> self.consumed_pgs.view().contains(spec_page_index2page_ptr(page))
-        }
-        &&& forall|head: PageIndex| #![trigger merge_2m_complete_heads(self.initial_pgs.view()).contains(head)]
-            merge_2m_complete_heads(self.initial_pgs.view()).contains(head) && !self.returned_heads.view().contains(head) ==> {
-            let progress = if head == self.candidate.head { self.candidate.sources.len() } else { 0usize };
-            &&& progress < 512 ==> self.unscanned_pages(allocator_state).contains(spec_page_index2page_ptr((head + progress) as usize))
-            &&& forall|page: PageIndex| #![trigger self.unscanned_pages(allocator_state).contains(spec_page_index2page_ptr(page))]
-                head <= page < head + 512 ==> {
-                    ||| self.unscanned_pages(allocator_state).contains(spec_page_index2page_ptr(page))
-                    ||| head == self.candidate.head && page < head + self.candidate.sources.len()
-                        && self.consumed_pgs.view().contains(spec_page_index2page_ptr(page))
-                }
-        }
+        &&& forall|page: PagePtr, future: PagePtr|
+            #![trigger self.consumed_pgs.view().contains(page), self.unscanned_pages(allocator_state).contains(future)]
+            self.consumed_pgs.view().contains(page)
+                && self.unscanned_pages(allocator_state).contains(future)
+                ==>
+                page < future
+        &&& forall|head: PageIndex|
+            #![trigger self.returned_heads.view().contains(head)]
+            self.returned_heads.view().contains(head) ==> {
+                &&& self.consumed_pgs.view().contains(spec_page_index2page_ptr(head))
+                &&& forall|page: PageIndex|
+                    #![trigger self.consumed_pgs.view().contains(spec_page_index2page_ptr(page))]
+                    head <= page < head + 512 ==> self.consumed_pgs.view().contains(spec_page_index2page_ptr(page))
+            }
+        &&& forall|head: PageIndex|
+            #![trigger merge_2m_complete_heads(self.initial_pgs.view()).contains(head)]
+            merge_2m_complete_heads(self.initial_pgs.view()).contains(head)
+                && !self.returned_heads.view().contains(head)
+                ==> {
+                let progress = if head == self.candidate.head { self.candidate.sources.len() } else { 0usize };
+                &&& progress < 512 ==> self.unscanned_pages(allocator_state).contains(spec_page_index2page_ptr((head + progress) as usize))
+                &&& forall|page: PageIndex|
+                    #![trigger self.unscanned_pages(allocator_state).contains(spec_page_index2page_ptr(page))]
+                    head <= page < head + 512 ==> {
+                        ||| self.unscanned_pages(allocator_state).contains(spec_page_index2page_ptr(page))
+                        ||| head == self.candidate.head && page < head + self.candidate.sources.len()
+                            && self.consumed_pgs.view().contains(spec_page_index2page_ptr(page))
+                    }
+            }
     }
 
     pub proof fn scanner_wf_at(&self, allocator_state: PageAllocator<ALLOCATOR_SIZE_4K>, head: PageIndex, offset: usize)
