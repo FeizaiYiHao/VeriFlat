@@ -200,7 +200,7 @@ verus! {
         install_one_mmap_1g_directory_page_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, prc_ptr, pagetable_ptr, Tracked(thread_lock_perm));
         proof {
             assert(krnl.allc_4k_mp.dom().contains(alloc_ptr_4k) && krnl.ctn_mp.dom().contains(ctn_ptr)) by {
-                container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr);
+                container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
             };
             assert(!(krnl.prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied) && !(krnl.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie)) by {
                 process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);

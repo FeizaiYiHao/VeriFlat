@@ -226,11 +226,8 @@ pub fn reclaim_last_4k_mapping(
 {
     let ghost pg_idx = page_ptr2page_index(pg_ptr);
     proof {
-        krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
         spec_va_4k_valid_index_roundtrip(va);
         spec_va_4k_index_roundtrip_at(window_of(va).va, spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), 0usize);
-        process_pagetable_wf_pagetable_at(krnl.prc_mp, krnl.pt_mp, pagetable);
-        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, krnl.pt_mp.spec_index(pagetable).view().higher.prc_ptr);
     }
     let ghost drained_pre = *krnl;
     proof { assert(krnl.ctn_mp.dom().contains(owner)) by { container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, pg_idx); }; container_objects_wf_at(krnl.ctn_mp, owner); }
@@ -244,7 +241,6 @@ pub fn reclaim_last_4k_mapping(
     proof { assert(krnl.allc_4k_mp.dom().contains(allc_ptr)) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner); }; }
     let ghost cache_lctx = *lctx;
     let Tracked(cache_perm) = reclaim_last_lock_4k_cache_with_room(krnl, allc_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps));
-    proof { held_pagetable_window_mapping_4k_unchanged_at(drained_pre.pt_mp, drained_pre.pt_lower.view(), krnl.pt_mp, krnl.pt_lower.view(), &cache_lctx, pagetable, window_of(va), va); }
     assert(krnl.ctn_mp.dom().contains(owner) && krnl.ctn_mp.spec_index(owner).view_rodata().view().depth == depth
         && krnl.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr) by { container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, pg_idx); };
     let mut counter = if depth == thread_depth { *direct } else { indirect[depth] };
