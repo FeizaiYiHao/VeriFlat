@@ -3201,7 +3201,7 @@ pub extern "C" fn _start() -> ! {
     // keep it writing the old one. Repeated until two rounds replaced the page from a CPU other
     // than the worker's, which needs the remote flush. An idle CPU only pulls queued threads
     // when it wakes, so if both threads share CPU 0, CPU 1 is cycled Off and On to make it pull
-    // the paused worker.
+    // one of them: the paused worker, or this thread when a tick on CPU 0 queued it instead.
     let mut remote_rounds = 0;
     for _ in 0..16 {
         PAUSE_WORKER.store(true, Ordering::SeqCst);
@@ -3209,7 +3209,7 @@ pub extern "C" fn _start() -> ! {
         if current_cpu() == 0 && WORKER_CPU.load(Ordering::SeqCst) == 0 {
             check("cpu_offline_request(1) to move the worker", unsafe { sys_cpu_offline_request(1) });
             online_after_offline("cpu_online(1) to move the worker", || unsafe { sys_cpu_online(1) });
-            wait_for("the worker to move to CPU 1", || WORKER_CPU.load(Ordering::SeqCst) == 1);
+            wait_for("the worker and this thread on two CPUs", || current_cpu() != WORKER_CPU.load(Ordering::SeqCst));
         }
         let (here, there) = (current_cpu(), WORKER_CPU.load(Ordering::SeqCst));
         log::info!("shootdown round: unmapping on CPU {}, worker paused on CPU {}", here, there);

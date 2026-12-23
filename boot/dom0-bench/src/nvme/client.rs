@@ -64,6 +64,7 @@ const MODE_IPC: usize = 1;
 const MODE_TWOCORE: usize = 2;
 
 static mut DRIVER_STACK: [u8; 128 * 1024] = [0; 128 * 1024];
+static mut PLACER_STACK: [u8; 16 * 1024] = [0; 16 * 1024];
 /// The function, its BAR0, and the configuration, for the driver process.
 static FN_BDF: AtomicUsize = AtomicUsize::new(0);
 static FN_BAR_PHYS: AtomicUsize = AtomicUsize::new(0);
@@ -75,6 +76,8 @@ static DRIVER_READY: AtomicBool = AtomicBool::new(false);
 static DRIVER_RAN_ON: AtomicUsize = AtomicUsize::new(0);
 static STOP: AtomicBool = AtomicBool::new(false);
 static STOPPED: AtomicBool = AtomicBool::new(false);
+/// Set by the thread of dom0 that runs on CPU 1 once it woke the `twocore` driver there (`place`).
+static PLACED: AtomicBool = AtomicBool::new(false);
 
 fn shared_function() -> NvmeFunction {
     let bdf = FN_BDF.load(Ordering::SeqCst);
@@ -180,8 +183,7 @@ fn ring_configuration(f: &NvmeFunction, mode: usize, image: usize, pages: usize)
     check("nvme send_pages (ring)", unsafe { sys_send_pages(NVME_ENDPOINT, RING_VA, RING_PAGES) });
     wait_yield("the NVMe driver process to initialize the controller", || DRIVER_READY.load(Ordering::SeqCst));
     if mode == MODE_TWOCORE {
-        // CPU 1 comes online and pulls the only queued thread, the driver, which yields until it runs there.
-        check("nvme cpu_online(1)", unsafe { sys_cpu_online(DRIVER_CPU) });
+        place_driver();
         wait_for("the NVMe driver on CPU 1", || DRIVER_RAN_ON.load(Ordering::SeqCst) != 0);
     }
 
@@ -203,6 +205,71 @@ fn ring_configuration(f: &NvmeFunction, mode: usize, image: usize, pages: usize)
     }
     check("nvme kill_process(0) (driver)", unsafe { sys_kill_process(0) });
     f.claim("nvme pci_claim after the driver's kill");
+}
+
+/// Puts the `twocore` driver, blocked in `receive_empty` since it initialized, on CPU 1 whatever the timing. A wake
+/// within one container queues the woken thread on the waker's CPU, so a thread of dom0 running on CPU 1 wakes it.
+/// CPU 1 comes online and pulls whichever thread of dom0 is queued on CPU 0 at that moment: this one or the placer
+/// created here, since a tick on CPU 0 swaps them. Both run `place`; the one on CPU 1 wakes the driver and leaves the
+/// CPU to it: the placer exits, or this thread blocks and the placer, on CPU 0, wakes it there and exits. Neither CPU
+/// idles meanwhile, so neither pulls the other's threads, and the driver runs on CPU 1 alone.
+fn place_driver() {
+    PLACED.store(false, Ordering::SeqCst);
+    fund("nvme placer funding", 1);
+    check("nvme new_thread_with_endpoint (placer)", unsafe {
+        sys_new_thread_with_endpoint(NVME_ENDPOINT, entry(nvme_placer), stack_top(&raw const PLACER_STACK), false)
+    });
+    check("nvme cpu_online(1)", unsafe { sys_cpu_online(DRIVER_CPU) });
+    let pulled = place(NVME_ENDPOINT);
+    if pulled {
+        quiet("nvme receive_empty (back to CPU 0)", unsafe { sys_receive_empty(NVME_ENDPOINT) });
+    }
+    log::info!("nvme twocore: CPU 1 pulled {}, the driver runs there", if pulled { "dom0's thread" } else { "the placer" });
+}
+
+/// Yields until CPU 1 pulled this thread or the other one of `place_driver`: true on CPU 1 once it woke the driver
+/// over `endpoint`, false on CPU 0 once the other thread did.
+fn place(endpoint: usize) -> bool {
+    let start = rdtsc();
+    loop {
+        if current_cpu() == DRIVER_CPU {
+            wake("nvme send_empty_no_block (driver)", endpoint);
+            PLACED.store(true, Ordering::SeqCst);
+            return true;
+        }
+        if PLACED.load(Ordering::SeqCst) {
+            return false;
+        }
+        if rdtsc() - start > crate::WAIT_LIMIT {
+            log::error!("timed out waiting for CPU 1 to pull a thread of dom0");
+            unsafe { sys_debug_exit(1) };
+        }
+        unsafe { sys_schedule() };
+    }
+}
+
+/// Sends one empty message on `endpoint` without blocking, retrying while nobody waits on it yet.
+fn wake(name: &str, endpoint: usize) {
+    let start = rdtsc();
+    loop {
+        let ret = unsafe { sys_send_empty_no_block(endpoint) };
+        if ret >= 0 {
+            return;
+        }
+        if error_name(ret) != "ErrorIpcNoPeer" || rdtsc() - start > crate::WAIT_LIMIT {
+            quiet(name, ret);
+        }
+        core::hint::spin_loop();
+    }
+}
+
+/// The placer of `place_driver`, with `NVME_ENDPOINT` in descriptor 0. Left on CPU 0, it wakes dom0's thread, which
+/// waits on that endpoint once it woke the driver, so the driver no longer does.
+extern "C" fn nvme_placer() -> ! {
+    if !place(0) {
+        wake("nvme placer send_empty_no_block (dom0)", 0);
+    }
+    crate::exit_thread("nvme placer")
 }
 
 /// The client of the ring configurations, after Atmosphere's ring-buffer client: each round takes up to
@@ -276,8 +343,8 @@ fn run_ring_client(config: &str, ipc: bool, is_write: bool, batch_sz: u64) {
 
 /// First thread of the driver process: takes the function and the ring from dom0, maps BAR0, maps the ring
 /// into its IOMMU table, attaches the function, initializes the controller, and serves the ring, once
-/// per call (`ipc`) or polling on CPU 1 (`twocore`) until dom0 sets `STOP`. Then it disables the
-/// controller and blocks until dom0 kills it.
+/// per call (`ipc`) or polling on CPU 1 (`twocore`, once `place_driver` woke it there) until dom0 sets
+/// `STOP`. Then it disables the controller and blocks until dom0 kills it.
 extern "C" fn nvme_driver_process() -> ! {
     let f = shared_function();
     // A receiver holds 3 4K quota per page for the worst case of page tables (as do mmap and IOMMU maps).
@@ -305,9 +372,7 @@ extern "C" fn nvme_driver_process() -> ! {
             quiet("nvme driver reply_and_receive", unsafe { sys_reply_and_receive(0) });
         }
     }
-    while current_cpu() != DRIVER_CPU {
-        unsafe { sys_schedule() };
-    }
+    quiet("nvme driver receive_empty (placement)", unsafe { sys_receive_empty(0) });
     DRIVER_RAN_ON.store(current_cpu() + 1, Ordering::SeqCst);
     while !STOP.load(Ordering::SeqCst) {
         dev.submit_and_poll_breq_with_ringbuffer(&mut ring.request_queue, &mut ring.reply_queue);
