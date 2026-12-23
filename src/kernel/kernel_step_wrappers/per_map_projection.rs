@@ -524,14 +524,14 @@ pub proof fn kernel_container_lock_mode_changed_implies_u_container_map(
                 lock_state: mode, write_owner: if mode is WriteLocked { post.ctn_mp.spec_index(c).write_owner_u() } else { None },
                 cpu_set_lock: if cpu_set_unlocked is Some { mode } else { old_u.ctn_mp[c].cpu_set_lock }, ..old_u.ctn_mp[c]
             };
-            assert(new_u.ctn_mp[c] == new_c) by { kernel_container_projection_at(pre, c); kernel_container_projection_at(post, c); reveal(container_cpu_set_wf); };
+            assert(new_u.ctn_mp[c] == new_c) by { kernel_container_projection_at(pre, c); kernel_container_projection_at(post, c); };
             assert_maps_equal!(new_u.ctn_mp, old_u.ctn_mp.insert(c, new_c), p => {
                 if pre.ctn_mp.dom().contains(p) && p != c { kernel_container_projection_at(pre, p); kernel_container_projection_at(post, p); reveal(container_cpu_set_wf); }
             });
         },
         None => {
             assert_maps_equal!(new_u.ctn_mp, old_u.ctn_mp, p => {
-                if pre.ctn_mp.dom().contains(p) { kernel_container_projection_at(pre, p); kernel_container_projection_at(post, p); reveal(container_cpu_set_wf); }
+                if pre.ctn_mp.dom().contains(p) { kernel_container_projection_at(pre, p); kernel_container_projection_at(post, p); }
             });
         },
     }

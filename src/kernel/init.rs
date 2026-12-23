@@ -563,7 +563,7 @@ proof fn boot_layout_implies_process_object_pages_owner_wf(
         process_iommu_table_wf(krnl.prc_mp, krnl.it_mp),
     ensures
         process_object_pages_owner_wf(krnl.prc_mp, krnl.pt_mp, krnl.it_mp, krnl.pg_arr),
-{ reveal(process_object_pages_owner_wf); reveal(boot_page_array_ready); reveal(process_pages_wf); reveal(pagetable_pages_wf); reveal(iommu_table_pages_wf); reveal(process_pagetable_wf); reveal(process_iommu_table_wf); }
+{ reveal(process_object_pages_owner_wf); reveal(boot_page_array_ready); reveal(pagetable_pages_wf); reveal(iommu_table_pages_wf); reveal(process_pagetable_wf); reveal(process_iommu_table_wf); }
 
 proof fn boot_layout_implies_iommu_table_pages_wf(
     krnl: &KernelK, layout: BootKernelLayout, page_array: PageLockedArray, cpu_page_closure: Set<PagePtr>,
