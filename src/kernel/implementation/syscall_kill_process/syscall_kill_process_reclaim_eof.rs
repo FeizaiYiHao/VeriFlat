@@ -450,7 +450,7 @@ proof fn kill_zombify_eof_pcid_counters(pre: KernelK, post: KernelK, prc_ptr: Rw
     assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
     assert(pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_free_stack_wf); reveal(pcid_allocator_pcid_counters_wf); broadcast use vstd::seq_lib::lemma_seq_contains_after_push; };
     assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by { kill_zombify_eof_process_pcid_counter_wf(pre, post, prc_ptr, pcid_allc_ptr); };
-    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); reveal(pcid_allocator_pcid_counters_wf); };
+    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); reveal(pcid_allocator_reservations_wf); reveal(pcid_allocator_pcid_counters_wf); };
 }
 
 proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr)

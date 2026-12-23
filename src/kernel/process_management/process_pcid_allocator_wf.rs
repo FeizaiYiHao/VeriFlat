@@ -72,6 +72,7 @@ pub proof fn thread_pcid_counter_reservation_wf_thread_at(
 )
     requires
         thread_pcid_counter_reservation_wf(ctn_mp, thrd_mp, pcid_allc_mp, pcid_counters_mp),
+        pcid_allocator_reservations_wf(pcid_allc_mp),
         thrd_mp.dom().contains(thrd_ptr),
     ensures
         thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is Some ==> ({
@@ -88,5 +89,5 @@ pub proof fn thread_pcid_counter_reservation_wf_thread_at(
             &&& pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved[pcid] == thrd_ptr
             &&& pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view().count == 0
         }),
-{ reveal(thread_pcid_counter_reservation_wf); }
+{ reveal(thread_pcid_counter_reservation_wf); reveal(pcid_allocator_reservations_wf); }
 }

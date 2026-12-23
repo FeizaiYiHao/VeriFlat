@@ -73,8 +73,6 @@ pub open spec fn thread_pcid_counter_reservation_wf(ctn_mp: ContainerLockedMap, 
                 &&& ctn_mp.dom().contains(thread.owning_ctn)
                 &&& pcid_allc_mp.dom().contains(pcid_allc_ptr)
                 &&& pcid_counters_mp.dom().contains(pcid_counters_table_ptr)
-                &&& pcid_valid(pcid)
-                &&& pcid != KERNEL_DEFAULT_PCID
                 &&& pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.dom().contains(pcid)
                 &&& pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.spec_index(pcid) == t
                 &&& pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view().count == 0
@@ -87,8 +85,6 @@ pub open spec fn thread_pcid_counter_reservation_wf(ctn_mp: ContainerLockedMap, 
                 let pcid_allocator_lock = pcid_allc_mp.spec_index(pa);
                 let pcid_counters_table_ptr = pcid_counters_ptr(pa);
                 let thrd_ptr = pcid_allocator_lock.view_ghost().reserved.spec_index(pcid);
-                &&& pcid_valid(pcid)
-                &&& pcid != KERNEL_DEFAULT_PCID
                 &&& pcid_counters_mp.dom().contains(pcid_counters_table_ptr)
                 &&& pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view().count == 0 ==> {
                     &&& thrd_mp.dom().contains(thrd_ptr)

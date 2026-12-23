@@ -930,7 +930,7 @@ pub(crate) proof fn create_process_from_staged_pages_eof_process_management_inv(
             reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf); reveal(process_objects_wf);
         };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by {
-            reveal(thread_pcid_counter_reservation_wf);
+            reveal(thread_pcid_counter_reservation_wf); reveal(pcid_allocator_reservations_wf);
             reveal(container_pcid_allocator_wf);
             reveal(pcid_allocator_pcid_counters_wf);
         };
