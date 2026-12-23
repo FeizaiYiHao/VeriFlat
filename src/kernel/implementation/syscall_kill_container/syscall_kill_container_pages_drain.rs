@@ -141,7 +141,7 @@ fn kill_container_pages_drain_4k_cache(
         assert(page_ptr_valid(pg_ptr)) by { allocator_free_page_ptrs_wf_cache_at(krnl.allc_4k_mp, a4, c, pg_ptr); };
         let pg_idx = page_ptr2page_index(pg_ptr);
         assert(index_valid(NUM_PAGES, pg_idx) && krnl.pg_arr.lock_id_by_index(pg_idx).major == FREE_PAGE_LOCK_MAJOR) by {
-            allocator_4k_free_lists_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, a4, c, pg_ptr); page_ptr_valid_implies_page_index_valid(); page_array_wf_at(krnl.pg_arr, pg_idx);
+            allocator_4k_free_lists_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, a4, c, pg_ptr); page_ptr_valid_implies_page_index_valid();
         };
         let ghost before = *krnl;
         let Tracked(page_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));
@@ -293,7 +293,7 @@ fn kill_container_pages_drain_2m_cache(
         assert(page_ptr_valid(pg_ptr)) by { allocator_free_page_ptrs_wf_cache_at(krnl.allc_2m_mp, a2, c, pg_ptr); };
         let pg_idx = page_ptr2page_index(pg_ptr);
         assert(index_valid(NUM_PAGES, pg_idx) && krnl.pg_arr.lock_id_by_index(pg_idx).major == FREE_PAGE_LOCK_MAJOR) by {
-            allocator_2m_free_lists_wf_cache_at(krnl.allc_2m_mp, krnl.pg_arr, a2, c, pg_ptr); page_ptr_valid_implies_page_index_valid(); page_array_wf_at(krnl.pg_arr, pg_idx);
+            allocator_2m_free_lists_wf_cache_at(krnl.allc_2m_mp, krnl.pg_arr, a2, c, pg_ptr); page_ptr_valid_implies_page_index_valid();
         };
         let ghost before = *krnl;
         let Tracked(page_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));

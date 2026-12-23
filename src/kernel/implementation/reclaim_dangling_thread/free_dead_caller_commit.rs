@@ -132,13 +132,11 @@ pub fn free_dead_caller_commit(
             uppers.to_set_ensures(); container_uppertree_seq_wf_implies_ancestors_in_dom(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr); container_uppertree_seq_not_self(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr);
         };
         thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, holder_ptr);
-        thread_objects_wf_at(krnl.thrd_mp, dead_ptr); thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, dead_ptr); thread_caller_callee_wf_at(krnl.thrd_mp, holder_ptr);
+        thread_objects_wf_at(krnl.thrd_mp, dead_ptr); thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, dead_ptr);
         assert(page_ptr_valid(dead_ptr) && krnl.pg_arr.spec_index(pg_idx).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread })) by {
             thread_pages_wf_at(krnl.thrd_mp, krnl.pg_arr, dead_ptr);
         };
         page_ptr_valid_implies_page_index_valid(); page_array_wf_implies_page_array_inv(krnl.pg_arr); page_array_wf_at(krnl.pg_arr, pg_idx);
-        krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), dead_ptr);
-        krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), holder_ptr);
         assert(krnl.allc_4k_mp.dom().contains(allc_ptr)) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner); };
         allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp);
         kernel_inv_implies_container_allocator_4k_quota_bounded(&*krnl, owner);
