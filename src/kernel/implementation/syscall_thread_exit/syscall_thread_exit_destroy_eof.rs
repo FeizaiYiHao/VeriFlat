@@ -490,7 +490,7 @@ proof fn thread_exit_destroy_eof_cpu_relations(
     reveal(thread_exit_destroy_eof_transition_framing);
     process_objects_wf_at(pre.prc_mp, prc_ptr);
     reveal(cpu_array_wf); reveal(thread_cpu_wf);
-    assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); reveal(container_cpu_wf); };
+    assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_set_wf); reveal(container_cpu_wf); };
     assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); reveal(process_thread_wf); };
 }
 

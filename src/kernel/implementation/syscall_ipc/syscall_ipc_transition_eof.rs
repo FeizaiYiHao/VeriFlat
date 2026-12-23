@@ -152,7 +152,7 @@ proof fn ipc_block_current_eof_cpu_wf(
         &&& container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)
         &&& process_cpu_wf(post.prc_mp, post.cpu_arr)
         &&& thread_cpu_wf(post.thrd_mp, post.cpu_arr)
-    }) by { reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); reveal(container_cpu_wf); reveal(process_cpu_wf); reveal(thread_cpu_wf); };
+    }) by { reveal(container_cpu_set_wf); reveal(container_cpu_wf); reveal(process_cpu_wf); reveal(thread_cpu_wf); };
 }
 
 proof fn ipc_block_current_eof_process_management_inv(

@@ -87,7 +87,7 @@ proof fn thread_exit_running_to_zombie_eof_process(pre: KernelK, post: KernelK, 
         &&& container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)
         &&& process_cpu_wf(post.prc_mp, post.cpu_arr)
         &&& thread_cpu_wf(post.thrd_mp, post.cpu_arr)
-    }) by { reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); reveal(container_cpu_wf); reveal(process_cpu_wf); reveal(thread_cpu_wf); };
+    }) by { reveal(container_cpu_set_wf); reveal(container_cpu_wf); reveal(process_cpu_wf); reveal(thread_cpu_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by {
         reveal(thread_zombie_wf); container_thread_wf_thread_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr); process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, thrd_ptr);
     };

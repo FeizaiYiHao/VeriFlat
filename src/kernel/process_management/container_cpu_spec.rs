@@ -17,6 +17,8 @@ pub open spec fn container_cpu_wf(ctn_mp: ContainerLockedMap, cpu_set_mp: CpuSet
             ==> {
                 let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
                 let owned_cpus = cpu_set_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().cpu_set).view().owned_cpus;
+                // an owned cpu is a valid cpu (the cpu set's own invariant states it too)
+                &&& index_valid(NUM_CPUS, cpu_id)
                 &&& cpu.owning_ctn == c
                 // an owned cpu is in the off part of the set iff it is Off
                 &&& owned_cpus.off_view().contains(cpu_id) == (cpu.state is Off)
