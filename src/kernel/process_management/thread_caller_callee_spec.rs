@@ -27,7 +27,6 @@ pub open spec fn thread_caller_callee_wf(thrd_mp: ThreadLockedMap) -> bool {
                 let caller = thrd_mp.spec_index(caller_thrd_ptr).view();
                 &&& thrd_mp.dom().contains(caller_thrd_ptr)
                 &&& caller_thrd_ptr != t
-                &&& caller.state.is_reply_waiting()
                 &&& caller.callee == Some(t)
                 &&& caller.owning_ctn == thrd_mp.spec_index(t).view().owning_ctn
                 &&& !(caller.state is DANGLING) ==> thrd_mp.spec_index(t).view().call_depth.view() == caller.call_depth.view() + 1
@@ -38,6 +37,7 @@ pub open spec fn thread_caller_callee_wf(thrd_mp: ThreadLockedMap) -> bool {
 pub proof fn thread_caller_callee_wf_at(thrd_mp: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
         thread_caller_callee_wf(thrd_mp),
+        thread_objects_wf(thrd_mp),
     ensures
         thrd_mp.dom().contains(thrd_ptr) && thrd_mp.spec_index(thrd_ptr).view().callee is Some ==> ({
             let callee_ptr = thrd_mp.spec_index(thrd_ptr).view().callee.unwrap();
@@ -58,5 +58,5 @@ pub proof fn thread_caller_callee_wf_at(thrd_mp: ThreadLockedMap, thrd_ptr: RwLo
             &&& !(caller.state is DANGLING) ==> thrd_mp.spec_index(thrd_ptr).view().call_depth.view() == caller.call_depth.view() + 1
             &&& caller.state is DANGLING ==> thrd_mp.spec_index(thrd_ptr).view().call_depth.view() >= 1
         }),
-{ reveal(thread_caller_callee_wf); }
+{ reveal(thread_caller_callee_wf); reveal(thread_objects_wf); }
 } // verus!
