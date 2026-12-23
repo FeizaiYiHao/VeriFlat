@@ -47,7 +47,7 @@ const PROBE_X87: usize = 2;
 const PROBE_XSAVE: usize = 3;
 const PROBE_AVX512: usize = 4;
 const PROBE_NAMES: [&str; 5] = ["SSE", "AVX", "x87", "xsave64", "AVX-512"];
-/// dom0's page for the remote-flush test, unmapped in dom0's user half; the pages the FP container's page-fault workers read, one per
+/// The NMI test container's page for the remote-flush test; the pages the FP container's page-fault workers read, one per
 /// case, unmapped in its process (both L4 index 1, outside dom0's image).
 const VA_FP_NMI: usize = 0xce_0000_0000;
 const VA_FP_FAULT: usize = 0xcd_0000_0000;
@@ -171,6 +171,9 @@ static NMI_CPU: AtomicUsize = AtomicUsize::new(usize::MAX);
 static NMI_BEATS: AtomicU64 = AtomicU64::new(0);
 static NMI_STOP: AtomicBool = AtomicBool::new(false);
 static NMI_DONE: AtomicBool = AtomicBool::new(false);
+static NMI_REMOTE: AtomicUsize = AtomicUsize::new(usize::MAX);
+/// The second CPU of the NMI test container: CPU 2, or CPU 1 when dom0's root runs on CPU 2 (dom0 does not take its own CPU Off).
+static NMI_SECOND_CPU: AtomicUsize = AtomicUsize::new(0);
 /// The page-fault tests.
 static FAULT_CASE: AtomicUsize = AtomicUsize::new(0);
 static FAULT_WORKER_DONE: AtomicBool = AtomicBool::new(false);
@@ -629,8 +632,9 @@ fn test_fp_flag() {
     }
 }
 
-/// An FP thread of dom0's process that spins in user mode, checking its pattern between spins and recording its CPU, until dom0 stops
-/// it: dom0's root unmaps pages of the same process meanwhile, so the remote TLB flush NMIs reach this thread's CPU while it runs.
+/// An FP thread of the NMI test container that spins in user mode, checking its pattern between spins and recording its CPU, until the
+/// container's root stops it: the root unmaps pages of the same process on the other CPU meanwhile, so the remote TLB flush NMIs reach
+/// this thread's CPU while it runs.
 extern "C" fn nmi_spinner() -> ! {
     fill(0, 90);
     while !NMI_STOP.load(Ordering::SeqCst) {
@@ -643,59 +647,80 @@ extern "C" fn nmi_spinner() -> ! {
     exit_thread()
 }
 
-/// Remote TLB flushes (NMIs) to a CPU that runs an FP thread in user mode: dom0's root maps and unmaps one page of its process
-/// `NMI_ROUNDS` times while an FP thread of the same process spins on another CPU, which holds the process's page table, so every
-/// unmap flushes that CPU's TLB with an NMI. Returns the rounds during which the spinner ran on another CPU.
-fn test_fp_nmi() -> usize {
-    NMI_STOP.store(false, Ordering::SeqCst);
-    fund(5);
-    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(nmi_spinner), fp_stack(6), true) });
-    // The spinner starts on this thread's shard, and an idle CPU pulls work only when it wakes: while the two share a CPU, another CPU
-    // of dom0 goes Off and comes back online, and pulls one of them.
-    let apart = || {
-        let cpu = NMI_CPU.load(Ordering::SeqCst);
-        cpu != usize::MAX && cpu != current_cpu() && NMI_BEATS.load(Ordering::SeqCst) >= 2
-    };
+/// Spins until `done` holds, failing after `WAIT_LIMIT`.
+fn wait_spinning(what: &str, done: impl Fn() -> bool) {
     let start = unsafe { core::arch::x86_64::_rdtsc() };
-    let mut cycled = 0;
-    while !apart() {
-        let round = unsafe { core::arch::x86_64::_rdtsc() };
-        while !apart() && unsafe { core::arch::x86_64::_rdtsc() } - round < SPIN_CYCLES * 20 {
-            yield_now();
-        }
-        if apart() {
-            break;
-        }
+    while !done() {
         if unsafe { core::arch::x86_64::_rdtsc() } - start > WAIT_LIMIT {
-            log::error!("self-test: timed out waiting for the FP spinner to run on another CPU than dom0's root ({} CPUs cycled)", cycled);
+            log::error!("self-test: timed out waiting for {}", what);
             unsafe { sys_debug_exit(1) };
         }
-        let other = if current_cpu() == FP_CPU { FP_CPU - 1 } else { FP_CPU };
-        wait_off(other);
-        ok(NR_CPU_ONLINE, unsafe { sys_cpu_online(other) });
-        cycled += 1;
+        core::hint::spin_loop();
     }
+}
+
+/// The root thread of the NMI test container (without floating point) on `FP_CPU`, holding dom0's FP endpoint in descriptor 0:
+/// receives CPU `NMI_SECOND_CPU` from dom0, starts the FP spinner, which waits on this CPU's shard, and brings the second CPU online,
+/// which pulls the spinner, the container's only queued thread. Without ever yielding it then maps and unmaps one page of its process
+/// `NMI_ROUNDS` times; the spinner's CPU holds the process's page table, so every unmap flushes that CPU's TLB with an NMI, and after
+/// each the root waits for one more round of the spinner's checks. Counts the rounds in `NMI_REMOTE`.
+extern "C" fn nmi_root() -> ! {
+    // The spinner's page, three page-table pages, and one page per round.
+    fund(1 + 3 + NMI_ROUNDS);
+    let cpu = ok(NR_RECEIVE_CPU, unsafe { sys_receive_cpu(0) });
+    if cpu != NMI_SECOND_CPU.load(Ordering::SeqCst) {
+        log::error!("self-test: fp receive_cpu returned CPU {}, expected {}", cpu, NMI_SECOND_CPU.load(Ordering::SeqCst));
+        unsafe { sys_debug_exit(1) };
+    }
+    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(nmi_spinner), fp_stack(6), true) });
+    ok(NR_CPU_ONLINE, unsafe { sys_cpu_online(cpu) });
+    wait_spinning("the FP spinner to run on the second CPU of the NMI test container", || {
+        NMI_CPU.load(Ordering::SeqCst) == cpu && NMI_BEATS.load(Ordering::SeqCst) >= 2
+    });
     let mut remote = 0;
     for round in 0..NMI_ROUNDS {
         ok(NR_MMAP_4K, unsafe { sys_mmap_4k(VA_FP_NMI, 1) });
         unsafe { (VA_FP_NMI as *mut u64).write_volatile(round as u64) };
         let beats = NMI_BEATS.load(Ordering::SeqCst);
         ok(NR_UNMAP_4K, unsafe { sys_unmap_4k(VA_FP_NMI, 1) });
-        let start = unsafe { core::arch::x86_64::_rdtsc() };
-        while NMI_BEATS.load(Ordering::SeqCst) == beats && unsafe { core::arch::x86_64::_rdtsc() } - start < 4 * SPIN_CYCLES {
-            core::hint::spin_loop();
-        }
-        if NMI_BEATS.load(Ordering::SeqCst) != beats && NMI_CPU.load(Ordering::SeqCst) != current_cpu() {
+        wait_spinning("a round of the FP spinner after an unmap", || NMI_BEATS.load(Ordering::SeqCst) != beats);
+        if NMI_CPU.load(Ordering::SeqCst) != current_cpu() {
             remote += 1;
         }
     }
     NMI_STOP.store(true, Ordering::SeqCst);
-    wait_yield("the FP spinner to end", || NMI_DONE.load(Ordering::SeqCst));
-    if remote < NMI_ROUNDS / 2 {
-        log::error!("self-test: fp the FP spinner ran on another CPU during only {} of {} unmaps", remote, NMI_ROUNDS);
+    wait_spinning("the FP spinner to end", || NMI_DONE.load(Ordering::SeqCst));
+    NMI_REMOTE.store(remote, Ordering::SeqCst);
+    yield_forever()
+}
+
+/// Remote TLB flushes (NMIs) to a CPU that runs an FP thread in user mode, in a child container that owns `FP_CPU` and
+/// `NMI_SECOND_CPU` (`nmi_root`). Returns the second CPU and the unmaps during which the spinner ran on it.
+fn test_fp_nmi() -> (usize, usize) {
+    NMI_STOP.store(false, Ordering::SeqCst);
+    NMI_REMOTE.store(usize::MAX, Ordering::SeqCst);
+    let (image, pages) = image_range();
+    let second = if current_cpu() == 2 { 1 } else { 2 };
+    NMI_SECOND_CPU.store(second, Ordering::SeqCst);
+    let funding = CONTAINER_PROCESS_QUOTA + 4 + NMI_ROUNDS + 4;
+    prepare_container(funding);
+    wait_off(second);
+    let ret = unsafe { sys_new_container_with_endpoint(image, pages, funding, CONTAINER_PROCESS_QUOTA, FP_CPU, FP_ENDPOINT, entry(nmi_root), fp_stack(1), false) };
+    ok(NR_NEW_CONTAINER_WITH_ENDPOINT, ret.rax);
+    ok(NR_CPU_ONLINE_CHILD, unsafe { sys_cpu_online_child(0, FP_CPU) });
+    ok(NR_SEND_CPU, unsafe { sys_send_cpu(FP_ENDPOINT, second) });
+    wait_yield("the NMI test container", || NMI_REMOTE.load(Ordering::SeqCst) != usize::MAX);
+    ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
+    let ret = unsafe { sys_cpu_online(second) };
+    if ret < 0 && error_name(ret) != "ErrorCpuNotOff" {
+        fail("cpu_online of the NMI test container's second CPU after the kill", ret);
+    }
+    let remote = NMI_REMOTE.load(Ordering::SeqCst);
+    if remote != NMI_ROUNDS {
+        log::error!("self-test: fp the FP spinner ran on the other CPU during only {} of {} unmaps", remote, NMI_ROUNDS);
         unsafe { sys_debug_exit(1) };
     }
-    remote
+    (second, remote)
 }
 
 // ---- The per-CPU tests: container 1 on `FP_CPU`, root thread with the flag --------------------------------------------------------
@@ -1495,9 +1520,9 @@ pub(crate) fn test_fp() {
     ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(FP_ENDPOINT) });
     test_fp_flag();
     log::info!("self-test: fp_flag ok (new_thread, new_thread_with_endpoint and the four new_process syscalls start an FP thread in the initial configuration that keeps its content; every creation syscall refuses r15 bits other than bit 0)");
-    let remote = test_fp_nmi();
-    log::info!("self-test: fp_nmi ok (an FP thread spinning in user mode on another CPU of dom0's process kept its content across {} of {} unmaps of dom0's page, each flushing that CPU's TLB with an NMI)",
-        remote, NMI_ROUNDS);
+    let (second, remote) = test_fp_nmi();
+    log::info!("self-test: fp_nmi ok (an FP thread spinning in user mode on CPU {} kept its content across {} of {} unmaps of a page of its process on CPU {}, each flushing CPU {}'s TLB with an NMI)",
+        second, remote, NMI_ROUNDS, FP_CPU, second);
 
     let (image, pages) = image_range();
     let funding = FP_FUNDING + 2 * (4 + 3 * pages);
