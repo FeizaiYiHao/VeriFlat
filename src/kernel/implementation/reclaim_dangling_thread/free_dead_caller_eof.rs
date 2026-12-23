@@ -262,7 +262,7 @@ proof fn free_dead_caller_commit_eof_thread_relations(
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
     assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
     assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { reveal(thread_endpoint_descriptors_wf); reveal(container_endpoint_wf); reveal(container_thread_endpoint_wf); };
-    assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { reveal(container_thread_wf); reveal(container_scheduler_wf); reveal(thread_scheduler_wf); };
+    assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { reveal(container_scheduler_wf); reveal(thread_scheduler_wf); };
     assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { reveal(container_thread_wf); uppers.to_set_ensures(); };
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_thread_wf); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); reveal(process_thread_wf); };

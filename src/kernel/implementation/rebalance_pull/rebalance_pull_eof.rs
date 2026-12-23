@@ -22,7 +22,7 @@ proof fn rebalance_pull_eof_container_thread_scheduler(pre: KernelK, post: Kerne
     reveal(rebalance_pull_eof_transition_framing);
     let queue = pre.sched_mp.spec_index(sched_ptr).shard(victim_cpu_id).queue;
     assert(queue.view().no_duplicates()) by { reveal(scheduler_objects_wf); reveal(LinkedList::value_list_unique); reveal(LinkedList::wf_value_list); };
-    reveal(thread_scheduler_wf); reveal(container_scheduler_wf); reveal(container_thread_wf); reveal(thread_objects_wf);
+    reveal(thread_scheduler_wf); reveal(container_scheduler_wf); reveal(thread_objects_wf);
     seq_push_implies_contains::<RwLockThreadPtr>(); seq_skip_one_implies_contains_and_index_shift::<RwLockThreadPtr>();
 }
 

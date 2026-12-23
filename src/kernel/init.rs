@@ -584,6 +584,7 @@ proof fn boot_layout_implies_iommu_table_pages_wf(
 proof fn boot_layout_implies_thread_scheduler_wf(krnl: &KernelK, layout: BootKernelLayout, scheduler_node_addr: usize)
     requires
         krnl.ctn_mp.spec_index(layout.root_ctn).view_rodata().view().sched_ptr == layout.sched_ptr,
+        krnl.ctn_mp.dom().contains(layout.root_ctn),
         krnl.thrd_mp.dom() =~= set![layout.root_thrd],
         krnl.thrd_mp.spec_index(layout.root_thrd).view().state == (ThreadState::SCHEDULED { cpu_id: 0 }),
         krnl.thrd_mp.spec_index(layout.root_thrd).view().owning_ctn == layout.root_ctn,

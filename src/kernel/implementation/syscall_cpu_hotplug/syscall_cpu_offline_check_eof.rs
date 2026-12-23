@@ -33,7 +33,7 @@ proof fn cpu_went_off_eof_container_thread_scheduler(pre: KernelK, post: KernelK
     assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { reveal(thread_objects_wf);
         let cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
         assert(cpu.current_thrd is Some ==> pre.thrd_mp.spec_index(cpu.current_thrd.unwrap()).view().owning_ctn == cpu.owning_ctn) by { reveal(process_thread_wf); reveal(process_cpu_wf); };
-        reveal(thread_scheduler_wf); reveal(container_scheduler_wf); reveal(container_thread_wf);
+        reveal(thread_scheduler_wf); reveal(container_scheduler_wf);
         seq_push_implies_contains::<RwLockThreadPtr>();
     };
 }

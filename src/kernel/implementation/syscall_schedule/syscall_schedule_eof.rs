@@ -40,7 +40,7 @@ proof fn scheduler_context_switch_eof_container_thread_scheduler(pre: KernelK, p
             if cpu.current_thrd is Some { process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, cpu.current_thrd.unwrap()); }
         };
         assert(pre.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().no_duplicates()) by { scheduler_objects_wf_at(pre.sched_mp, sched_ptr); reveal(LinkedList::value_list_unique); reveal(LinkedList::wf_value_list); };
-        reveal(thread_scheduler_wf); reveal(container_scheduler_wf); reveal(container_thread_wf);
+        reveal(thread_scheduler_wf); reveal(container_scheduler_wf);
         seq_push_implies_contains::<RwLockThreadPtr>(); seq_skip_one_implies_contains_and_index_shift::<RwLockThreadPtr>();
     };
 }

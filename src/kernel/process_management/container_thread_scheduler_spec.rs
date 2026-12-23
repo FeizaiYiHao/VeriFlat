@@ -45,6 +45,8 @@ pub open spec fn thread_scheduler_wf(ctn_mp: ContainerLockedMap, thrd_mp: Thread
             ==> {
                 let thread = thrd_mp.spec_index(t).view();
                 let queue = sched_mp.spec_index(ctn_mp.spec_index(thread.owning_ctn).view_rodata().view().sched_ptr).shard(thread.state->SCHEDULED_cpu_id).queue;
+                // its container is in the container map (container_thread_wf states it too)
+                &&& ctn_mp.dom().contains(thread.owning_ctn)
                 &&& queue.view().contains(t)
                 &&& queue.map().dom().contains(thread.sched_linkedlist_node.addr())
                 &&& queue.map().spec_index(thread.sched_linkedlist_node.addr()) == t
