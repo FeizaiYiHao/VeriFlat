@@ -372,7 +372,7 @@ proof fn map_owned_2m_page_eof_page_owners(pre: KernelK, post: KernelK, pg_ptr: 
         process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, thrd_ptr); reveal(process_pagetable_wf); reveal(container_owned_pages_wf); reveal(container_process_page_pagetable_wf);
     };
     assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { page_array_wf_at(pre.pg_arr, pg_idx); reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); };
-    assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { broadcast use thread_staged_pages_wf_page_at; reveal(page_object_owner_wf); reveal(container_owned_pages_wf); };
+    assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { broadcast use thread_staged_pages_wf_page_at; reveal(page_object_owner_wf); };
     assert(thread_staged_pages_wf(post.thrd_mp, post.pg_arr)) by {
         thread_staged_4k_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
         reveal(thread_staged_2m_pages_wf);

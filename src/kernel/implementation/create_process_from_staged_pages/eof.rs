@@ -781,7 +781,7 @@ pub(crate) proof fn create_process_from_staged_pages_eof_page_object_owner_wf(
     ensures
         page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr),
 {
-    reveal(create_process_from_staged_pages_eof_transition_framing); reveal(page_object_owner_wf); reveal(container_owned_pages_wf); reveal(page_array_wf);
+    reveal(create_process_from_staged_pages_eof_transition_framing); reveal(page_object_owner_wf); reveal(container_owned_pages_wf);
     broadcast use thread_staged_pages_wf_page_at;
 }
 
