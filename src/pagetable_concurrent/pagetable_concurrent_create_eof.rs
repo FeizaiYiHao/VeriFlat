@@ -773,7 +773,7 @@ impl WholePageTable {
             },
     {
         reveal(WholePageTable::create_entry_l3_eof_transition_framing);
-        reveal(WholePageTable::wf_window_locks); reveal(PageTableHigher::wf_l4); reveal(WholePageTable::l3_links_l2_wf); reveal(WholePageTable::tables_reachable_wf);
+        reveal(WholePageTable::wf_window_locks); reveal(PageTableHigher::wf_l4); reveal(WholePageTable::l3_links_l2_wf);
         spec_index2va_injective();
         broadcast use spec_va_2m_valid_index_roundtrip, spec_index2va_2m_valid;
     }
@@ -806,7 +806,7 @@ impl WholePageTable {
                 },
     {
         reveal(WholePageTable::create_entry_l3_eof_transition_framing);
-        reveal(WholePageTable::wf_window_locks); reveal(WholePageTable::tables_reachable_wf); reveal(PageTableHigher::wf_l4); reveal(PageTableHigher::disjoint_l4);
+        reveal(WholePageTable::wf_window_locks); reveal(WholePageTable::tables_reachable_wf); reveal(PageTableHigher::wf_l4);
         spec_index2va_injective();
         broadcast use spec_index2va_2m_valid, spec_va_2m_valid_index_roundtrip;
     }
@@ -942,7 +942,6 @@ impl WholePageTable {
                     ==> post.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i) == pre.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i),
     {
         reveal(WholePageTable::create_entry_l2_eof_transition_framing);
-        reveal(PageTableHigher::wf_l4); reveal(WholePageTable::l3_links_l2_wf); reveal(WholePageTable::wf_l2);
     }
 
     /// EOF closure of `create_entry_l2`: `wf_mapping_2m`.
@@ -963,7 +962,7 @@ impl WholePageTable {
             post.wf_mapping_2m(),
     {
         reveal(WholePageTable::create_entry_l2_eof_transition_framing);
-        assert(post.wf_mapping_2m()) by { reveal(WholePageTable::wf_mapping_2m); reveal(PageTableHigher::wf_l4); reveal(WholePageTable::l3_links_l2_wf); };
+        assert(post.wf_mapping_2m()) by { reveal(WholePageTable::wf_mapping_2m); };
     }
 
     /// EOF closure of `create_entry_l2`: `tables_reachable_wf`.
@@ -985,7 +984,7 @@ impl WholePageTable {
             post.tables_reachable_wf(),
     {
         reveal(WholePageTable::create_entry_l2_eof_transition_framing);
-        assert(post.tables_reachable_wf()) by { reveal(WholePageTable::tables_reachable_wf); reveal(PageTableHigher::wf_l4); reveal(WholePageTable::l3_links_l2_wf); reveal(WholePageTable::wf_l2); broadcast use PageTableHigher::disjoint_l4_l3_implies_resolve_l3_addr_unique_at; };
+        assert(post.tables_reachable_wf()) by { reveal(WholePageTable::tables_reachable_wf); broadcast use PageTableHigher::disjoint_l4_l3_implies_resolve_l3_addr_unique_at; };
     }
 
     /// EOF closure of `create_entry_l2`: `wf_window_locks`.
