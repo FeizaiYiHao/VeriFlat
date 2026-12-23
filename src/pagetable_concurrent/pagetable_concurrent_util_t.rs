@@ -78,7 +78,6 @@ impl PageTableHigher {
     {
         proof {
             self.wf_l4_cr3_at();
-            self.kernel_entries_wf_len_at();
         }
         let tracked source_perm = self.l4_table.borrow().tracked_borrow(self.cr3);
         page_map_copy_kernel_entry_range(self.cr3, Tracked(source_perm), target_ptr, Tracked(&mut *target_perm), self.kernel_l4_end);
