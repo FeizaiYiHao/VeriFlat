@@ -246,7 +246,7 @@ proof fn kill_container_retire_eof_no_free_1g_page_at(pre: KernelK, ctn_ptr: RwL
             };
         } else {
             assert(pre.allc_1g_mp.dom().contains(a) && pre.allc_1g_mp.spec_index(a).owning_ctn == ctn_ptr && pre.allc_1g_mp.spec_index(a).global_pool.view().view().contains(ptr)) by {
-                reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf);
+                reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf); page_index_roundtrip();
             };
         }
         assert(a == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_1g) by {

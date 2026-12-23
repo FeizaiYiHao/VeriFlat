@@ -46,7 +46,7 @@ pub(crate) proof fn allocator_1g_free_lists_wf_at(allc_1g_mp: PageAllocatorUnLoc
                 &&& allc_1g_mp.spec_index(allc_ptr).global_pool.view().map().spec_index(page.free_list_node_storage.addr()) == page_index2page_ptr(pg_idx)
             }
         }),
-{ reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf); }
+{ reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf); page_index_roundtrip(); }
 
 /// A page staged in thread `thrd_ptr`'s 1G cache is a valid page owned by that thread.
 pub(crate) proof fn thread_staged_1g_pages_wf_at(thrd_mp: ThreadLockedMap, pg_arr: PageLockedArray, thrd_ptr: RwLockThreadPtr, pg_ptr: PagePtr)
