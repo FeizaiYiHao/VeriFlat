@@ -13,7 +13,11 @@ pub open spec fn thread_zombie_wf(ctn_mp: ContainerLockedMap, prc_mp: ProcessLoc
             && thrd_mp.spec_index(t).view().state is ZOMBIE
             ==> {
                 let thread = thrd_mp.spec_index(t).view();
-                if thread.prc_depth == 0 { ctn_mp.spec_index(thread.owning_ctn).being_killed() } else { prc_mp.spec_index(thread.owning_prc).being_killed() }
+                // Its container and its process are in their maps (container_thread_wf and process_thread_wf state it too).
+                &&& ctn_mp.dom().contains(thread.owning_ctn)
+                &&& prc_mp.dom().contains(thread.owning_prc)
+                // Its container is being killed if its process is the root process (depth 0), else its process is.
+                &&& if thread.prc_depth == 0 { ctn_mp.spec_index(thread.owning_ctn).being_killed() } else { prc_mp.spec_index(thread.owning_prc).being_killed() }
             }
 }
 } // verus!
