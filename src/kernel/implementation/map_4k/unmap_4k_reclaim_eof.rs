@@ -101,7 +101,7 @@ proof fn reclaim_last_4k_mapping_to_cpu_cache_eof_page_tables(
     assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
     reclaim_last_4k_mapping_to_cpu_cache_eof_mapped_4k_pages(pre, post, pagetable, va, pg_ptr, thrd_ptr, owner, depth, allc_ptr, cpu_id, old_counter, new_counter, node_addr);
     assert(page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
-        broadcast use spec_va_2m_valid_index_roundtrip; reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_lower_wf); reveal(page_array_wf);
+        broadcast use spec_va_2m_valid_index_roundtrip; reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_lower_wf);
     };
 }
 
@@ -148,9 +148,9 @@ proof fn reclaim_last_4k_mapping_to_cpu_cache_eof_process_tables(
         assert(pre.pg_arr.spec_index(pg_idx).view().view().mappings().contains((pagetable, va)) && pre.pg_arr.spec_index(pg_idx).view().view().iommu_mappings().len() == 0) by {
             reveal(mapped_4k_page_pagetable_wf); page_array_wf_at(pre.pg_arr, pg_idx);
         };
-        reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); reveal(page_array_wf);
+        reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf);
     };
-    assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); };
+    assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
     process_pagetable_match_preserved_for_pagetable_fields_eq(pre.prc_mp, pre.pt_mp, post.pt_mp);
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
 }
@@ -403,7 +403,7 @@ proof fn reclaim_last_4k_mapping_to_cpu_cache_eof_memory_management_inv(
             container_objects_wf_at(pre.ctn_mp, thread.owning_ctn);
             container_uppertree_seq_wf_at(pre.rt_ctn, pre.ctn_mp, thread.owning_ctn, owner);
         }
-        reveal(container_kill_retire_wf); reveal(container_allocator_wf);
+        reveal(container_kill_retire_wf);
     };
 }
 

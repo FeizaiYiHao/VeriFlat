@@ -101,7 +101,7 @@ pub proof fn share_mapping_4k_range_owner_compatible_own_container(krnl: &Kernel
     ensures
         share_mapping_4k_range_owner_compatible(krnl, source_pagetable, ctn_ptr, source_range),
 { pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable); reveal(mapped_4k_page_pagetable_wf);
-    reveal(container_process_page_pagetable_wf); reveal(container_subtree_set_wf); reveal(container_uppertree_seq_wf); page_ptr_valid_implies_page_index_valid(); }
+    reveal(container_process_page_pagetable_wf); reveal(container_subtree_set_wf); page_ptr_valid_implies_page_index_valid(); }
 
 /// Target map after copying the first `upper` source-range mappings to the
 /// corresponding target-range addresses.
