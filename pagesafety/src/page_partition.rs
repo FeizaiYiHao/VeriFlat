@@ -61,7 +61,7 @@ pub proof fn kernel_inv_implies_page_owner_unique_at(k: KernelK, p_i: PageIndex,
         container_owned_pages_wf_backward_at(k.ctn_mp, k.pg_arr, h);
         assert(page_index_is_1g_tail_of(h, p_i) && k.ctn_mp.spec_index(k.pg_arr.spec_index(h).view().view().owning_ctn).view().owned_pgs.view().contains(pg_ptr)
             && (k.ctn_mp.dom().contains(c) && k.ctn_mp.spec_index(c).view().owned_pgs.view().contains(pg_ptr) ==> c == k.pg_arr.spec_index(h).view().view().owning_ctn))
-            by { reveal(container_owned_pages_wf); };
+            by { reveal(container_owned_pages_wf); reveal(container_objects_wf); reveal(hugepage_1g_wf); };
     }
 }
 
