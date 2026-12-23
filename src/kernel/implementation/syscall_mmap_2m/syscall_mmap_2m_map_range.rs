@@ -555,7 +555,6 @@ pub(super) fn mmap_2m_map_leaves_and_finish(
         Tracked(&cpu_lock_perm), Tracked(&thread_lock_perm), Tracked(&pagetable_lock_perm), Tracked(&window_perms));
     let ghost flushed = krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Mmap2m_flushed;
     proof {
-        thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
     }
     mmap_2m_map_leaf_range(krnl, va_range, thrd_ptr, prc_ptr, ctn_ptr, cpu_id, pagetable_ptr, Ghost(phase), Ghost(flushed), Ghost(t4k), Tracked(&mut *lctx), Tracked(&mut *steps),
