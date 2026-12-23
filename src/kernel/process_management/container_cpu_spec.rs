@@ -2,9 +2,10 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Every cpu a container owns names it as owner, carries its depth, is in the off part of its cpu set iff it is Off,
+/// Every cpu a container owns is a valid cpu, names it as owner, carries its depth, is in the off part of its cpu set iff it is Off,
 /// and runs only that container's processes and threads; every cpu's owner lists it in its cpu set.
-// Proof dependencies (confirmed): container_cpu_set_wf; cpu_set_objects_wf (an owned cpu is a valid index, container_cpu_set_wf_owned_cpu_at).
+// Proof dependencies (confirmed): container_cpu_set_wf; cpu_set_objects_wf in kill_container_cpus_eof_process_management_inv and
+// reclaim_dangling_thread_eof_thread_relations.
 #[verifier::opaque]
 pub open spec fn container_cpu_wf(ctn_mp: ContainerLockedMap, cpu_set_mp: CpuSetLockedMap, cpu_arr: CpuLockedArray) -> bool {
     // Container -> owned cpus.
