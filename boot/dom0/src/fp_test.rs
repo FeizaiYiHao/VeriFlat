@@ -650,10 +650,31 @@ fn test_fp_nmi() -> usize {
     NMI_STOP.store(false, Ordering::SeqCst);
     fund(5);
     ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(nmi_spinner), fp_stack(6), true) });
-    wait_yield("the FP spinner to run on another CPU", || {
+    // The spinner starts on this thread's shard, and an idle CPU pulls work only when it wakes: while the two share a CPU, another CPU
+    // of dom0 goes Off and comes back online, and pulls one of them.
+    let apart = || {
         let cpu = NMI_CPU.load(Ordering::SeqCst);
         cpu != usize::MAX && cpu != current_cpu() && NMI_BEATS.load(Ordering::SeqCst) >= 2
-    });
+    };
+    let start = unsafe { core::arch::x86_64::_rdtsc() };
+    let mut cycled = 0;
+    while !apart() {
+        let round = unsafe { core::arch::x86_64::_rdtsc() };
+        while !apart() && unsafe { core::arch::x86_64::_rdtsc() } - round < SPIN_CYCLES * 20 {
+            yield_now();
+        }
+        if apart() {
+            break;
+        }
+        if unsafe { core::arch::x86_64::_rdtsc() } - start > WAIT_LIMIT {
+            log::error!("self-test: timed out waiting for the FP spinner to run on another CPU than dom0's root ({} CPUs cycled)", cycled);
+            unsafe { sys_debug_exit(1) };
+        }
+        let other = if current_cpu() == FP_CPU { FP_CPU - 1 } else { FP_CPU };
+        wait_off(other);
+        ok(NR_CPU_ONLINE, unsafe { sys_cpu_online(other) });
+        cycled += 1;
+    }
     let mut remote = 0;
     for round in 0..NMI_ROUNDS {
         ok(NR_MMAP_4K, unsafe { sys_mmap_4k(VA_FP_NMI, 1) });
