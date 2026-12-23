@@ -238,7 +238,7 @@ proof fn reclaim_dangling_thread_eof_thread_relations(
     reveal(reclaim_dangling_thread_eof_transition_framing);
     let uppers = pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(dangling_ptr).view().owning_ctn).view().uppertree_seq.view();
     assert(container_tree_wf(post.rt_ctn, post.ctn_mp)) by { container_no_change_to_tree_fields_implies_wf(pre.rt_ctn, pre.ctn_mp, post.ctn_mp); };
-    assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_wf); };
+    assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_wf); reveal(container_objects_wf); };
     assert(container_process_tree_wf(post.ctn_mp, post.prc_mp)) by {
         assert(container_process_tree_wf(post.ctn_mp, pre.prc_mp)) by { reveal(container_process_tree_wf); };
         assert(container_process_wf(post.ctn_mp, pre.prc_mp)) by { reveal(container_process_wf); };

@@ -12,6 +12,8 @@ proof fn thread_exit_destroy_eof_subsystems_inv(
         pre.inv(),
         pre.cpu_op.view().view()[cpu_id as int] is InStep,
         thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr),
+        root == (pre.ctn_mp.spec_index(ctn_ptr).view().root_prc == prc_ptr),
+        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(prc_ptr),
         index_valid(NUM_CPUS, cpu_id),
         progress_peer_of(pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()) is None,
         page_array_wf(post.pg_arr),
@@ -349,7 +351,7 @@ proof fn thread_exit_destroy_eof_process_relations(
     process_objects_wf_at(pre.prc_mp, prc_ptr);
     no_duplicates_implies_remove_value_removes_only_that_value::<RwLockThreadPtr>();
     assert(container_tree_wf(post.rt_ctn, post.ctn_mp)) by { container_no_change_to_tree_fields_implies_wf(pre.rt_ctn, pre.ctn_mp, post.ctn_mp); };
-    assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_wf); };
+    assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_wf); reveal(container_objects_wf); };
     assert(container_process_tree_wf(post.ctn_mp, post.prc_mp)) by {
         container_process_tree_wf_preserved_for_tree_fields_eq(pre.ctn_mp, pre.prc_mp, post.prc_mp);
         reveal(container_process_tree_wf);
@@ -576,7 +578,7 @@ pub(super) proof fn thread_exit_destroy_eof(
         pcid_counters_objects_wf(post.pcid_counters_mp),
     ensures post.inv(),
 {
-    assert(root == (pre.ctn_mp.spec_index(ctn_ptr).view().root_prc == prc_ptr)) by {
+    assert(root == (pre.ctn_mp.spec_index(ctn_ptr).view().root_prc == prc_ptr) && pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(prc_ptr)) by {
         process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, thrd_ptr); container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, prc_ptr); container_process_tree_wf_at(pre.ctn_mp, pre.prc_mp, ctn_ptr);
         process_root_wf_at(pre.ctn_mp.spec_index(ctn_ptr).view().root_prc, pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view(), pre.prc_mp, prc_ptr);
     };

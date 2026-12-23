@@ -157,14 +157,14 @@ pub proof fn process_rodata_unchanged_implies_container_process_wf_preserved_for
     ensures
         forall|container_map: ContainerLockedMap, pre: ProcessLockedMap, post: ProcessLockedMap|
             #![trigger container_process_wf(container_map, pre), container_process_wf(container_map, post)]
-            container_process_wf(container_map, pre) && post.dom() == pre.dom() && (forall|p_ptr: RwLockProcessPtr|
+            container_process_wf(container_map, pre) && container_objects_wf(container_map) && post.dom() == pre.dom() && (forall|p_ptr: RwLockProcessPtr|
                 #![trigger pre.spec_index(p_ptr)]
                 #![trigger post.spec_index(p_ptr)]
                 pre.dom().contains(p_ptr) ==> {
                     &&& post.spec_index(p_ptr).view_rodata() == pre.spec_index(p_ptr).view_rodata()
                     &&& post.spec_index(p_ptr).view().zombie == pre.spec_index(p_ptr).view().zombie
                 }) ==> container_process_wf(container_map, post),
-{ reveal(container_process_wf); }
+{ reveal(container_process_wf); reveal(container_objects_wf); }
 
 pub proof fn container_allocator_wf_preserved_for_allocator_fields_except_quota()
     ensures

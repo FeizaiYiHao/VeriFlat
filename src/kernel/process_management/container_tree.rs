@@ -7,8 +7,8 @@ verus! {
 // indexed by depth; `subtree_set` holds all descendants; `parent_linkedlist_node` is the node in the parent's child list.
 
 /// The container map's permissions are well formed; every container satisfies its own invariant, keeps its parent node in its page's
-/// tail slot, is being killed if its root process was removed, never has `LockOwnerId::Min` as its write owner and is write-held
-/// while it owns no process; and the tree fields are well formed.
+/// tail slot, is being killed if its root process was removed, never has `LockOwnerId::Min` as its write owner, is write-held while
+/// it owns no process and still owns its root process while it is a zombie; and the tree fields are well formed.
 #[verifier::opaque]
 pub open spec fn container_objects_wf(ctn_mp: ContainerLockedMap) -> bool {
     &&& ctn_mp.perms_wf()
@@ -21,6 +21,8 @@ pub open spec fn container_objects_wf(ctn_mp: ContainerLockedMap) -> bool {
             &&& ctn_mp.spec_index(c).write_owner() != Some(LockOwnerId::Min)
             // A container that owns no process is write-held.
             &&& ctn_mp.spec_index(c).view_ghost().owned_prcs.view().is_empty() ==> ctn_mp.spec_index(c).wlocked()
+            // A zombie container still owns its root process.
+            &&& ctn_mp.spec_index(c).view().zombie ==> ctn_mp.spec_index(c).view_ghost().owned_prcs.view().contains(ctn_mp.spec_index(c).view().root_prc)
         }
     &&& container_tree_fields_wf(ctn_mp)
 }
@@ -43,6 +45,7 @@ pub proof fn container_objects_wf_at(ctn_mp: ContainerLockedMap, ctn_ptr: RwLock
         !ctn_mp.spec_index(ctn_ptr).view().children.view().contains(ctn_ptr),
         ctn_mp.spec_index(ctn_ptr).write_owner() != Some(LockOwnerId::Min),
         ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty() ==> ctn_mp.spec_index(ctn_ptr).wlocked(),
+        ctn_mp.spec_index(ctn_ptr).view().zombie ==> ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(ctn_mp.spec_index(ctn_ptr).view().root_prc),
 { reveal(container_objects_wf); reveal(container_tree_fields_wf); }
 
 pub proof fn container_objects_wf_implies_parent_node_addr(ctn_mp: ContainerLockedMap, ctn_ptr: RwLockContainerPtr)
