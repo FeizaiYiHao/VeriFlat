@@ -381,6 +381,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_container_page_o
     requires
         pre.memory_management_inv(),
         container_owned_pages_container2page_wf(pre.ctn_mp, pre.pg_arr),
+        container_objects_wf(pre.ctn_mp),
         page_ptr_2m_valid(container_page),
         page_ptr_2m_valid(pcid_allocator_page),
         page_ptr_valid(allocator_4k_page),
@@ -417,6 +418,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_container_page_o
             &&& !post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().is_merged() ==> post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == c_ptr
         },
 {
+    reveal(container_objects_wf);
     reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions);
     let moved_pages = new_container_moved_pages(container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page).union(funding_pages.to_set());
     if c_ptr == container_page {

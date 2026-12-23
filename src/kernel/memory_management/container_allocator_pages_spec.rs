@@ -130,14 +130,13 @@ pub proof fn container_allocator_wf_allocator_1g_at(
     reveal(container_allocator_wf);
 }
 
-/// Every page a container lists in its owned pages is valid, and a page that is not a merged huge-page tail is owned by that container.
+/// A page that a container lists in its owned pages and that is not a merged huge-page tail is owned by that container.
 pub open spec fn container_owned_pages_container2page_wf(ctn_mp: ContainerLockedMap, pg_arr: PageLockedArray) -> bool {
     forall|c: RwLockContainerPtr, pg_ptr: PagePtr|
         #![trigger ctn_mp.spec_index(c).view().owned_pgs.view().contains(pg_ptr)]
         ctn_mp.dom().contains(c)
             && ctn_mp.spec_index(c).view().owned_pgs.view().contains(pg_ptr)
             ==> {
-                &&& page_ptr_valid(pg_ptr)
                 &&& !pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().is_merged() ==> pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == c
             }
 }

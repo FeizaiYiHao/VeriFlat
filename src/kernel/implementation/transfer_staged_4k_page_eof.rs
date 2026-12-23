@@ -162,7 +162,8 @@ proof fn staged_4k_page_container_transfer_eof_owned_pages_forward(pre: KernelK,
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == parent,
         transfer_staged_4k_page_to_child_container_eof_transition_framing(pre, post, pg_ptr, staging_thrd_ptr, parent, child),
     ensures container_owned_pages_container2page_wf(post.ctn_mp, post.pg_arr),
-{ reveal(transfer_staged_4k_page_to_child_container_eof_transition_framing); reveal(container_owned_pages_wf); }
+{
+    reveal(container_objects_wf); reveal(transfer_staged_4k_page_to_child_container_eof_transition_framing); reveal(container_owned_pages_wf); }
 
 proof fn staged_4k_page_container_transfer_eof_owned_pages_backward(pre: KernelK, post: KernelK, pg_ptr: PagePtr, staging_thrd_ptr: RwLockThreadPtr, parent: RwLockContainerPtr, child: RwLockContainerPtr)
     requires

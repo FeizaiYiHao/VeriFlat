@@ -209,7 +209,7 @@ proof fn kill_container_move_free_page_1g_eof_container_page_owner(
     reveal(kill_container_move_free_page_1g_eof_transition_framing);
     broadcast use page_1g_ptr_prefix_contains_implies_valid_ptr_head_or_tail_index_in_bounds, kill_container_move_free_page_1g_eof_region_member;
     page_ptr_roundtrip(); page_index_roundtrip(); page_ptr_valid_implies_page_index_valid(); page_index_valid_implies_page_ptr_valid();
-    assert(container_owned_pages_container2page_wf(post.ctn_mp, post.pg_arr)) by { reveal(container_owned_pages_wf); reveal(hugepage_1g_wf); };
+    assert(container_owned_pages_container2page_wf(post.ctn_mp, post.pg_arr)) by { reveal(container_objects_wf); reveal(container_owned_pages_wf); reveal(hugepage_1g_wf); };
     assert(container_owned_pages_page2container_wf(post.ctn_mp, post.pg_arr)) by { reveal(container_owned_pages_wf); reveal(hugepage_1g_wf); };
     assert(container_owned_pages_1g_region_wf(post.ctn_mp, post.pg_arr)) by { reveal(container_owned_pages_wf); reveal(hugepage_1g_wf); };
     assert(container_owned_pages_2m_region_wf(post.ctn_mp, post.pg_arr)) by { reveal(container_owned_pages_wf); reveal(hugepage_2m_wf); };
@@ -227,6 +227,7 @@ pub(super) proof fn kill_container_move_free_page_1g_eof(
         src_allocator != dst_allocator,
         page_ptr_valid(pg_ptr),
         page_index_1g_valid(page_ptr2page_index(pg_ptr)),
+        page_1g_all_ptrs(page_ptr2page_index(pg_ptr)).subset_of(pre.ctn_mp.spec_index(src).view().owned_pgs.view()),
         pre.ctn_mp.dom().contains(src),
         pre.ctn_mp.dom().contains(dst),
         pre.ctn_mp.spec_index(src).view_rodata().view().allc_ptr_1g == src_allocator,

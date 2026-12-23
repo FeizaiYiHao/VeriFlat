@@ -8,7 +8,8 @@ verus! {
 
 /// The container map's permissions are well formed; every container satisfies its own invariant, keeps its parent node in its page's
 /// tail slot, is being killed if its root process was removed, never has `LockOwnerId::Min` as its write owner, is write-held while
-/// it owns no process and still owns its root process while it is a zombie; and the tree fields are well formed.
+/// it owns no process, still owns its root process while it is a zombie and lists only valid page addresses in its owned pages; and
+/// the tree fields are well formed.
 #[verifier::opaque]
 pub open spec fn container_objects_wf(ctn_mp: ContainerLockedMap) -> bool {
     &&& ctn_mp.perms_wf()
@@ -23,6 +24,10 @@ pub open spec fn container_objects_wf(ctn_mp: ContainerLockedMap) -> bool {
             &&& ctn_mp.spec_index(c).view_ghost().owned_prcs.view().is_empty() ==> ctn_mp.spec_index(c).wlocked()
             // A zombie container still owns its root process.
             &&& ctn_mp.spec_index(c).view().zombie ==> ctn_mp.spec_index(c).view_ghost().owned_prcs.view().contains(ctn_mp.spec_index(c).view().root_prc)
+            // Every page the container lists in its owned pages is a valid page address.
+            &&& forall|pg_ptr: PagePtr|
+                #![trigger ctn_mp.spec_index(c).view().owned_pgs.view().contains(pg_ptr)]
+                ctn_mp.spec_index(c).view().owned_pgs.view().contains(pg_ptr) ==> page_ptr_valid(pg_ptr)
         }
     &&& container_tree_fields_wf(ctn_mp)
 }

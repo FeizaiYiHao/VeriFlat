@@ -386,7 +386,7 @@ proof fn kill_container_move_free_page_4k_eof_page_owners(
         container_owned_pages_wf(post.ctn_mp, post.pg_arr),
         page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr),
 {
-    assert(container_owned_pages_container2page_wf(post.ctn_mp, post.pg_arr)) by { reveal(kill_container_move_free_page_4k_eof_transition_framing); reveal(container_owned_pages_wf); page_ptr_roundtrip(); };
+    assert(container_owned_pages_container2page_wf(post.ctn_mp, post.pg_arr)) by { reveal(container_objects_wf); reveal(kill_container_move_free_page_4k_eof_transition_framing); reveal(container_owned_pages_wf); page_ptr_roundtrip(); };
     assert(container_owned_pages_page2container_wf(post.ctn_mp, post.pg_arr)) by { reveal(kill_container_move_free_page_4k_eof_transition_framing); reveal(container_owned_pages_wf); page_ptr_roundtrip(); };
     kill_container_move_free_page_4k_eof_owned_pages_2m_1g_region(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
     assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by {
@@ -431,6 +431,7 @@ proof fn kill_container_move_free_page_4k_eof_subsystems(
     requires
         pre.inv(),
         src_allocator != dst_allocator,
+        page_ptr_valid(pg_ptr),
         index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr)),
         pre.allc_4k_mp.dom().contains(src_allocator),
         pre.allc_4k_mp.dom().contains(dst_allocator),

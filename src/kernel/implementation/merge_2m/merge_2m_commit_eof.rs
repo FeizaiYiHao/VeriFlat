@@ -53,7 +53,7 @@ pub proof fn merge_2m_commit_eof_implies_container_owned_pages_wf(pre: KernelK, 
         reveal(container_owned_pages_wf);
         container_owned_pages_wf_backward_at(pre.ctn_mp, pre.pg_arr, candidate.head);
         page_ptr_roundtrip(); page_index_roundtrip(); page_ptr_valid_implies_page_index_valid();
-        assert(container_owned_pages_container2page_wf(post.ctn_mp, post.pg_arr)) by { reveal(container_owned_pages_container2page_wf); };
+        assert(container_owned_pages_container2page_wf(post.ctn_mp, post.pg_arr)) by { reveal(container_objects_wf); reveal(container_owned_pages_container2page_wf); };
         assert(container_owned_pages_page2container_wf(post.ctn_mp, post.pg_arr)) by { reveal(container_owned_pages_page2container_wf); };
         assert(container_owned_pages_2m_region_wf(post.ctn_mp, post.pg_arr)) by {
             reveal(container_owned_pages_2m_region_wf); reveal(allocator_4k_free_lists_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf);
