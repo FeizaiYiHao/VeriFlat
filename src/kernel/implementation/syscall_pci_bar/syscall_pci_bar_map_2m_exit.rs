@@ -131,11 +131,9 @@ pub(super) fn map_pci_bar_2m_install_and_exit(
     proof {
         assert(spec_va_4k_valid(va)) by (bit_vector) requires spec_va_2m_valid(va);
         spec_va_4k_valid_index_roundtrip(va);
-        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);
-        krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
     }
     let l2_ptr = {
-        proof { pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); }
+        proof { pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); }
         let pt = krnl.pt_mp.borrow_typed(pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(&pagetable_perm));
         let l4 = pt.higher.get_entry_l4(indices.0).unwrap();
         let l3 = pt.higher.get_entry_l3(indices.0, indices.1, &l4).unwrap();
@@ -157,7 +155,6 @@ pub(super) fn map_pci_bar_2m_install_and_exit(
     }
     krnl.unlock_pagetable_range_windows::<true>(pagetable, &range, Tracked(&pagetable_perm), Tracked(&mut *lctx), Tracked(window_perms));
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(None), Tracked(&*lctx), Tracked(&thread_perm));
-    proof { krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable); }
     krnl.wunlock_pagetable(pagetable, Tracked(&mut *lctx), Tracked(pagetable_perm));
     krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_perm));
     assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
@@ -166,9 +163,7 @@ pub(super) fn map_pci_bar_2m_install_and_exit(
         let exit_k = *krnl;
         let f = entry.pci_bars.view()[slot as int].bdf;
         steps.end_kernel_step_thread_syscall_progress_changed(&*krnl, &*lctx, thrd_ptr);
-        process_pagetable_wf_process_at(exit_start.prc_mp, exit_start.pt_mp, prc_ptr);
         kernel_pci_bar_mapped_implies_u_step(&exit_start, &installed, pagetable, va, f, PageSize::SZ2m);
-        process_cpu_wf_at(installed.prc_mp, installed.cpu_arr, cpu_id);
         kernel_cpu_thread_pagetable_window_lock_states_and_progress_changed_implies_u_step(&installed, &exit_k, &installed_lctx, cpu_id, thrd_ptr, prc_ptr, pagetable);
         map_pci_bar_2m_exit_step_from_k(&exit_start, &exit_lctx, kernel_k_to_kernel_u(installed), kernel_k_to_kernel_u(exit_k), cpu_id, prc_ptr, thrd_ptr, pagetable, va, f, leaf);
         map_pci_bar_2m_trace_exit_step(&*steps, dir_steps, &entry, kernel_k_to_kernel_u(exit_start), kernel_k_to_kernel_u(exit_k), cpu_id, thrd_ptr, ctn_ptr, slot, index, va,
