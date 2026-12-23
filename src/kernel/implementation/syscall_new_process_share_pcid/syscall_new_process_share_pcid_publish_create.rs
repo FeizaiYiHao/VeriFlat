@@ -212,7 +212,7 @@ pub(super) fn create_and_release_staged_process(
         };
     }
     proof { thread_cpu_wf_thread_at(krnl.thrd_mp, krnl.cpu_arr, current_thrd_ptr); }
-    proof { process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp, parent_ptr); }
+    proof { process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp, parent_ptr); process_objects_wf_at(krnl.prc_mp, parent_ptr); }
     let (child_ptr, target_pagetable_ptr, Tracked(child_lock_perm), Tracked(target_pagetable_lock_perm)) = create_process_sharing_pcid_from_staged_pages(
         krnl, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, current_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid,
         Tracked(&mut *lctx), Tracked(&process_page_lock_perm), Tracked(&pagetable_page_lock_perm), Tracked(&l4_page_lock_perm),

@@ -516,7 +516,7 @@ pub proof fn process_pcid_counter_wf_implies_sole_live_holder_count(krnl: &Kerne
     if cell.count == 1 {
         vstd::set::lemma_set_remove_len(holders, prc_ptr);
         holders.remove(prc_ptr).lemma_len0_is_empty();
-        assert(process_sole_live_pcid_holder(u, prc_ptr)) by { reveal(process_pcid_counter_wf); kernel_process_projection_implies_pcid_owner_zombie_fields(krnl); };
+        assert(process_sole_live_pcid_holder(u, prc_ptr)) by { reveal(process_pcid_counter_wf); reveal(process_objects_wf); kernel_process_projection_implies_pcid_owner_zombie_fields(krnl); };
     }
     assert(krnl.pcid_counters_mp.spec_index(pcid_counters_table_ptr).owning_ctn.view() == ctn) by {
         container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn);
@@ -525,7 +525,8 @@ pub proof fn process_pcid_counter_wf_implies_sole_live_holder_count(krnl: &Kerne
     }
     if process_sole_live_pcid_holder(u, prc_ptr) {
         assert(holders.subset_of(set![prc_ptr])) by {
-            reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf); reveal(pcid_allocator_pcid_counters_wf); kernel_process_projection_implies_pcid_owner_zombie_fields(krnl);
+            reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf); reveal(pcid_allocator_pcid_counters_wf); reveal(process_objects_wf);
+            kernel_process_projection_implies_pcid_owner_zombie_fields(krnl);
         };
         vstd::set_lib::lemma_len_subset(holders, set![prc_ptr]);
         broadcast use vstd::set::lemma_set_empty_len;

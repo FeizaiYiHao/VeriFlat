@@ -15,7 +15,6 @@ pub open spec fn process_pcid_counter_wf(ctn_mp: ContainerLockedMap, prc_mp: Pro
             let pcid_counters_table_ptr = pcid_counters_ptr(ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr);
             &&& ctn_mp.dom().contains(ctn_ptr)
             &&& pcid_counters_mp.dom().contains(pcid_counters_table_ptr)
-            &&& pcid == process_lock.view_rodata().view().pcid
             &&& pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view().holders.view().contains(p) == !process_lock.view().zombie
         }
     &&& forall|table: RwLockPcidCountersPtr, pcid: Pcid, p: RwLockProcessPtr|

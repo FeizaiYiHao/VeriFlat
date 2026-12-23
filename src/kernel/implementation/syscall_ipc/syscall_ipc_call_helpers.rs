@@ -445,7 +445,7 @@ pub(super) fn ipc_call_handoff_release_and_end_step(
             process_cpu_wf_at(entry_k.prc_mp, entry_k.cpu_arr, cpu_id);
             thread_objects_wf_at(entry_k.thrd_mp, caller_ptr); thread_objects_wf_at(entry_k.thrd_mp, callee_ptr); running_thread_not_in_endpoint_queue(&entry_k, edp_ptr, caller_ptr);
             container_thread_wf_thread_at(entry_k.ctn_mp, entry_k.thrd_mp, caller_ptr);
-            process_pcid_counter_wf_process_at(entry_k.ctn_mp, entry_k.prc_mp, entry_k.pcid_counters_mp, entry_k.thrd_mp.spec_index(callee_ptr).view().owning_prc);
+            process_pcid_counter_wf_process_at(entry_k.ctn_mp, entry_k.prc_mp, entry_k.pcid_counters_mp, entry_k.thrd_mp.spec_index(callee_ptr).view().owning_prc); process_objects_wf_at(entry_k.prc_mp, entry_k.thrd_mp.spec_index(callee_ptr).view().owning_prc);
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
             reveal(kernel_thread_nonlock_fields_unchanged);
             reveal(kernel_container_nonlock_fields_and_quotas_unchanged); reveal(kernel_endpoint_nonlock_fields_unchanged);
@@ -651,7 +651,7 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
             broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive;
             reveal(kernel_ipc_reply_handoff_fields); reveal(ipc_reply_handoff_eof_transition_framing);
             process_cpu_wf_at(old(krnl).prc_mp, old(krnl).cpu_arr, cpu_id);
-            process_pcid_counter_wf_process_at(old(krnl).ctn_mp, old(krnl).prc_mp, old(krnl).pcid_counters_mp, entry_k.thrd_mp.spec_index(caller_ptr).view().owning_prc);
+            process_pcid_counter_wf_process_at(old(krnl).ctn_mp, old(krnl).prc_mp, old(krnl).pcid_counters_mp, entry_k.thrd_mp.spec_index(caller_ptr).view().owning_prc); process_objects_wf_at(old(krnl).prc_mp, entry_k.thrd_mp.spec_index(caller_ptr).view().owning_prc);
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
             reveal(kernel_process_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged); reveal(kernel_endpoint_nonlock_fields_unchanged);
             assert(krnl.cpu_trap_frame.view().view().remove(cpu_id) =~= steps.snapshot_k().cpu_trap_frame.view().view().remove(cpu_id));
