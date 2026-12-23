@@ -105,7 +105,7 @@ fn refund_unmap_2m_quota_level(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, ow
             && krnl.ctn_mp.spec_index(old(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_ctn_seq.view().spec_index(depth - 1)).view_rodata().view().depth == depth - 1)) by {
             let origin = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn;
             let uppers = krnl.thrd_mp.spec_index(thrd_ptr).view().upper_ctn_seq.view();
-            thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); container_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, origin, owner); container_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, origin, uppers[depth - 1]);
+            thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); container_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, origin, uppers[depth - 1]);
             broadcast use vstd::seq::Seq::lemma_index_contains;
         };
     }

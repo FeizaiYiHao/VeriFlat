@@ -484,7 +484,7 @@ verus! {
                     &&& typed_lock_map_contains_mode(lctx.allocator_cache_4k_lock_map(), (alloc_ptr_4k, cpu), TypedLockMode::Write)
                     &&& krnl.allc_4k_mp.spec_index(alloc_ptr_4k).cpu_caches.spec_index(cpu).view().being_killed() == false
                     &&& krnl.allc_4k_mp.spec_index(alloc_ptr_4k).cpu_caches.lock_id_by_index(cpu) == allocator_cache_lock_id(ALLOCATOR_SIZE_4K, cpu)
-                }) by { reveal(cache_perms_match_lctx_from); allocator_objects_wf_at(krnl.allc_4k_mp, alloc_ptr_4k); };
+                }) by { reveal(cache_perms_match_lctx_from); };
             }
             let tracked cache_perm = perms.tracked_remove(cpu);
             krnl.wunlock_allocator_cache_4k(alloc_ptr_4k, cpu, Tracked(&mut *lctx), Tracked(cache_perm));
@@ -494,7 +494,7 @@ verus! {
                     vstd::assert_seqs_equal!(allocator_cache_key_prefix_seq(alloc_ptr_4k, (cpu + 1) as CpuId), allocator_cache_key_prefix_seq(alloc_ptr_4k, cpu).push((alloc_ptr_4k, cpu)));
                     allocator_cache_key_prefix_seq(alloc_ptr_4k, cpu).lemma_push_to_set_commute((alloc_ptr_4k, cpu));
                 };
-                assert(cache_perms_match_lctx_from(krnl.allc_4k_mp, alloc_ptr_4k, &*lctx, &perms, (cpu + 1) as CpuId)) by { reveal(cache_perms_match_lctx_from); allocator_objects_wf_at(krnl.allc_4k_mp, alloc_ptr_4k); };
+                assert(cache_perms_match_lctx_from(krnl.allc_4k_mp, alloc_ptr_4k, &*lctx, &perms, (cpu + 1) as CpuId)) by { reveal(cache_perms_match_lctx_from); };
             }
             cpu = cpu + 1;
         }

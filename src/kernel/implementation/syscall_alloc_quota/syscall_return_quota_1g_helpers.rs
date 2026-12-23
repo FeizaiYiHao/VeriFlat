@@ -95,7 +95,7 @@ verus! {
     {
         proof {
             assert(krnl.prc_mp.perms_wf() && krnl.allc_1g_mp.perms_wf() && krnl.prc_mp.spec_index(prc_ptr).is_init()) by {
-                process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, prc_ptr); allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp); allocator_objects_wf_at(krnl.allc_1g_mp, alloc_ptr_1g);
+                process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, prc_ptr); allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp);
             };
             assert(krnl.allc_1g_mp.spec_index(alloc_ptr_1g).quota.view().value + krnl.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX) by { container_process_quota_sums_bounded(&*krnl, ctn_ptr, prc_ptr); };
         }
