@@ -23,7 +23,7 @@ proof fn create_process_sharing_pcid_from_staged_pages_eof_process_pcid_counter_
         process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp),
 {
     reveal(create_process_from_staged_pages_eof_transition_framing);
-    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by { reveal(process_pcid_counter_wf); reveal(container_process_wf); };
+    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by { reveal(process_pcid_counter_wf); reveal(container_process_wf); reveal(process_objects_wf); };
 }
 
 /// `process_management_inv` after the child joins the calling process's PCID cell: the PCID allocator and every reservation are

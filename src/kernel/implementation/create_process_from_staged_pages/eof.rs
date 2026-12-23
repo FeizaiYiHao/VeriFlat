@@ -927,7 +927,7 @@ pub(crate) proof fn create_process_from_staged_pages_eof_process_management_inv(
         };
         assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by {
             pcid_allocator_pcid_counters_wf_at(pre.pcid_allc_mp, pre.pcid_counters_mp, pcid_allc_ptr);
-            reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf);
+            reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf); reveal(process_objects_wf);
         };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by {
             reveal(thread_pcid_counter_reservation_wf);

@@ -417,11 +417,12 @@ proof fn kill_zombify_eof_process_pcid_counter_wf(pre: KernelK, post: KernelK, p
         process_pcid_counter_wf(pre.ctn_mp, pre.prc_mp, pre.pcid_counters_mp),
         kill_zombify_eof_transition_framing(pre, post, prc_ptr, pcid_allc_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
+        process_objects_wf(pre.prc_mp),
         pcid_allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr,
     ensures
         process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp),
 {
-    reveal(kill_zombify_eof_transition_framing); reveal(process_pcid_counter_wf);
+    reveal(kill_zombify_eof_transition_framing); reveal(process_pcid_counter_wf); reveal(process_objects_wf);
 }
 
 proof fn kill_zombify_eof_pcid_counters(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr)

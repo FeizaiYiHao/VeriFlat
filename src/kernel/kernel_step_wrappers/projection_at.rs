@@ -490,6 +490,7 @@ pub proof fn process_pcid_counter_wf_implies_sole_live_holder_count(krnl: &Kerne
         container_pcid_allocator_wf(krnl.ctn_mp, krnl.pcid_allc_mp),
         pcid_allocator_pcid_counters_wf(krnl.pcid_allc_mp, krnl.pcid_counters_mp),
         process_pcid_counter_wf(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp),
+        process_objects_wf(krnl.prc_mp),
         krnl.prc_mp.dom().contains(prc_ptr),
         !krnl.prc_mp.spec_index(prc_ptr).view().zombie,
     ensures ({
@@ -508,7 +509,7 @@ pub proof fn process_pcid_counter_wf_implies_sole_live_holder_count(krnl: &Kerne
     let cell = krnl.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view();
     let holders = cell.holders.view();
     let u = kernel_k_to_kernel_u(*krnl);
-    process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp, prc_ptr);
+    process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp, prc_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr);
     pcid_counters_objects_wf_at(krnl.pcid_counters_mp, pcid_counters_table_ptr);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
     kernel_process_projection_at(krnl, prc_ptr);

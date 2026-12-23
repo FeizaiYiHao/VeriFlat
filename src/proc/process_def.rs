@@ -124,6 +124,7 @@ impl Process {
     pub fn new_fresh(parent_linkedlist_node: ExternalNode<RwLockProcessPtr>, pcid: Pcid, pagetable: RwLockPageTableRoot, container_depth: usize, depth: usize) -> (ret: Self)
         requires
             pcid != KERNEL_DEFAULT_PCID,
+            pcid_valid(pcid),
             parent_linkedlist_node.is_init(),
         ensures
             ret.inv(),
@@ -151,8 +152,9 @@ impl Process {
 
     /// The child and thread lists are well formed, and the lifecycle state agrees with the threads, quota, and `zombie`.
     pub open spec fn wf(&self) -> bool {
-        // A process never uses the kernel PCID.
+        // A process has a valid PCID and never uses the kernel PCID.
         &&& self.pcid != KERNEL_DEFAULT_PCID
+        &&& pcid_valid(self.pcid)
         &&& self.children.wf()
         &&& self.owned_thrds.wf()
         &&& self.pagetable_iommu_table_different()
