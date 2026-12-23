@@ -388,7 +388,7 @@ pub(super) proof fn ipc_schedule_waiting_peer_eof_process(
             &&& container_thread_wf(post.ctn_mp, post.thrd_mp)
             &&& process_thread_wf(post.prc_mp, post.thrd_mp)
         }) by { reveal(container_scheduler_wf); reveal(container_thread_wf); reveal(process_thread_wf); };
-        assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { reveal(thread_objects_wf);
+        assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by {
             seq_push_implies_contains::<RwLockThreadPtr>();
             reveal(scheduler_objects_wf); reveal(LinkedList::wf_map); reveal(container_scheduler_wf); reveal(thread_scheduler_wf);
         };
