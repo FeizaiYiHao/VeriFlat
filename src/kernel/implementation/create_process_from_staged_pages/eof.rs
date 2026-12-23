@@ -542,7 +542,7 @@ proof fn create_process_from_staged_pages_eof_page_table_relations(
     };
     assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by {
         create_process_from_staged_pages_eof_new_table_empty(post, pagetable_pg_ptr);
-        reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); reveal(process_pagetable_wf);
+        reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied);
     };
 }
 
