@@ -104,7 +104,6 @@ pub proof fn merge_2m_sort_eof_implies_free_4k_pages_wf(pre: KernelK, post: Kern
     ensures allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr),
 {
     reveal(merge_2m_sort_eof_transition_framing);
-    reveal(KernelK::inv);
     reveal(allocator_4k_free_lists_wf);
     assert(allocator_global_pool_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_global_pool_4k_pages_wf); };
     assert(allocator_cpu_cache_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_cpu_cache_4k_pages_wf); };

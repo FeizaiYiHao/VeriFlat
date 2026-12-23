@@ -29,7 +29,7 @@ pub proof fn split_2m_commit_eof_implies_allocator_global_pool_4k_pages_wf(pre: 
 {
     assert(allocator_global_pool_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing);
         allocator_2m_free_lists_wf_at(pre.allc_2m_mp, pre.pg_arr, head);
-        reveal(allocator_4k_free_lists_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf);
+        reveal(allocator_4k_free_lists_wf); reveal(allocator_global_pool_4k_pages_wf);
         reveal(allocator_free_page_ptrs_wf); reveal(hugepage_2m_wf);
         page_ptr_roundtrip(); page_index_roundtrip(); page_ptr_valid_implies_page_index_valid();
     };
@@ -59,7 +59,7 @@ pub proof fn split_2m_commit_eof_implies_allocator_cpu_cache_4k_pages_wf(pre: Ke
 {
     assert(allocator_cpu_cache_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing);
         allocator_2m_free_lists_wf_at(pre.allc_2m_mp, pre.pg_arr, head);
-        reveal(allocator_4k_free_lists_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf);
+        reveal(allocator_4k_free_lists_wf); reveal(allocator_cpu_cache_4k_pages_wf);
         reveal(allocator_free_page_ptrs_wf); reveal(hugepage_2m_wf);
         page_ptr_roundtrip(); page_index_roundtrip(); page_ptr_valid_implies_page_index_valid();
     };
@@ -204,7 +204,7 @@ proof fn split_2m_commit_eof_allocator_page_states(pre: KernelK, post: KernelK, 
             &&& (post.pg_arr.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator })
                 == (pre.pg_arr.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator })
         },
-{ reveal(split_2m_commit_eof_transition_framing); reveal(hugepage_2m_wf); }
+{ reveal(split_2m_commit_eof_transition_framing); }
 
 pub proof fn split_2m_commit_eof_implies_allocator_4k_pages_wf(pre: KernelK, post: KernelK, thread: RwLockThreadPtr,
     allocator_4k: RwLockPageAllocatorPtr, allocator_2m: RwLockPageAllocatorPtr, head: PageIndex, source: usize)
@@ -280,7 +280,7 @@ pub proof fn split_2m_commit_eof_implies_allocator_1g_pages_wf(pre: KernelK, pos
     ensures
         allocator_1g_pages_wf(post.allc_1g_mp, post.pg_arr),
 {
-    assert(allocator_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(allocator_1g_pages_wf); reveal(hugepage_2m_wf); };
+    assert(allocator_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(allocator_1g_pages_wf); };
 }
 
 pub proof fn split_2m_commit_eof_implies_container_allocator_and_kill_retire_wf(pre: KernelK, post: KernelK, thread: RwLockThreadPtr,
