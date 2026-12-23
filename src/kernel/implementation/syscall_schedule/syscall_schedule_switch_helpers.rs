@@ -77,7 +77,6 @@ pub(super) fn schedule_switch_read_target(
     let (next_node, _) = shard.queue.peek_head();
     assert(next_node == krnl.thrd_mp.spec_index(next_thread).view().sched_linkedlist_node.addr()) by {
         thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, sched_ptr, cpu_id, next_thread); thread_scheduler_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, next_thread);
-        reveal(LinkedList::value_list_unique);
         krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf_and_equal_values_implies_equal_addrs(next_node, krnl.thrd_mp.spec_index(next_thread).view().sched_linkedlist_node.addr());
     };
     (next_process, next_pagetable, cr3, pcid, depth)
