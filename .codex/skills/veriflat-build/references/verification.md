@@ -22,11 +22,27 @@
   directory; each package directory takes about 0.8 GB of disk.
 - Focused/workspace: `./verify-workspace.sh --package <package>` and
   `./verify-workspace.sh`. Monolith:
-  `./verify.sh --num-threads 32 --time`. On branch `proofs` only:
-  `noninterference/verify-ni.sh`, `liveness/verify-liveness.sh`, and
-  `deadlockfree/verify-deadlockfree.sh`, which verify their crates outside the
-  split workspace and do not reverify the kernel; a whole run of each counts as
-  a heavy run. Report each run number.
+  `./verify.sh --num-threads 32 --time`. On branch `proofs` only, the five
+  theorem crates, each its own Cargo workspace outside the split workspace:
+  `noninterference/verify-ni.sh` (also `noninterference/u_facts`),
+  `liveness/verify-liveness.sh`, `usermem/verify-usermem.sh`,
+  `deadlockfree/verify-deadlockfree.sh`, and `pagesafety/verify-pagesafety.sh`.
+  They build vstd and the kernel crates for their exported specifications and
+  do not reverify the kernel. `./verify-theorems.sh` runs all five and prints
+  one summary (status, verified count, errors, rlimit, and run number per
+  crate); `--jobs 1|2|3` sets the parallel lanes (default 3 on a machine with
+  48 threads and 56 GB available, else 1), `--fresh` re-verifies crates whose
+  inputs are unchanged, and arguments after `--` go to every script. The
+  scripts share the target directory `target/theorems` (lane k > 0 of the
+  driver uses `target/theorems-lane<k>`), so vstd and the kernel crates are
+  built once per directory, not once per script; this needs the five
+  `Cargo.lock` files to pin the same registry versions, which the driver
+  checks. Cargo's fingerprints (source content checksums, each crate's Verus
+  arguments, and the `.vir` files it imports) rebuild a kernel crate and every
+  theorem crate above it when kernel sources change. Runs in the same
+  directory serialize on Cargo's lock. A whole run of each script, and of the
+  driver, counts as a heavy run. Report each run number; a crate shown as
+  cached (no verification results) is not a counted result.
 - Reproduce a monolith-only failure on one module with
   `./verify.sh --no-erasure-check --verify-only-module <monolith module path> --expand-errors`.
 - Pipeline measurement:
@@ -52,8 +68,9 @@
   the full monolith, not the whole split kernel workspace
   (`./verify-workspace.sh` without `--package`) as well. Per-crate `--package`,
   module, and function runs remain a development tool. After `main` is merged
-  into `proofs`, the kernel monolith and the theorem-crate scripts there
-  (noninterference, liveness, usermem, deadlockfree, pagesafety) must be green;
+  into `proofs`, the kernel monolith and the theorem crates there
+  (noninterference, liveness, usermem, deadlockfree, pagesafety; run them with
+  `./verify-theorems.sh --fresh` after the monolith) must be green;
   after it is merged into `bench`, the benchmark dom0 must boot under KVM.
 - Use `--time-expanded` to inspect equation-level cost. A structurally large
   equation may justify a higher `--rlimit` or `#[verifier::rlimit]`; high rlimit
