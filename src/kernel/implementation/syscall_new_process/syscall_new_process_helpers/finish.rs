@@ -223,7 +223,7 @@ pub(in super::super) fn create_initial_thread_and_finish_new_process(
     let ghost finish_lctx = *lctx;
     proof {
         krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable_ptr);
-        pagetable_lower_backup_wf_at(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable_ptr); pagetable_lower_backup_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable_ptr);
+        pagetable_lower_backup_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable_ptr);
         assert(krnl.prc_mp.dom().contains(parent_ptr) && !krnl.prc_mp.spec_index(parent_ptr).view().zombie && krnl.prc_mp.spec_index(parent_ptr).view().pt_ptr == source_pagetable_ptr
             && parent_ptr != child_ptr) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, current_thrd_ptr); };
     }
@@ -240,7 +240,7 @@ pub(in super::super) fn create_initial_thread_and_finish_new_process(
             assert({
                 ||| krnl.edp_mp.spec_index(edp_ptr).view().owning_ctn == ctn_ptr
                 ||| krnl.ctn_mp.spec_index(krnl.edp_mp.spec_index(edp_ptr).view().owning_ctn).view_ghost().subtree_set.view().contains(ctn_ptr)
-            }) by { container_endpoint_wf_endpoint_at(krnl.ctn_mp, krnl.edp_mp, edp_ptr); container_thread_endpoint_wf_at(krnl.ctn_mp, krnl.thrd_mp, krnl.edp_mp, current_thrd_ptr, edp_idx); };
+            }) by { container_thread_endpoint_wf_at(krnl.ctn_mp, krnl.thrd_mp, krnl.edp_mp, current_thrd_ptr, edp_idx); };
         }
     }
     release_new_process_locks_and_attach_endpoint(

@@ -111,13 +111,12 @@ pub(crate) fn kill_mark_child(
                 container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target); container_process_tree_wf_at(krnl.ctn_mp, krnl.prc_mp, target_ro.owning_ctn); process_root_wf_at(root, tree, krnl.prc_mp, child_ptr);
                 process_uppertree_seq_wf_at(root, tree, krnl.prc_mp, child_ptr, target); process_uppertree_seq_wf_at(root, tree, krnl.prc_mp, target, prc_ptr);
                 assert(uppers.contains(target)) by { process_uppertree_seq_parent_wf_at(root, tree, krnl.prc_mp, child_ptr); };
-                process_subtree_set_wf_at(root, tree, krnl.prc_mp, prc_ptr, target);
             };
         } else {
             container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, child_ptr);
             assert(krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn) by { process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); };
         }
-        assert(!krnl.prc_mp.spec_index(child_ptr).being_killed()) by { process_kill_mark_wf_at(krnl.ctn_mp, krnl.prc_mp, child_ptr); krnl.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), target); };
+        assert(!krnl.prc_mp.spec_index(child_ptr).being_killed()) by { process_kill_mark_wf_at(krnl.ctn_mp, krnl.prc_mp, child_ptr); };
     }
     let Tracked(child_perm) = krnl.try_wlock_process_and_mark_kill(child_ptr, prc_ptr, thrd_ptr, Ghost(killer_info), Tracked(&mut *lctx)).unwrap();
     let ghost marked_k = *krnl;
@@ -225,7 +224,7 @@ pub(crate) fn kill_first_thread(
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
         assert(!krnl.thrd_mp.spec_index(victim_ptr).being_killed()) by {
             assert(!krnl.thrd_mp.spec_index(victim_ptr).wlocked_by_thread(lctx.thread_id())) by { krnl.thrd_mp.typed_lock_map_aligned_locked_at(lctx.thread_lock_map(), lctx.thread_id(), victim_ptr); };
-            krnl.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), target); process_thread_wf_killed_thread_at(krnl.prc_mp, krnl.thrd_mp, victim_ptr);
+            process_thread_wf_killed_thread_at(krnl.prc_mp, krnl.thrd_mp, victim_ptr);
         };
         assert(typed_lock_map_ids_lt(lctx.container_lock_map(), LockId {
             ctn_owner: krnl.thrd_mp.spec_index(victim_ptr).container_depth(), prc_owner: krnl.thrd_mp.spec_index(victim_ptr).process_depth(),
@@ -234,7 +233,6 @@ pub(crate) fn kill_first_thread(
     }
     let Tracked(victim_perm) = krnl.wlock_kill_victim_thread(victim_ptr, Tracked(&mut *lctx)).unwrap();
     proof {
-        thread_objects_wf_at(krnl.thrd_mp, victim_ptr);
         assert(!(before.thrd_mp.spec_index(victim_ptr).view().state is IPC_TRANSIT || before.thrd_mp.spec_index(victim_ptr).view().state is KILLED)) by {
             thread_killed_only_when_wlocked_at(before.thrd_mp, victim_ptr); thread_ipc_transit_wf_at(before.thrd_mp, victim_ptr);
         };

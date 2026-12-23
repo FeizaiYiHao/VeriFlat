@@ -427,7 +427,6 @@ pub(super) proof fn lock_pagetable_range_existing_windows_eol_step(pre: KernelK,
     ensures
         lock_pagetable_range_existing_windows_eol_loop_framing(pre, post, pre_lctx, post_lctx, root, range, post_perms, big, next),
 {
-    reveal(LockedMap::spec_index); reveal(PageMap::spec_index);
     reveal(lock_pagetable_range_existing_windows_eol_loop_framing);
     window_successor_implies_path_le_drops_only_predecessor((cursor.0, cursor.1, cursor.2, 0usize), (next.0, next.1, next.2, 0usize));
     broadcast use spec_va_2m_valid_index_roundtrip, kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;

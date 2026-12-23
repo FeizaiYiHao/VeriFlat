@@ -81,14 +81,13 @@ pub fn syscall_map_pci_bar_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         &&& krnl.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable
     }) by {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-        process_objects_wf_at(krnl.prc_mp, prc_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
+        process_objects_wf_at(krnl.prc_mp, prc_ptr);
     };
-    proof { krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }
     let Tracked(pagetable_perm) = krnl.wlock_pagetable(pagetable, Tracked(&mut *lctx));
     let index = pci_bar_owner_entry(krnl, pagetable, bdf, Tracked(&*lctx), Tracked(&pagetable_perm));
     let free = index.is_some() && pci_bar_va_4k_free(krnl, pagetable, va, Tracked(&*lctx), Tracked(&pagetable_perm));
     let quota = free && {
-        assert(krnl.thrd_mp.perms_wf() && krnl.thrd_mp.spec_index(thrd_ptr).is_init()) by { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); };
+        assert(krnl.thrd_mp.perms_wf() && krnl.thrd_mp.spec_index(thrd_ptr).is_init()) by { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); };
         krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_perm)).quota_4k >= 4
     };
     if !quota {

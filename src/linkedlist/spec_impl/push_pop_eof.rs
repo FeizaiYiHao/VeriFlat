@@ -42,7 +42,7 @@ impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
             &&& post.addr_list.view().spec_index(post.length - 1) == post.tail.unwrap()
             &&& post.perms.view().spec_index(post.tail.unwrap()).value().next is None
         }) by { reveal(LinkedList::wf_tail); };
-        reveal(LinkedList::wf_tail); reveal(LinkedList::wf_prev); reveal(LinkedList::wf_next); reveal(LinkedList::value_list_unique);
+        reveal(LinkedList::wf_tail);
     }
 
     /// EOF closure of `push_head` on a non-empty list: the link and uniqueness leaves.

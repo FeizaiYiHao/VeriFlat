@@ -210,7 +210,7 @@ proof fn kernel_process_published_and_parent_unlocked_implies_u_container_map(
     let post = kernel_k_to_kernel_u(*after);
     assert_maps_equal!(post.ctn_mp, pre.ctn_mp.insert(container, ContainerU {
         owned_prcs: pre.ctn_mp[container].owned_prcs.insert(child), ..pre.ctn_mp[container]
-    }), c => { if before.ctn_mp.dom().contains(c) { kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); reveal(container_pcid_allocator_wf); } });
+    }), c => { if before.ctn_mp.dom().contains(c) { kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); } });
 }
 
 /// Publishing a process projects to the process map with `child` added write-locked under `parent`, `parent` unlocked,

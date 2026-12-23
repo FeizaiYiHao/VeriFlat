@@ -205,7 +205,7 @@ proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_mapped_4k_pages(
     page_array_wf_at(pre.pg_arr, pg_idx);
     pre.default_pagetable_wf_at(pagetable);
     assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
-        broadcast use spec_va_4k_valid_index_roundtrip; reveal(mapped_4k_page_pagetable_wf); reveal(page_array_wf); reveal(pagetable_lower_wf);
+        broadcast use spec_va_4k_valid_index_roundtrip; reveal(mapped_4k_page_pagetable_wf); reveal(pagetable_lower_wf);
     };
 }
 
@@ -241,7 +241,7 @@ proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_mapped_2m_pages(
     page_array_wf_at(pre.pg_arr, pg_idx);
     pre.default_pagetable_wf_at(pagetable);
     assert(mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
-        broadcast use spec_va_2m_valid_index_roundtrip; reveal(mapped_2m_page_pagetable_wf); reveal(page_array_wf); reveal(pagetable_lower_wf);
+        broadcast use spec_va_2m_valid_index_roundtrip; reveal(mapped_2m_page_pagetable_wf); reveal(pagetable_lower_wf);
     };
 }
 
@@ -277,7 +277,7 @@ proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_mapped_1g_pages(
     page_array_wf_at(pre.pg_arr, pg_idx);
     pre.default_pagetable_wf_at(pagetable);
     assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
-        broadcast use spec_va_1g_valid_index_roundtrip, spec_index2va_2m_valid; reveal(mapped_1g_page_pagetable_wf); reveal(page_array_wf); reveal(pagetable_lower_wf);
+        broadcast use spec_va_1g_valid_index_roundtrip, spec_index2va_2m_valid; reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_lower_wf);
     };
 }
 
@@ -319,9 +319,9 @@ proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_page_relations(
     page_array_wf_at(pre.pg_arr, pg_idx);
     pre.default_pagetable_wf_at(pagetable);
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
-    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); reveal(page_array_wf); };
+    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); };
     remove_last_nonempty_1g_mapping_to_allocator_eof_process_links(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, old_counter, new_counter, node_addr);
-    assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); };
+    assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
 }
 
 /// The 1G allocator relations close after `pg_ptr` enters the head of the owner allocator's global pool.
@@ -360,7 +360,7 @@ proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_free_1g_pages(
     assert(allocator_1g_cpu_caches_empty_wf(post.allc_1g_mp)) by { reveal(allocator_1g_cpu_caches_empty_wf); };
     assert(allocator_cpu_cache_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_1g_free_lists_wf); reveal(allocator_cpu_cache_1g_pages_wf); };
     assert(allocator_global_pool_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by {
-        reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf); reveal(container_allocator_wf); reveal(allocator_free_page_ptrs_wf); reveal(page_array_wf);
+        reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf); reveal(container_allocator_wf); reveal(allocator_free_page_ptrs_wf);
         seq_insert_head_implies_contains::<PagePtr>(); page_ptr_roundtrip(); page_index_roundtrip();
     };
     reveal(allocator_1g_free_lists_wf);
@@ -473,7 +473,7 @@ proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_allocator_quota_wf(
             assert(thread.upper_ctn_seq.view().contains(owner)) by { container_objects_wf_at(pre.ctn_mp, thread.owning_ctn); };
             container_uppertree_seq_wf_at(pre.rt_ctn, pre.ctn_mp, thread.owning_ctn, owner);
         }
-        reveal(container_kill_retire_wf); reveal(container_allocator_wf);
+        reveal(container_kill_retire_wf);
     };
 }
 

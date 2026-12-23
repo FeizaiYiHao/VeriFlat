@@ -106,7 +106,7 @@ pub(crate) fn kill_reclaim_nonempty_leaves_scoped(
         final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view(),
 {
     proof {
-        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp);
         assert(!thread_is_dangling(krnl.thrd_mp.spec_index(thrd_ptr)) && krnl.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id: cpu_id })) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); };
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
         held_kernel_objects_unchanged_reflexive(&*krnl, &*lctx);
@@ -199,10 +199,9 @@ pub(crate) fn kill_reclaim_nonempty_leaves_scoped(
         cursor = kill_reclaim_nonempty_leaf_scoped(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, target, Ghost(chain), Tracked(chain_perms), Tracked(cpu_perm),
             Tracked(process_perm), Tracked(thread_perm), pagetable, Ghost(iommu_table), Tracked(pagetable_perm), Tracked(iommu_perm), next, kind, leaf.addr, leaf.perm.is_io,
             Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
-        proof { pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); }
+        proof { pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); }
         found = pagetable_map_next_nonempty_leaf_from(&krnl.pt_mp, Tracked(krnl.pt_lower.borrow()), pagetable, cursor, Tracked(&*lctx), Tracked(pagetable_perm));
     }
-    proof { pagetable_objects_wf_at(krnl.pt_mp, pagetable); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target); }
 }
 
 /// Reclaim the non-empty leaf `next` of kind `kind`, the first one left in the target's hidden page table, in its own step and return the path past it; every non-empty leaf before that path is cleared.
@@ -315,7 +314,7 @@ fn kill_reclaim_nonempty_leaf_scoped(
             }
             kill_reclaim_nonempty_1g_page_scoped(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, target, pagetable, va, pg_ptr, Tracked(pagetable_perm),
                 Ghost(KillStage::Reclaim { flushed: true }), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
-            proof { pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); }
+            proof { pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); }
             (next.0, next.1, 511, 512)
         },
         NonemptyLeaf::L2m => {
@@ -337,7 +336,7 @@ fn kill_reclaim_nonempty_leaf_scoped(
                     Ghost(KillStage::Reclaim { flushed: true }), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
             }
             proof {
-                pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
+                pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
             }
             (next.0, next.1, next.2, 512)
         },
@@ -361,7 +360,7 @@ fn kill_reclaim_nonempty_leaf_scoped(
             }
             let ret = (next.0, next.1, next.2, next.3 + 1);
             proof {
-                index_path_successor_implies_path_le_drops_only_predecessor(next, ret); pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable);
+                index_path_successor_implies_path_le_drops_only_predecessor(next, ret); pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp);
                 pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
             }
             ret

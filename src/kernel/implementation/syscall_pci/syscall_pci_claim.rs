@@ -51,7 +51,7 @@ pub fn syscall_pci_claim(
         &&& krnl.prc_mp.dom().contains(cpu.current_prc.unwrap())
         &&& !krnl.prc_mp.spec_index(cpu.current_prc.unwrap()).view().zombie
         &&& krnl.prc_mp.spec_index(cpu.current_prc.unwrap()).view_rodata().view().owning_ctn == cpu.owning_ctn
-    }) by { cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); };
+    }) by { process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); };
     let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
     let prc_ptr = cpu.current_process().unwrap();
     assert({
@@ -76,9 +76,9 @@ pub fn syscall_pci_claim(
     let Tracked(process_lock_perm) = process_res.unwrap();
     proof {
         assert(krnl.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() != 0) by {
-            thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd.unwrap());
+            thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
         };
-        process_objects_wf_at(krnl.prc_mp, prc_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
+        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); container_objects_wf_at(krnl.ctn_mp, krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn);
     }
     let process_ro = krnl.prc_mp.borrow_rodata(prc_ptr).borrow();
@@ -100,7 +100,7 @@ pub fn syscall_pci_claim(
         return RetValueType::ErrorPciNotRootProcess;
     }
     let Tracked(pagetable_lock_perm) = krnl.wlock_pagetable(pagetable_ptr, Tracked(lctx));
-    proof { pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr); }
+    proof { pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); }
     let free = krnl.pt_mp.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(&pagetable_lock_perm)).higher.pci.free_entry();
     if free.is_none() {
         krnl.wunlock_pagetable(pagetable_ptr, Tracked(lctx), Tracked(pagetable_lock_perm));

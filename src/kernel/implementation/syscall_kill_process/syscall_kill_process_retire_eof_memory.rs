@@ -225,7 +225,7 @@ proof fn kill_retire_eof_process_object_pages(
         &&& pre.pg_arr.spec_index(page_ptr2page_index(pre.it_mp.spec_index(it).view().cr3)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::PageTable { pt_root: it, table_type: IOMMU_TYPE } })
     }) by { if process.it_ptr is Some { iommu_table_pages_wf_root_page_at(pre.it_mp, pre.pg_arr, process.it_ptr->Some_0); iommu_table_pages_wf_closure_page_at(pre.it_mp, pre.pg_arr, process.it_ptr->Some_0, pre.it_mp.spec_index(process.it_ptr->Some_0).view().cr3); } };
     page_ptr_roundtrip(); page_index_roundtrip();
-    assert(process_pages_wf(post.prc_mp, post.pg_arr)) by { reveal(process_pages_wf); reveal(pagetable_pages_wf); reveal(iommu_table_pages_wf); };
+    assert(process_pages_wf(post.prc_mp, post.pg_arr)) by { reveal(process_pages_wf); };
 }
 
 proof fn kill_retire_eof_pagetable_pages(
@@ -288,7 +288,7 @@ proof fn kill_retire_eof_pagetable_pages(
         &&& pre.pg_arr.spec_index(page_ptr2page_index(pre.it_mp.spec_index(it).view().cr3)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::PageTable { pt_root: it, table_type: IOMMU_TYPE } })
     }) by { if process.it_ptr is Some { iommu_table_pages_wf_root_page_at(pre.it_mp, pre.pg_arr, process.it_ptr->Some_0); iommu_table_pages_wf_closure_page_at(pre.it_mp, pre.pg_arr, process.it_ptr->Some_0, pre.it_mp.spec_index(process.it_ptr->Some_0).view().cr3); } };
     page_ptr_roundtrip(); page_index_roundtrip();
-    assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(process_pages_wf); reveal(pagetable_pages_wf); };
+    assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(pagetable_pages_wf); };
 }
 
 proof fn kill_retire_eof_iommu_table_pages(
@@ -351,7 +351,7 @@ proof fn kill_retire_eof_iommu_table_pages(
         &&& pre.pg_arr.spec_index(page_ptr2page_index(pre.it_mp.spec_index(it).view().cr3)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::PageTable { pt_root: it, table_type: IOMMU_TYPE } })
     }) by { if process.it_ptr is Some { iommu_table_pages_wf_root_page_at(pre.it_mp, pre.pg_arr, process.it_ptr->Some_0); iommu_table_pages_wf_closure_page_at(pre.it_mp, pre.pg_arr, process.it_ptr->Some_0, pre.it_mp.spec_index(process.it_ptr->Some_0).view().cr3); } };
     page_ptr_roundtrip(); page_index_roundtrip();
-    assert(iommu_table_pages_wf(post.it_mp, post.pg_arr)) by { reveal(process_pages_wf); reveal(iommu_table_pages_wf); };
+    assert(iommu_table_pages_wf(post.it_mp, post.pg_arr)) by { reveal(iommu_table_pages_wf); };
 }
 
 proof fn kill_retire_eof_process_kernel_pages_owner(
@@ -441,7 +441,7 @@ proof fn kill_retire_eof_page_object_owner(
 {
     reveal(kill_retire_eof_transition_framing);
     page_ptr_roundtrip(); page_index_roundtrip();
-    assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { reveal(page_array_wf); reveal(page_object_owner_wf); reveal(container_owned_pages_wf); };
+    assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { reveal(page_object_owner_wf); reveal(container_owned_pages_wf); };
 }
 
 proof fn kill_retire_eof_page_pagetable(
@@ -504,7 +504,7 @@ proof fn kill_retire_eof_page_pagetable_4k(
 {
     reveal(kill_retire_eof_transition_framing);
     process_objects_wf_at(pre.prc_mp, target); process_emptied_tables_wf_implies_no_page_lists_table(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, target);
-    assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_4k_page_pagetable_wf); reveal(pagetable_objects_wf); reveal(pagetable_lower_wf); };
+    assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_4k_page_pagetable_wf); reveal(pagetable_lower_wf); };
 }
 
 /// `kill_retire_eof_page_pagetable` for the 2M mappings.
@@ -536,7 +536,7 @@ proof fn kill_retire_eof_page_pagetable_2m(
 {
     reveal(kill_retire_eof_transition_framing);
     process_objects_wf_at(pre.prc_mp, target); process_emptied_tables_wf_implies_no_page_lists_table(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, target);
-    assert(mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_2m_page_pagetable_wf); reveal(pagetable_objects_wf); reveal(pagetable_lower_wf); };
+    assert(mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_2m_page_pagetable_wf); reveal(pagetable_lower_wf); };
 }
 
 /// `kill_retire_eof_page_pagetable` for the 1G mappings.
@@ -568,7 +568,7 @@ proof fn kill_retire_eof_page_pagetable_1g(
 {
     reveal(kill_retire_eof_transition_framing);
     process_objects_wf_at(pre.prc_mp, target); process_emptied_tables_wf_implies_no_page_lists_table(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, target);
-    assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_objects_wf); reveal(pagetable_lower_wf); };
+    assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_lower_wf); };
 }
 
 /// The retired process's object and table root pages were allocated, so none is a BAR page and freeing them keeps every BAR page Unavailable.
@@ -620,7 +620,7 @@ proof fn kill_retire_eof_container_process_mappings(
     reveal(kill_retire_eof_transition_framing);
     process_objects_wf_at(pre.prc_mp, target); process_emptied_tables_wf_implies_no_page_lists_table(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, target);
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by {
-        reveal(container_process_page_pagetable_wf); reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf); reveal(process_pagetable_wf);
+        reveal(container_process_page_pagetable_wf); reveal(process_pagetable_wf);
     };
 }
 

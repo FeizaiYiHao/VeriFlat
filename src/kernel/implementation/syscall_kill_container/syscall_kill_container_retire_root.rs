@@ -230,7 +230,7 @@ pub(crate) fn kill_container_retire_root_process(
     proof {
         let tree = krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view();
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target); container_process_tree_wf_at(krnl.ctn_mp, krnl.prc_mp, ctn_ptr);
-        process_root_wf_at(target, tree, krnl.prc_mp, target); process_children_parent_wf_parent_at(target, tree, krnl.prc_mp, target);
+        process_children_parent_wf_parent_at(target, tree, krnl.prc_mp, target);
         if let Some(parent_ptr) = krnl.prc_mp.spec_index(target).view_rodata().view().parent { process_children_parent_wf_at(target, tree, krnl.prc_mp, parent_ptr, target); }
     }
     let (pages, Tracked(page_lock_perms)) = kill_retire_hold_roots(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, target, Ghost(chain),
@@ -249,10 +249,10 @@ pub(crate) fn kill_container_retire_root_process(
     let ghost base_lctx = *lctx;
     let ghost base_steps = steps.view();
     proof {
-        kernel_inv_implies_container_allocator_4k_quota_bounded(&*krnl, ctn_ptr); allocator_objects_wf_at(krnl.allc_4k_mp, allc_ptr);
+        kernel_inv_implies_container_allocator_4k_quota_bounded(&*krnl, ctn_ptr);
         assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable)) by {
             old(krnl).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable);
-            pagetable_lower_backup_wf_at(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable); pagetable_lower_backup_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
+            pagetable_lower_backup_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
         };
     }
     let Tracked(quota_lock_perm) = krnl.wlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx));

@@ -271,7 +271,6 @@ fn release_killed_thread_held_descriptor(
                 kernel_killed_thread_descriptor_dropped_implies_u_step(&drop_pre, &dropped, cpu_id, thrd_ptr, edp_ptr, index);
             }
             thread_cpu_wf_cpu_at(old(krnl).thrd_mp, old(krnl).cpu_arr, cpu_id);
-            cpu_trap_frame_wf_at(old(krnl).cpu_trap_frame.view().view(), old(krnl).cpu_arr, cpu_id);
             container_thread_wf_thread_at(drop_pre.ctn_mp, drop_pre.thrd_mp, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0);
             killed_thread_reclaim_step_pre_from_k(&drop_pre, old(krnl), cpu_id, old(lctx).process_lock_map().dom(), old(lctx).container_lock_map().dom());
             reclaim_step_pushed_implies_killed_thread_reclaim_partial_trace(steps.view(), before, old(steps).view().len() as int, steps.view().last(), kernel_k_to_kernel_u(*old(krnl)), cpu_id,

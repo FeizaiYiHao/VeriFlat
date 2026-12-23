@@ -1046,7 +1046,6 @@ verus! {
             proof {
                 broadcast use spec_va_2m_valid_index_roundtrip, spec_index2va_2m_valid;
                 windows = minted;
-                spec_va_4k_index_roundtrip_at(window_va.va, indices.0, indices.1, indices.2, 0usize);
             }
         }
         let ghost before_l2 = *krnl;
@@ -1060,7 +1059,6 @@ verus! {
         }
         proof {
             broadcast use spec_va_2m_valid_index_roundtrip, spec_index2va_2m_valid;
-            spec_va_4k_index_roundtrip_at(window_va.va, indices.0, indices.1, indices.2, 0usize);
             held_kernel_objects_unchanged_reflexive(old(krnl), old(lctx));
             if !l3_present {
                 if transfer_source is None {

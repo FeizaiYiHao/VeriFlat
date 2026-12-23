@@ -311,7 +311,7 @@ pub proof fn container_uppertree_seq_not_self(root_ctn_ptr: RwLockContainerPtr, 
         container_uppertree_seq_wf(root_ctn_ptr, ctn_mp),
         ctn_mp.dom().contains(ctn_ptr),
     ensures !ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().contains(ctn_ptr),
-{ reveal(container_objects_wf); reveal(container_tree_fields_wf); reveal(container_subtree_set_wf); reveal(container_uppertree_seq_wf); }
+{ reveal(container_subtree_set_wf); reveal(container_uppertree_seq_wf); }
 
 /// Container `sub_ctn_ptr` is in the subtree of container `ctn_ptr` iff `ctn_ptr` is in `sub_ctn_ptr`'s upper-tree sequence.
 pub proof fn container_subtree_set_wf_uppertree_seq_wf_at(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap, ctn_ptr: RwLockContainerPtr, sub_ctn_ptr: RwLockContainerPtr)
@@ -537,7 +537,7 @@ pub fn container_tree_check_is_ancestor(root_ctn_ptr: RwLockContainerPtr, ctn_mp
             &&& ctn_mp.dom().contains(next_parent_ptr)
             &&& ctn_mp.spec_index(next_parent_ptr).view_rodata().view().depth == depth - i - 1
         }) by {
-            reveal(Seq::no_duplicates); ctn_mp.spec_index(child_ctn_ptr).view().uppertree_seq.view().lemma_index_contains(depth - i - 1);
+            ctn_mp.spec_index(child_ctn_ptr).view().uppertree_seq.view().lemma_index_contains(depth - i - 1);
             container_uppertree_seq_wf_at(root_ctn_ptr, *ctn_mp, child_ctn_ptr, next_parent_ptr);
             container_uppertree_seq_wf_index_of_at(root_ctn_ptr, *ctn_mp, child_ctn_ptr, next_parent_ptr);
         };
@@ -547,7 +547,7 @@ pub fn container_tree_check_is_ancestor(root_ctn_ptr: RwLockContainerPtr, ctn_mp
         &&& ctn_mp.dom().contains(ctn_mp.spec_index(child_ctn_ptr).view().uppertree_seq.view().spec_index(0))
         &&& ctn_mp.spec_index(ctn_mp.spec_index(child_ctn_ptr).view().uppertree_seq.view().spec_index(0)).view_rodata().view().depth == 0
     }) by {
-        reveal(Seq::no_duplicates); ctn_mp.spec_index(child_ctn_ptr).view().uppertree_seq.view().lemma_index_contains(0);
+        ctn_mp.spec_index(child_ctn_ptr).view().uppertree_seq.view().lemma_index_contains(0);
         container_uppertree_seq_wf_at(root_ctn_ptr, *ctn_mp, child_ctn_ptr, ctn_mp.spec_index(child_ctn_ptr).view().uppertree_seq.view().spec_index(0));
         container_uppertree_seq_wf_index_of_at(root_ctn_ptr, *ctn_mp, child_ctn_ptr, ctn_mp.spec_index(child_ctn_ptr).view().uppertree_seq.view().spec_index(0));
     };

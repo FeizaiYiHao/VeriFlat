@@ -268,7 +268,7 @@ fn release_killed_thread_dead_caller(
     proof {
         assert(kernel_steps_prefix_unchanged(old(steps).view(), steps.view())) by { reveal(kernel_steps_prefix_unchanged); };
         held_kernel_objects_unchanged_reflexive(&pre_k, &pre_lctx);
-        thread_objects_wf_implies_map_perms_wf(pre_k.thrd_mp); thread_objects_wf_at(pre_k.thrd_mp, thrd_ptr); thread_objects_wf_at(krnl.thrd_mp, caller_ptr);
+        thread_objects_wf_implies_map_perms_wf(pre_k.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, caller_ptr);
         pre_k.thrd_mp.typed_lock_map_aligned_write_at(pre_lctx.thread_lock_map(), pre_lctx.thread_id(), thrd_ptr);
         if let Some(killer_prc_ptr) = killer_prc_ptr { process_objects_wf_at(krnl.prc_mp, killer_prc_ptr); }
     }
@@ -425,7 +425,7 @@ fn release_killed_thread_waiting_caller(
     proof {
         assert(kernel_steps_prefix_unchanged(old(steps).view(), steps.view())) by { reveal(kernel_steps_prefix_unchanged); };
         held_kernel_objects_unchanged_reflexive(&pre_k, &pre_lctx);
-        thread_objects_wf_implies_map_perms_wf(pre_k.thrd_mp); thread_objects_wf_at(pre_k.thrd_mp, thrd_ptr); thread_objects_wf_at(krnl.thrd_mp, caller_ptr);
+        thread_objects_wf_implies_map_perms_wf(pre_k.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, caller_ptr);
         pre_k.thrd_mp.typed_lock_map_aligned_write_at(pre_lctx.thread_lock_map(), pre_lctx.thread_id(), thrd_ptr);
         container_thread_wf_thread_at(pre_k.ctn_mp, pre_k.thrd_mp, caller_ptr);
     }

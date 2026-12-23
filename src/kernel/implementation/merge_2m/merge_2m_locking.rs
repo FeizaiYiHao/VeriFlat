@@ -132,10 +132,7 @@ pub fn merge_2m_lock_block(krnl: &mut KernelK, head: PageIndex, Tracked(lctx): T
                 && krnl.pg_arr.lock_id_by_index((head + i) as usize).major == FREE_PAGE_LOCK_MAJOR) by {
                 reveal(LockedArray::lock_id_by_index);
                 if old(krnl).pg_arr.spec_index(head).view().view().state is Free2m {
-                    hugepage_2m_wf_head_at(old(krnl).pg_arr, head);
                     if i > 0 { hugepage_2m_wf_tail_forward_at(old(krnl).pg_arr, head, (head + i) as usize); }
-                    page_array_wf_at(old(krnl).pg_arr, (head + i) as usize);
-                    page_array_wf_at(krnl.pg_arr, (head + i) as usize);
                 }
             };
         }

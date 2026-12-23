@@ -61,7 +61,6 @@ pub fn clear_iommu_4k_mapping_present(
     }
     iommu_table_map_clear_4k_present(&mut krnl.it_mp, iommu_table, indices, l1_ptr, Tracked(&mut *lctx), iommu_table_perm);
     proof {
-        old(krnl).it_mp.typed_lock_map_aligned_write_at(old(lctx).iommu_table_lock_map(), old(lctx).thread_id(), iommu_table);
         let (i0, i1, i2, i3) = indices;
         let target_va = spec_index2va(indices);
         assert(spec_v2l4index(target_va) == i0 && spec_v2l3index(target_va) == i1 && spec_v2l2index(target_va) == i2 && spec_v2l1index(target_va) == i3) by (bit_vector)

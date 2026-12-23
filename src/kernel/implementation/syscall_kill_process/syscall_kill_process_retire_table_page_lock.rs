@@ -100,7 +100,6 @@ pub(crate) fn kill_retire_lock_table_page(
         kernel_endpoint_nonlock_fields_unchanged_for_equal(steps.snapshot_k().edp_mp, krnl.edp_mp); kernel_lock_states_unchanged_except_tables_of_implies_u_eq(&steps.snapshot_k(), &*krnl, Some(target));
         krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
         page_array_wf_implies_page_array_inv(krnl.pg_arr);
-        page_array_wf_at(krnl.pg_arr, pg_idx);
     }
     let owner = krnl.pg_arr.borrow_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(&*lctx), Tracked(&page_perm)).owning_ctn;
     proof {
@@ -115,7 +114,7 @@ pub(crate) fn kill_retire_lock_table_page(
         if !iommu {
             assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), table) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table)) by {
                 old(krnl).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), table);
-                pagetable_lower_backup_wf_at(old(krnl).pt_mp, old(krnl).pt_lower.view(), table); pagetable_lower_backup_wf_at(krnl.pt_mp, krnl.pt_lower.view(), table);
+                pagetable_lower_backup_wf_at(krnl.pt_mp, krnl.pt_lower.view(), table);
             };
         }
     }

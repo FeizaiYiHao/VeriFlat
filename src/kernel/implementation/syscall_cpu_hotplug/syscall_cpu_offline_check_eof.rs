@@ -30,10 +30,10 @@ proof fn cpu_went_off_eof_container_thread_scheduler(pre: KernelK, post: KernelK
     ensures thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp),
 {
     reveal(cpu_went_off_eof_transition_framing);
-    assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { reveal(thread_objects_wf);
+    assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by {
         let cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
         assert(cpu.current_thrd is Some ==> pre.thrd_mp.spec_index(cpu.current_thrd.unwrap()).view().owning_ctn == cpu.owning_ctn) by { reveal(process_thread_wf); reveal(process_cpu_wf); };
-        reveal(thread_scheduler_wf); reveal(container_scheduler_wf); reveal(container_thread_wf);
+        reveal(thread_scheduler_wf); reveal(container_scheduler_wf);
         seq_push_implies_contains::<RwLockThreadPtr>();
     };
 }
@@ -70,7 +70,7 @@ proof fn cpu_went_off_eof_process_management_inv(pre: KernelK, post: KernelK, cp
     reveal(cpu_went_off_eof_transition_framing);
     assert(post.process_management_inv()) by {
         cpu_went_off_eof_container_thread_scheduler(pre, post, cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr);
-        assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); reveal(container_cpu_wf); };
+        assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_set_wf); reveal(container_cpu_wf); };
         assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); };
         assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { reveal(thread_cpu_wf); };
         assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_container_thread_link_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
@@ -247,7 +247,7 @@ proof fn cpu_went_off_eof_memory_management_inv(pre: KernelK, post: KernelK, cpu
     assert(scheduler_pages_wf(post.sched_mp, post.pg_arr)) by { reveal(scheduler_pages_wf); };
     assert(thread_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_pages_wf); };
     assert(cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr)) by { reveal(cpu_set_pages_wf); };
-    assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { broadcast use thread_staged_pages_wf_page_at; reveal(page_object_owner_wf); reveal(container_owned_pages_wf); };
+    assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { broadcast use thread_staged_pages_wf_page_at; reveal(page_object_owner_wf); };
     thread_staged_4k_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
     thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
     thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);

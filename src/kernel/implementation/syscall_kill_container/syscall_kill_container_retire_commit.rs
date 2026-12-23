@@ -366,7 +366,7 @@ fn kill_container_retire_detach(
     let ghost ancestors = krnl.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view();
     proof {
         container_objects_wf_implies_map_perms_wf(krnl.ctn_mp); container_objects_wf_at(krnl.ctn_mp, ctn_ptr); container_objects_wf_at(krnl.ctn_mp, owner_ptr); container_objects_wf_implies_parent_node_addr(krnl.ctn_mp, ctn_ptr);
-        container_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr, owner_ptr); container_uppertree_seq_wf_implies_ancestors_in_dom(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr);
+        container_uppertree_seq_wf_implies_ancestors_in_dom(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr);
         container_root_wf_at(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr); container_linkedlist_wf_at(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr);
         container_children_parent_wf_parent_at(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr);
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);

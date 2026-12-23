@@ -228,7 +228,7 @@ pub(crate) fn share_and_finish_new_process(
         if let Some(edp_ptr) = endpoint {
             assert(krnl.thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.wf()
                 && krnl.thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.spec_index(edp_idx) == Some(edp_ptr)) by {
-                thread_objects_wf_at(krnl.thrd_mp, current_thrd_ptr); thread_endpoint_descriptors_wf_endpoint_at(krnl.thrd_mp, krnl.edp_mp, edp_ptr, current_thrd_ptr, edp_idx);
+                thread_endpoint_descriptors_wf_endpoint_at(krnl.thrd_mp, krnl.edp_mp, edp_ptr, current_thrd_ptr, edp_idx);
             };
         }
         assert(krnl.prc_mp.spec_index(child_ptr).view().pt_ptr == target_pagetable_ptr) by { process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, child_ptr); };

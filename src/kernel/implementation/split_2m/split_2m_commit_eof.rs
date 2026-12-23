@@ -212,7 +212,7 @@ pub proof fn split_2m_commit_eof_implies_page_object_owner_wf(pre: KernelK, post
         page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr),
 {
     assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by {
-        broadcast use thread_staged_pages_wf_page_at; reveal(split_2m_commit_eof_transition_framing); reveal(page_object_owner_wf); reveal(page_array_wf); reveal(hugepage_2m_wf);
+        broadcast use thread_staged_pages_wf_page_at; reveal(split_2m_commit_eof_transition_framing); reveal(page_object_owner_wf);
     };
 }
 
@@ -293,13 +293,13 @@ pub proof fn split_2m_commit_eof_implies_object_page_invariants(pre: KernelK, po
         pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr);
     };
     assert(iommu_table_pages_wf(post.it_mp, post.pg_arr)) by { iommu_table_pages_wf_preserved_for_page_state_eq(pre.it_mp, post.it_mp, pre.pg_arr, post.pg_arr); };
-    assert(thread_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(hugepage_2m_wf); reveal(thread_pages_wf); };
+    assert(thread_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(thread_pages_wf); };
     assert(scheduler_pages_wf(post.sched_mp, post.pg_arr)) by { reveal(scheduler_pages_wf); };
     assert(cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr)) by { reveal(cpu_set_pages_wf); };
     assert(pcid_allocator_pages_wf(post.pcid_allc_mp, post.pg_arr)) by { reveal(pcid_allocator_pages_wf); };
-    assert(thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(hugepage_2m_wf); reveal(thread_staged_4k_pages_wf); };
-    assert(thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(hugepage_2m_wf); reveal(thread_staged_2m_pages_wf); };
-    assert(thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(hugepage_2m_wf); reveal(thread_staged_1g_pages_wf); };
+    assert(thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(thread_staged_4k_pages_wf); };
+    assert(thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(thread_staged_2m_pages_wf); };
+    assert(thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(thread_staged_1g_pages_wf); };
     assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { reveal(endpoint_pages_wf); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
     assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { reveal(process_object_pages_owner_wf); };

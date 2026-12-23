@@ -423,7 +423,6 @@ pub(crate) fn kill_retire_table_pages(
                     };
                     assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), table).mapping_1g().dom() =~= Set::<VAddr>::empty()) by {
                         process_emptied_tables_wf_at(krnl.prc_mp, krnl.pt_mp, krnl.pt_lower.view(), krnl.it_mp, krnl.pg_arr, target);
-                        mapped_1g_page_pagetable_wf_table_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, table);
                     };
                 }
             }
@@ -459,7 +458,7 @@ pub(crate) fn kill_retire_table_pages(
                 let pt = old(krnl).prc_mp.spec_index(target).view().pt_ptr;
                 assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt) == whole_pagetable(iter_k.pt_mp, iter_k.pt_lower.view(), pt)) by {
                     iter_k.pt_mp.typed_lock_map_aligned_write_at(iter_lctx.pagetable_lock_map(), iter_lctx.thread_id(), pt);
-                    pagetable_lower_backup_wf_at(iter_k.pt_mp, iter_k.pt_lower.view(), pt); pagetable_lower_backup_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pt);
+                    pagetable_lower_backup_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pt);
                 };
             }
         }

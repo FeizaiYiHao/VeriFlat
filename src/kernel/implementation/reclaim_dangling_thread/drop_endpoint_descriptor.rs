@@ -119,13 +119,12 @@ pub fn drop_endpoint_descriptor(
 {
     proof {
         thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp);
-        thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
         assert(krnl.edp_mp.dom().contains(edp_ptr) && krnl.edp_mp.spec_index(edp_ptr).view().owning_thrds.view().contains((thrd_ptr, index))) by {
             thread_endpoint_descriptors_wf_thread_at(krnl.thrd_mp, krnl.edp_mp, thrd_ptr, index);
         };
     }
     let Tracked(endpoint_lock_perm) = krnl.wlock_endpoint(edp_ptr, Tracked(&mut *lctx));
-    proof { endpoint_objects_wf_implies_map_perms_wf(krnl.edp_mp); endpoint_objects_wf_at(krnl.edp_mp, edp_ptr); }
+    proof { endpoint_objects_wf_implies_map_perms_wf(krnl.edp_mp); }
     let rf_counter = krnl.edp_mp.borrow_typed(edp_ptr, Ghost(lctx.endpoint_lock_map()), Tracked(&*lctx), Tracked(&endpoint_lock_perm)).rf_counter;
     let ghost owning_threads = krnl.edp_mp.spec_index(edp_ptr).view().owning_thrds.view();
     proof { vstd::set::lemma_set_remove_len(owning_threads, (thrd_ptr, index)); }

@@ -97,7 +97,7 @@ verus! {
                 krnl.prc_mp.perms_wf()
                 && krnl.allc_4k_mp.perms_wf()
                 && krnl.prc_mp.spec_index(prc_ptr).is_init()
-            ) by { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, prc_ptr); allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_at(krnl.allc_4k_mp, alloc_ptr_4k); };
+            ) by { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, prc_ptr); allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); };
             assert(alloc_amount <= usize::MAX - krnl.prc_mp.spec_index(prc_ptr).view().quota_4k) by { container_process_quota_sums_bounded(&*krnl, ctn_ptr, prc_ptr); };
         }
         if alloc_amount > 0 {
@@ -363,7 +363,7 @@ verus! {
     {
         proof {
             assert(krnl.prc_mp.perms_wf() && krnl.allc_2m_mp.perms_wf() && krnl.prc_mp.spec_index(prc_ptr).is_init()) by {
-                process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, prc_ptr); allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_at(krnl.allc_2m_mp, alloc_ptr_2m);
+                process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, prc_ptr); allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp);
             };
             assert(alloc_amount <= usize::MAX - krnl.prc_mp.spec_index(prc_ptr).view().quota_2m) by { container_process_quota_sums_bounded(&*krnl, ctn_ptr, prc_ptr); };
         }

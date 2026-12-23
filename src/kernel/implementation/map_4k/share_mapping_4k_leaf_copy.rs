@@ -159,7 +159,7 @@ pub(super) fn share_one_mapping_4k_copy_leaf(
         assert({
             &&& krnl.pg_arr.inv()
             &&& krnl.pg_arr.spec_index(pg_idx).view().inv()
-        }) by { page_array_wf_implies_page_array_inv(krnl.pg_arr); page_array_wf_at(krnl.pg_arr, pg_idx); };
+        }) by { page_array_wf_implies_page_array_inv(krnl.pg_arr); };
         assert({
             &&& !krnl.pg_arr.spec_index(pg_idx).view().view().mappings().contains((target_pagetable, target_va))
             &&& krnl.pg_arr.spec_index(pg_idx).view().view().ref_count < usize::MAX

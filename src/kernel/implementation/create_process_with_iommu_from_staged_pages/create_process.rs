@@ -517,7 +517,6 @@ fn create_process_with_iommu_from_staged_pages_mutation(
     }
 
     proof {
-        krnl.it_mp.typed_lock_map_aligned_write_at(lctx.iommu_table_lock_map(), lctx.thread_id(), iommu_table_pg_ptr);
         assert(create_process_from_staged_pages_eof_transition_framing(
             *old(krnl), *krnl, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, true, iommu_table_pg_ptr, iommu_l4_pg_ptr,
             parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid,

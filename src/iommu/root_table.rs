@@ -653,7 +653,6 @@ impl IommuRootTable {
             let entry = pci.entry(i);
             if entry.used {
                 let (bus, device, function) = entry.bdf;
-                proof { pci.wf_entry_at(i as int); pci.wf_function_at(entry.bdf); self.wf_context_entry_at(bus, device, function); }
                 if self.is_attached(bus, device, function) { self.detach(bus, device, function); }
             }
             i = i + 1;

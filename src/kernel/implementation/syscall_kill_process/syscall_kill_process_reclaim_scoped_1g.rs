@@ -113,7 +113,7 @@ fn kill_reclaim_last_nonempty_1g_mapping_scoped_to_pool(
     let l4i = v2l4index(va);
     let l3i = v2l3index(va);
     proof {
-        spec_va_1g_valid_index_roundtrip(va); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
+        spec_va_1g_valid_index_roundtrip(va);
     }
     assert(krnl.pg_arr.spec_index(pg_idx).view().view().addr == pg_ptr && index_valid(NUM_PAGES, pg_idx) && krnl.pg_arr.spec_index(pg_idx).view().is_init()
         && krnl.pg_arr.spec_index(pg_idx).view().view().inv() && krnl.pg_arr.inv()) by {
@@ -263,12 +263,11 @@ fn kill_reclaim_last_nonempty_1g_mapping_scoped(
     let ghost origin = krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn;
     let ghost snap = steps.snapshot_k();
     proof {
-        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target);
         page_array_wf_implies_page_array_inv(krnl.pg_arr); page_array_wf_at(krnl.pg_arr, pg_idx); page_ptr_valid_implies_page_index_valid();
         assert(old(lctx).page_lock_map().dom().contains(pg_idx) && krnl.ctn_mp.dom().contains(owner)) by { container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, pg_idx); };
         container_objects_wf_at(krnl.ctn_mp, owner); container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner);
         container_process_page_pagetable_wf_at(krnl.ctn_mp, krnl.prc_mp, krnl.pt_mp, krnl.pg_arr, pg_idx, pagetable, va);
-        container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
         container_subtree_set_wf_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, origin);
     }
     let allc_ptr = krnl.ctn_mp.borrow_rodata(owner).borrow().allc_ptr_1g;
@@ -405,7 +404,7 @@ pub(crate) fn kill_reclaim_nonempty_1g_page_scoped(
     let pg_idx = page_ptr2page_index(pg_ptr);
     proof {
         spec_va_1g_valid_index_roundtrip(va); page_ptr_valid_implies_page_index_valid();
-        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp);
     }
     let ghost entry_lctx = *lctx;
     let Tracked(page_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));

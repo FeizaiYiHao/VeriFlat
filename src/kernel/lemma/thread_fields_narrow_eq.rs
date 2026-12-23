@@ -98,7 +98,7 @@ pub proof fn thread_scheduler_wf_preserved_for_scheduled_thread_eq(old_container
             },
     ensures
         thread_scheduler_wf(new_container_map, new_thread_map, scheduler_map),
-{ reveal(thread_scheduler_wf); reveal(container_thread_wf); }
+{ reveal(thread_scheduler_wf); }
 
 pub proof fn container_thread_wf_preserved_for_container_thread_link_eq(old_container_map: ContainerLockedMap, new_container_map: ContainerLockedMap, old_thread_map: ThreadLockedMap, new_thread_map: ThreadLockedMap)
     requires

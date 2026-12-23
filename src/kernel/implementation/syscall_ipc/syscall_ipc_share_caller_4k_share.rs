@@ -95,7 +95,7 @@ pub(super) fn share_caller_4k_check(
     }
     proof {
         share_mapping_4k_range_owner_compatible_own_container(krnl, source_pagetable, ctn_ptr, source_range);
-        va_range_2m_windows_contains_window_of_first_n_pages(*source_range, source_range.len as int); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable);
+        va_range_2m_windows_contains_window_of_first_n_pages(*source_range, source_range.len as int);
     }
     (RetValueType::Success, Ghost(None))
 }

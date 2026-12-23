@@ -187,7 +187,7 @@ verus! {
         let page = whole_pagetable(k.pt_mp, k.pt_lower.view(), table).spec_nonempty_l3(l4i, l3i)->0.addr;
         cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid); cpu_dirty_map_wf_nonempty_cache_at(k.prc_mp, k.pt_mp, k.cpu_arr, k.pcid_needflush, k.cpu_tlb, cpu_id, pcid);
         pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), table);
-        reveal(PageTableHigher::wf_l4); reveal(WholePageTable::l3_links_l2_wf); reveal(WholePageTable::wf_l2); reveal(WholePageTable::table_pages_wf); reveal(PageTableHigher::table_pages_wf);
+        reveal(PageTableHigher::wf_l4); reveal(WholePageTable::l3_links_l2_wf); reveal(WholePageTable::wf_l2); reveal(WholePageTable::table_pages_wf);
         if !cache.is_empty() && k.pt_mp.dom().contains(dirty_ptr) {
             pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), dirty_ptr);
             assert(dirty_table.page_closure().contains(page) ==> dirty_ptr == table) by {
@@ -196,7 +196,6 @@ verus! {
                     pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, table, page);
                 }
             };
-            reveal(WholePageTable::disjoint_l2); reveal(PageTableHigher::disjoint_l4); reveal(PageTableHigher::disjoint_l3);
             broadcast use PageTableHigher::disjoint_l4_l3_implies_nonempty_l3_addr_unique_at;
         }
     }
@@ -232,7 +231,7 @@ verus! {
         let page = whole_pagetable(k.pt_mp, k.pt_lower.view(), table).spec_nonempty_l2(l4i, l3i, l2i)->0.addr;
         cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid); cpu_dirty_map_wf_nonempty_cache_at(k.prc_mp, k.pt_mp, k.cpu_arr, k.pcid_needflush, k.cpu_tlb, cpu_id, pcid);
         pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), table);
-        reveal(PageTableHigher::wf_l4); reveal(WholePageTable::l3_links_l2_wf); reveal(WholePageTable::wf_l2); reveal(WholePageTable::table_pages_wf); reveal(PageTableHigher::table_pages_wf);
+        reveal(PageTableHigher::wf_l4); reveal(WholePageTable::l3_links_l2_wf); reveal(WholePageTable::wf_l2); reveal(WholePageTable::table_pages_wf);
         if !cache.is_empty() && k.pt_mp.dom().contains(dirty_ptr) {
             pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), dirty_ptr);
             assert(dirty_table.page_closure().contains(page) ==> dirty_ptr == table) by {
@@ -241,7 +240,7 @@ verus! {
                     pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, table, page);
                 }
             };
-            reveal(WholePageTable::disjoint_l2); reveal(PageTableHigher::disjoint_l4); reveal(PageTableHigher::disjoint_l3);
+            reveal(WholePageTable::disjoint_l2);
             broadcast use PageTableHigher::disjoint_l4_l3_implies_nonempty_l3_addr_unique_at;
         }
     }

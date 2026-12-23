@@ -761,7 +761,6 @@ pub fn pcid_allocator_map_claim(pcid_allc_mp: &mut PcidAllocatorLockedMap, allc_
     };
     proof {
         let pcid = ret->Some_0;
-        pcid_allocator_reservations_wf_at(pre, allc_ptr, pcid);
         let old_ghost = pre.spec_index(allc_ptr).view_ghost();
         pcid_allc_mp.update_ghost(allc_ptr, PcidAllocatorGhost { reserved: old_ghost.reserved.insert(pcid, thrd_ptr) });
         pcid_allocator_map_claim_eof(pre, *pcid_allc_mp, allc_ptr, thrd_ptr, pcid);

@@ -148,7 +148,6 @@ pub fn drain_2m_cache_batch(krnl: &mut KernelK, allocator: RwLockPageAllocatorPt
         let pg_idx = page_ptr2page_index(pg_ptr);
         assert(index_valid(NUM_PAGES, pg_idx) && krnl.pg_arr.lock_id_by_index(pg_idx).major == FREE_PAGE_LOCK_MAJOR) by {
             allocator_2m_free_lists_wf_cache_at(krnl.allc_2m_mp, krnl.pg_arr, allocator, cpu_id, pg_ptr); reveal(LinkedList::wf_value_list); page_ptr_valid_implies_page_index_valid();
-            page_array_wf_at(krnl.pg_arr, pg_idx);
         };
         let Tracked(page_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));
         move_cache_page_to_pool_2m(krnl, allocator, cpu_id, pg_ptr, Tracked(&mut *lctx), cache_perm, pool_perm, Tracked(&page_perm));
