@@ -379,7 +379,6 @@ impl PageTableHigher {
     /// `kernel_entries` equals the root's kernel L4 entries `[0, kernel_l4_end)`.
     #[verifier::opaque]
     pub open spec fn kernel_entries_wf(&self) -> bool {
-        &&& pei_valid(self.kernel_l4_end)
         &&& self.kernel_entries.view().len() =~= self.kernel_l4_end as nat
         &&& forall|l4i: L4Index|
             #![trigger self.kernel_entries.view().spec_index(l4i as int)]

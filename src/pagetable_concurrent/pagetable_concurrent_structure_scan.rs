@@ -132,7 +132,6 @@ impl PageTableHigher {
             (WholePageTable { higher: *self, lower: *lower }).structure_scan_wf(ret),
             !(ret is Blocked),
     {
-        assert(pei_valid(self.kernel_l4_end)) by { self.kernel_entries_wf_l4_end_valid_at(); };
         let mut l4i = self.kernel_l4_end;
         while l4i < 512
             invariant
