@@ -133,7 +133,6 @@ pub(super) fn unmap_caller_4k_release_and_exit(
         let exit_k = *krnl;
         steps.end_kernel_step_thread_syscall_progress_changed(&*krnl, &*lctx, thrd_ptr);
         assert(unmap_caller_4k_syscall_trace(steps.view(), cpu_id, va, range)) by {
-            process_pagetable_wf_process_at(exit_start.prc_mp, exit_start.pt_mp, prc_ptr);
             exit_start.pt_mp.typed_lock_map_aligned_read_at(exit_lctx.pagetable_lock_map(), exit_lctx.thread_id(), pagetable);
             exit_start.thrd_mp.typed_lock_map_aligned_write_at(exit_lctx.thread_lock_map(), exit_lctx.thread_id(), thrd_ptr);
             exit_start.thrd_mp.typed_lock_map_aligned_write_at(exit_lctx.thread_lock_map(), exit_lctx.thread_id(), caller_ptr);

@@ -70,7 +70,7 @@ pub(super) fn schedule_switch_read_target(
     let pcid = process.pcid;
     let depth = process.depth;
     assert(page_ptr_valid(cr3) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID) by {
-        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, next_process); process_objects_wf_at(krnl.prc_mp, next_process); pagetable_objects_wf_at(krnl.pt_mp, next_pagetable); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp, next_process);
+        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, next_process); process_objects_wf_at(krnl.prc_mp, next_process); pagetable_objects_wf_at(krnl.pt_mp, next_pagetable);
         krnl.pt_mp.spec_index(next_pagetable).view().higher.table_pages_wf_cr3_at();
     };
     let shard = krnl.sched_mp.borrow_shard_typed(sched_ptr, cpu_id, Ghost(lctx.scheduler_lock_map()), Tracked(lctx), Tracked(scheduler_lock_perm));

@@ -424,7 +424,7 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
     let Tracked(needflush_perm) = krnl.wlock_pcid_needflush(cpu_id, KERNEL_DEFAULT_PCID, Tracked(&mut *lctx));
     let ghost before = *krnl;
     let default_cr3 = krnl.dflt_pt.borrow().cr3;
-    assert(page_ptr_valid(default_cr3)) by { krnl.default_pagetable_wf_implies_view_inv(); krnl.dflt_pt.view().table_pages_wf_cr3_at(); };
+    assert(page_ptr_valid(default_cr3)) by { krnl.default_pagetable_wf_implies_view_inv(); };
     let ghost old_cpu_lock_id = krnl.cpu_arr.lock_id_by_index(cpu_id);
     if let Some(prev) = current_thread {
         let ghost old_prev_lock_id = krnl.thrd_mp.lock_id_by_key(prev);
@@ -459,7 +459,7 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
     proof {
         lctx.update_lock_id(KernelObjId::Cpu(cpu_id), idle_cpu_lock_id, krnl.cpu_arr.lock_id_by_index(cpu_id));
         assert(cpu_went_off_eof_transition_framing(before, *krnl, cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr)) by {
-            reveal(cpu_went_off_eof_transition_framing); scheduler_objects_wf_at(before.sched_mp, sched_ptr); cpu_set_objects_wf_at(before.cpu_set_mp, cpu_set_ptr); pcid_needflush_wf_at(krnl.pcid_needflush, cpu_id, KERNEL_DEFAULT_PCID);
+            reveal(cpu_went_off_eof_transition_framing); pcid_needflush_wf_at(krnl.pcid_needflush, cpu_id, KERNEL_DEFAULT_PCID);
             assert(krnl.cpu_trap_frame.view().view() =~= before.cpu_trap_frame.view().view().remove(cpu_id));
         };
         assert(typed_lock_maps_aligned(&*krnl, &*lctx)) by { reveal(UnLockedMap::typed_flag_lock_map_aligned); };

@@ -89,7 +89,7 @@ pub(super) fn ipc_copy_endpoint_reference(
             &&& krnl.edp_mp.view().spec_index(payload_edp_ptr).addr() == payload_edp_ptr
             &&& krnl.thrd_mp.spec_index(receiver_thrd_ptr).view().edp_descriptors.wf()
             &&& krnl.edp_mp.spec_index(payload_edp_ptr).inv()
-        }) by { thread_objects_wf_at(krnl.thrd_mp, receiver_thrd_ptr); endpoint_objects_wf_at(krnl.edp_mp, payload_edp_ptr); };
+        }) by { endpoint_objects_wf_at(krnl.edp_mp, payload_edp_ptr); };
         assert({
             &&& !krnl.edp_mp.spec_index(payload_edp_ptr).view().owning_thrds.view().contains((receiver_thrd_ptr, target_edp_idx))
             &&& krnl.edp_mp.spec_index(payload_edp_ptr).view().rf_counter < usize::MAX

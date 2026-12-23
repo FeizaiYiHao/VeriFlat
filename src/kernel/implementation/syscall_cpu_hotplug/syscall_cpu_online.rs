@@ -59,7 +59,7 @@ pub fn syscall_cpu_online(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalC
     proof {
         // The running caller's process lives in the container, so its cpu set is not marked.
         assert(!krnl.cpu_set_mp.spec_index(cpu_set_ptr).being_killed()) by {
-            thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
+            container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
             container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, ctn_ptr); cpu_set_kill_mark_wf_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.prc_mp, cpu_set_ptr);
         };
     }
@@ -92,7 +92,7 @@ pub fn syscall_cpu_online(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalC
             &&& krnl.cpu_arr.spec_index(target_cpu_id).view().view().view().owning_ctn == ctn_ptr
             &&& target_cpu_id != cpu_id
             &&& !lctx.cpu_lock_map().dom().contains(target_cpu_id)
-        }) by { container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, ctn_ptr, target_cpu_id); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), target_cpu_id); };
+        }) by { container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, ctn_ptr, target_cpu_id); };
     }
     let Tracked(target_lock_perm) = krnl.wlock_off_cpu(target_cpu_id, cpu_set_ptr, Tracked(lctx));
     proof { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, target_cpu_id); }

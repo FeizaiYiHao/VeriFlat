@@ -457,7 +457,7 @@ verus! {
         let same_direction = endpoint_ref.queue.len() != 0 && endpoint_ref.queue_state.is_send();
         proof {
             assert(same_direction == (steps.snapshot_k().edp_mp.spec_index(edp_ptr).view().queue.view().len() != 0 && steps.snapshot_k().edp_mp.spec_index(edp_ptr).view().queue_state is SEND)) by {
-                endpoint_objects_wf_at(krnl.edp_mp, edp_ptr); krnl.edp_mp.spec_index(edp_ptr).view().queue.wf_implies_view_len_eq_len();
+                krnl.edp_mp.spec_index(edp_ptr).view().queue.wf_implies_view_len_eq_len();
             };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
@@ -583,7 +583,7 @@ verus! {
     {
         hide(Set::is_empty);
         let ghost held_k = *krnl;
-        proof { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); }
+        proof { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); }
         let caller_ptr = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm)).caller.unwrap();
         proof {
             thread_caller_callee_wf_at(krnl.thrd_mp, thrd_ptr); cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id);
@@ -596,7 +596,7 @@ verus! {
             let same_direction = endpoint_ref.queue.len() != 0 && endpoint_ref.queue_state.is_send();
             proof {
                 assert(same_direction == (steps.snapshot_k().edp_mp.spec_index(edp_ptr).view().queue.view().len() != 0 && steps.snapshot_k().edp_mp.spec_index(edp_ptr).view().queue_state is SEND)) by {
-                    endpoint_objects_wf_at(krnl.edp_mp, edp_ptr); krnl.edp_mp.spec_index(edp_ptr).view().queue.wf_implies_view_len_eq_len();
+                    krnl.edp_mp.spec_index(edp_ptr).view().queue.wf_implies_view_len_eq_len();
                 };
             }
             krnl.wunlock_endpoint(edp_ptr, Tracked(&mut *lctx), Tracked(endpoint_lock_perm));
