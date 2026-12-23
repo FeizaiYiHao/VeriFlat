@@ -112,7 +112,7 @@ pub(crate) proof fn kill_retire_eof_process_relations(
 {
     reveal(kill_retire_eof_transition_framing);
     assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_set_wf); reveal(container_cpu_wf); reveal(process_cpu_wf); };
-    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by { reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf); };
+    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by { reveal(process_pcid_counter_wf); };
     assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); };
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { pre.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), target); reveal(process_thread_wf); };
     assert(process_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(process_kill_mark_wf); reveal(LockedMap::typed_lock_map_aligned); reveal(container_process_wf); reveal(container_process_tree_wf); reveal(process_children_parent_wf); };
@@ -152,7 +152,7 @@ pub(crate) proof fn kill_retire_eof_iommu(
 {
     reveal(kill_retire_eof_transition_framing);
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by {
-        reveal(pci_function_ownership_wf); reveal(process_pagetable_wf); process_objects_wf_at(pre.prc_mp, target);
+        reveal(pci_function_ownership_wf); process_objects_wf_at(pre.prc_mp, target);
         process_emptied_tables_wf_at(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, target);
     };
     assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf); reveal(pci_function_ownership_wf); };

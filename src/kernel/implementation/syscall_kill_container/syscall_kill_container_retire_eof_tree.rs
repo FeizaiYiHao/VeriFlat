@@ -25,7 +25,7 @@ pub(crate) proof fn kill_container_retire_eof_container_tree(
     container_linkedlist_wf_at(pre.rt_ctn, pre.ctn_mp, ctn_ptr); container_objects_wf_at(pre.ctn_mp, parent_ptr);
     assert(container_root_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_root_wf); };
     assert(container_children_parent_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_children_parent_wf); no_duplicates_implies_remove_value_removes_only_that_value::<RwLockContainerPtr>(); };
-    assert(container_linkedlist_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_linkedlist_wf); reveal(container_children_parent_wf); no_duplicates_implies_remove_value_removes_only_that_value::<RwLockContainerPtr>(); };
+    assert(container_linkedlist_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_linkedlist_wf); no_duplicates_implies_remove_value_removes_only_that_value::<RwLockContainerPtr>(); };
     assert(container_uppertree_seq_parent_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_uppertree_seq_parent_wf); };
     assert(container_subtree_set_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_subtree_set_wf); };
     assert(container_uppertree_seq_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_uppertree_seq_wf); broadcast use kill_container_retire_eof_subtree_empty; };
@@ -91,7 +91,7 @@ pub(crate) proof fn kill_container_retire_eof_pcid_counters(
     pcid_allocator_pcid_counters_wf_at(pre.pcid_allc_mp, pre.pcid_counters_mp, retired_allocator);
     assert(pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_free_stack_wf); reveal(pcid_allocator_pcid_counters_wf); };
     assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by { reveal(process_pcid_counter_wf); reveal(container_process_wf); reveal(container_pcid_allocator_wf); reveal(pcid_allocator_pcid_counters_wf); };
-    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); reveal(container_thread_wf); reveal(container_pcid_allocator_wf); reveal(pcid_allocator_pcid_counters_wf); };
+    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); reveal(container_thread_wf); reveal(pcid_allocator_pcid_counters_wf); };
 }
 
 /// Retiring the container, which owns no thread, endpoint, or indirect thread, keeps the thread and endpoint links to
