@@ -360,6 +360,74 @@ class TimingToolsTest(unittest.TestCase):
         self.assertEqual(
             list((self.root / '.verus-log').glob('quant-profile.*')), [])
 
+    def test_theorem_driver_lanes_shared_target_dirs_summary_and_status(self):
+        crates = {'noninterference': 'verify-ni.sh', 'liveness': 'verify-liveness.sh',
+                  'usermem': 'verify-usermem.sh', 'deadlockfree': 'verify-deadlockfree.sh',
+                  'pagesafety': 'verify-pagesafety.sh'}
+        for crate, script in crates.items():
+            (self.root / crate).mkdir()
+            shutil.copy2(ROOT / crate / script, self.root / crate / script)
+            shutil.copy2(ROOT / crate / 'Cargo.lock', self.root / crate / 'Cargo.lock')
+        shutil.copy2(ROOT / 'verify-theorems.sh', self.root / 'verify-theorems.sh')
+        calls = self.root / 'calls.jsonl'
+        backend = self.root / 'verus/source/target-verus/release/cargo-verus'
+        backend.parent.mkdir(parents=True)
+        backend.write_text(
+            '#!/usr/bin/env python3\nimport json, os, pathlib, sys\n'
+            'crate = pathlib.Path.cwd().name\n'
+            'with open(os.environ["TEST_CALLS"], "a") as f:\n'
+            '    f.write(json.dumps({"crate": crate, "argv": sys.argv[1:]}) + "\\n")\n'
+            'if os.environ.get("TEST_CACHED") == crate:\n'
+            '    sys.exit(0)\n'
+            'roots = {"noninterference": ["veriflat_u_facts", "veriflat_noninterference"]}.get(crate, [crate])\n'
+            'errors = 1 if os.environ.get("TEST_FAIL") == crate else 0\n'
+            'for root in roots:\n'
+            '    print(f"    Checking {root} v0.1.0 (x)", file=sys.stderr)\n'
+            '    print(f"verification results:: 7 verified, {errors} errors")\n'
+            '    print("            total smt-init:     1 ms,     10 rlimit (2 threads)")\n'
+            '    print("            total smt-run:      5 ms,    100 rlimit (2 threads)")\n'
+            'sys.exit(1 if errors else 0)\n')
+        backend.chmod(0o755)
+        env = {**os.environ, 'TEST_CALLS': str(calls), 'TMPDIR': str(self.captures)}
+
+        def target_dirs():
+            records = [json.loads(line) for line in calls.read_text().splitlines()]
+            return {r['crate']: r['argv'][r['argv'].index('--target-dir') + 1] for r in records}, records
+
+        result = subprocess.run([str(self.root / 'verify-theorems.sh'), '--jobs', '3', '--', '--time-expanded'],
+                                text=True, capture_output=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        dirs, records = target_dirs()
+        self.assertEqual(dirs['liveness'], str(self.root / 'target/theorems'))
+        self.assertEqual(dirs['deadlockfree'], dirs['liveness'])
+        self.assertEqual(dirs['pagesafety'], dirs['liveness'])
+        self.assertEqual(dirs['noninterference'], str(self.root / 'target/theorems-lane1'))
+        self.assertEqual(dirs['usermem'], str(self.root / 'target/theorems-lane2'))
+        self.assertTrue(all(r['argv'][-1] == '--time-expanded' for r in records))
+        self.assertIn('veriflat_u_facts 7 verified, 0 errors, rlimit 110; '
+                      'veriflat_noninterference 7 verified, 0 errors, rlimit 110', result.stdout)
+        self.assertRegex(result.stdout, r'pagesafety +ok .* 7 verified, 0 errors, rlimit 110')
+        self.assertNotIn('warning', result.stderr)
+        self.assertEqual(list(self.captures.iterdir()), [])
+
+        calls.unlink()
+        result = subprocess.run([str(self.root / 'verify-theorems.sh'), '--jobs', '1'], text=True,
+                                capture_output=True, env={**env, 'TEST_FAIL': 'pagesafety', 'TEST_CACHED': 'usermem'})
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(set(target_dirs()[0].values()), {str(self.root / 'target/theorems')})
+        self.assertRegex(result.stdout, r'pagesafety +FAILED .* 7 verified, 1 errors')
+        self.assertRegex(result.stdout, r'usermem +cached ')
+        self.assertRegex(result.stdout, r'liveness +ok ')
+
+        lock = self.root / 'usermem/Cargo.lock'
+        lock.write_text(lock.read_text().replace('version = "1.0.27"', 'version = "1.0.28"'))
+        result = subprocess.run([str(self.root / 'verify-theorems.sh'), '--jobs', '1'], text=True,
+                                capture_output=True, env=env)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn('usermem/Cargo.lock pins other registry versions', result.stderr)
+        self.assertEqual(subprocess.run([str(self.root / 'verify-theorems.sh'), '--jobs', '4'],
+                                        capture_output=True).returncode, 2)
+
 
 if __name__ == '__main__':
     unittest.main()

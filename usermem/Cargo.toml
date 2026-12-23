@@ -1,6 +1,7 @@
 # User-memory model over the kernel's user-visible step specifications: physical memory, per-cpu store buffers, loads, and
 # device writes around the noninterference crate's `labeled_step`. This is its own Cargo workspace and is excluded from the
-# kernel workspace, so neither `verify-workspace.sh`, `verify-pipeline.sh`, nor the monolith verifies it. Run `usermem/verify-usermem.sh`.
+# kernel workspace, so neither `verify-workspace.sh`, `verify-pipeline.sh`, nor the monolith verifies it. Run `usermem/verify-usermem.sh`,
+# or all five theorem crates with `verify-theorems.sh` at the repository root.
 [workspace]
 members = ["."]
 

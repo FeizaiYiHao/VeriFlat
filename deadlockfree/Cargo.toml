@@ -1,6 +1,7 @@
 # Lock-order deadlock freedom over the kernel's `KernelK` and `LocalContext`. This is its own Cargo workspace and not a
 # member of the kernel workspace, so neither `verify-workspace.sh`, `verify-pipeline.sh`, nor the monolith verifies it.
-# Run `deadlockfree/verify-deadlockfree.sh`.
+# Run `deadlockfree/verify-deadlockfree.sh`,
+# or all five theorem crates with `verify-theorems.sh` at the repository root.
 [workspace]
 members = ["."]
 

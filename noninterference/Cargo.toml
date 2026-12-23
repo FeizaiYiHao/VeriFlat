@@ -1,7 +1,8 @@
 # Noninterference proof over the kernel's user-visible step specifications.
 # This is its own Cargo workspace and is excluded from the kernel workspace, so
 # neither `verify-workspace.sh`, `verify-pipeline.sh`, nor the monolith verifies
-# it. Run `noninterference/verify-ni.sh`.
+# it. Run `noninterference/verify-ni.sh`,
+# or all five theorem crates with `verify-theorems.sh` at the repository root.
 [workspace]
 members = [".", "u_facts"]
 
