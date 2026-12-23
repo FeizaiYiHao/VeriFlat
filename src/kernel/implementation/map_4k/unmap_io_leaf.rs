@@ -261,7 +261,6 @@ pub fn remove_io_4k_mapping(
     }
     let index = io_leaf_function_entry(krnl, pagetable, addr, Ghost((va, PageSize::SZ4k)), Tracked(&*lctx), pagetable_perm);
     let (l2_ptr, l1_ptr) = unmap_4k_leaf_table_ptrs(krnl, pagetable, va, indices, Tracked(&*lctx), pagetable_perm);
-    proof { old(krnl).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable); }
     pagetable_map_unmap_4k_kernel(&mut krnl.pt_mp, Tracked(krnl.pt_lower.borrow_mut()), pagetable, indices, l2_ptr, l1_ptr, Tracked(window_perm), Tracked(&mut *lctx), pagetable_perm);
     pagetable_map_update_pci_mapping(&mut krnl.pt_mp, Tracked(krnl.pt_lower.borrow()), pagetable, index, Ghost((va, PageSize::SZ4k)), false, Tracked(&*lctx), pagetable_perm);
     proof {
@@ -350,14 +349,13 @@ pub fn remove_io_2m_mapping(
         assert(indices.0 == spec_v2l4index(va) && indices.1 == spec_v2l3index(va) && indices.2 == spec_v2l2index(va) && window_of(va).va == va) by {
             broadcast use spec_va_2m_valid_index_roundtrip;
         };
-        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
         c.wf_mapping_2m_at(indices.0, indices.1, indices.2);
         c.spec_resolve_mapping_2m_l2_some_implies_spec_nonempty_2m_l2_eq(indices.0, indices.1, indices.2);
         pagetable_pci_mappings_wf_present_2m_at(krnl.pci_bars.view(), krnl.pt_mp, krnl.pt_lower.view(), pagetable, va);
         pagetable_window_typed_lock_map_aligned_at(krnl.pt_mp, krnl.pt_lower.view(), lctx.pagetable_window_lock_map(), lctx.pagetable_lock_map(), lctx.thread_id(), pagetable, window_of(va));
     }
     let index = io_leaf_function_entry(krnl, pagetable, addr, Ghost((va, PageSize::SZ2m)), Tracked(&*lctx), pagetable_perm);
-    proof { old(krnl).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable); }
     pagetable_map_unmap_2m_kernel(&mut krnl.pt_mp, Tracked(krnl.pt_lower.borrow_mut()), pagetable, (indices.0, indices.1, indices.2), l2_ptr, Tracked(window_perm), Tracked(&mut *lctx),
         pagetable_perm);
     pagetable_map_update_pci_mapping(&mut krnl.pt_mp, Tracked(krnl.pt_lower.borrow()), pagetable, index, Ghost((va, PageSize::SZ2m)), false, Tracked(&*lctx), pagetable_perm);

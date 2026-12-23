@@ -111,7 +111,6 @@ pub(super) fn reclaim_dangling_thread_commit(
         thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp);
         thread_objects_wf_at(krnl.thrd_mp, dangling_ptr); thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, dangling_ptr);
         page_ptr_valid_implies_page_index_valid(); page_array_wf_implies_page_array_inv(krnl.pg_arr); page_array_wf_at(krnl.pg_arr, pg_idx);
-        krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), dangling_ptr);
         kernel_inv_implies_container_allocator_4k_quota_bounded(&*krnl, owner);
         allocator_objects_wf_at(krnl.allc_4k_mp, allc_ptr);
         assert(!krnl.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().contains(dangling_ptr)) by { allocator_4k_free_lists_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allc_ptr, cpu_id, dangling_ptr); };
@@ -262,6 +261,5 @@ pub(super) fn reclaim_dangling_thread_drain_full_cache(
             assert(lctx.allocator_global_pool_4k_lock_map() =~= old(lctx).allocator_global_pool_4k_lock_map());
         }
     }
-    proof { allocator_objects_wf_at(krnl.allc_4k_mp, allc_ptr); }
 }
 } // verus!

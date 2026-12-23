@@ -184,7 +184,7 @@ fn clear_caller_4k_range_present(
 {
     let ghost prc_ptr = krnl.thrd_mp.spec_index(caller_ptr).view().owning_prc;
     assert(held_containers_unchanged(krnl.ctn_mp, krnl.ctn_mp, lctx) && held_processes_unchanged(krnl.prc_mp, krnl.prc_mp, lctx)) by { held_kernel_objects_unchanged_reflexive(krnl, lctx); };
-    assert(krnl.thrd_mp.spec_index(thrd_ptr).inv() && !thread_is_dangling(krnl.thrd_mp.spec_index(thrd_ptr))) by { thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); };
+    assert(krnl.thrd_mp.spec_index(thrd_ptr).inv() && !thread_is_dangling(krnl.thrd_mp.spec_index(thrd_ptr))) by { thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); };
     assert(krnl.prc_mp.dom().contains(prc_ptr) && !krnl.prc_mp.spec_index(prc_ptr).view().zombie && krnl.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable
         && krnl.pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr) by { process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr); };
     proof { va_range_2m_windows_contains_window_of_first_n_pages(*range, range.len as int); held_threads_unchanged_except_for_unchanged_except(krnl.thrd_mp, krnl.thrd_mp, lctx, thrd_ptr); }

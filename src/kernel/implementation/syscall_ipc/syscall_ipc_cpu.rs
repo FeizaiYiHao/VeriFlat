@@ -475,7 +475,7 @@ verus! {
         proof {
             assert(krnl.cpu_arr.inv() && krnl.cpu_set_mp.perms_wf() && krnl.cpu_set_mp.spec_index(source_cpu_set).inv() && krnl.cpu_set_mp.spec_index(target_cpu_set).inv()) by {
                 cpu_array_wf_implies_array_inv(krnl.cpu_arr, krnl.dflt_pt.view());
-                cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), transfer_cpu_id); cpu_set_objects_wf_implies_map_perms_wf(krnl.cpu_set_mp);
+                cpu_set_objects_wf_implies_map_perms_wf(krnl.cpu_set_mp);
                 cpu_set_objects_wf_at(krnl.cpu_set_mp, source_cpu_set); cpu_set_objects_wf_at(krnl.cpu_set_mp, target_cpu_set);
             };
         }

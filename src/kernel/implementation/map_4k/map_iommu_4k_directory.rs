@@ -147,7 +147,6 @@ pub fn install_staged_4k_iommu_table_page(
     };
     proof {
         iommu_table_objects_wf_implies_map_perms_wf(krnl.it_mp); iommu_table_objects_wf_at(krnl.it_mp, iommu_table_ptr);
-        krnl.it_mp.typed_lock_map_aligned_write_at(lctx.iommu_table_lock_map(), lctx.thread_id(), iommu_table_ptr);
     }
 
     let parent_page_map_ptr;

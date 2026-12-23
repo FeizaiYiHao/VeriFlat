@@ -768,7 +768,6 @@ fn kill_container_move_cpu_commit(
         container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, ctn_ptr, cpu_i); container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, owner_ptr, cpu_i);
         cpu_array_wf_implies_array_inv(krnl.cpu_arr, krnl.dflt_pt.view()); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_i);
         thread_cpu_wf_killed_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_i);
-        container_cpu_offline_flags_wf_container_at(krnl.ctn_mp, krnl.cpu_offline_mp, ctn_ptr);
         cpu_offline_flags_wf_implies_perms_wf(krnl.cpu_offline_mp, krnl.cpu_arr); cpu_offline_flags_wf_at(krnl.cpu_offline_mp, krnl.cpu_arr, flags_ptr);
         assert(lctx.lock_entry_contains(krnl.cpu_arr.lock_id_by_index(cpu_i), KernelObjId::Cpu(cpu_i))) by { reveal(LockedArray::typed_lock_map_aligned); };
         assert(krnl.cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_i).view().wlocked_by(&*lctx)) by { reveal(UnLockedMap::typed_flag_lock_map_aligned); };

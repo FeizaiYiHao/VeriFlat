@@ -48,7 +48,7 @@ proof fn cpu_online_child_eof_process_management_inv(pre: KernelK, post: KernelK
     ensures post.process_management_inv(),
 {
     reveal(cpu_online_child_eof_transition_framing);
-    assert(post.process_management_inv()) by { reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); reveal(container_cpu_wf); reveal(process_cpu_wf); reveal(thread_cpu_wf); reveal(cpu_array_wf); reveal(cpu_set_kill_mark_wf); };
+    assert(post.process_management_inv()) by { reveal(container_cpu_set_wf); reveal(container_cpu_wf); reveal(process_cpu_wf); reveal(thread_cpu_wf); reveal(cpu_array_wf); reveal(cpu_set_kill_mark_wf); };
 }
 
 /// Closes every kernel invariant after the online commit from the entry invariants, the summary, and the

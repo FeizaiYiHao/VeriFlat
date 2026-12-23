@@ -56,7 +56,7 @@ pub proof fn kernel_inv_implies_container_allocator_2m_quota_bounded(krnl: &Kern
     let threads = krnl.ctn_mp.spec_index(owner).view_ghost().owned_thrds.view();
     reveal(container_allocator_wf);
     assert(allocator.quota.view().value <= allocator.total_free_pgs.view()) by {
-        reveal(container_allocator_quota_sum_2m_wf); reveal(container_thread_wf); reveal(process_objects_wf); reveal(thread_objects_wf);
+        reveal(container_allocator_quota_sum_2m_wf); reveal(container_thread_wf); reveal(thread_objects_wf);
         nonneg_members_implies_process_effective_quota_2m_fold_sum_nonneg(krnl.ctn_mp.spec_index(owner).view_ghost().owned_prcs.view(), krnl.prc_mp);
         let effective = |t: RwLockThreadPtr| thread_effective_quota_2m(krnl.thrd_mp.spec_index(t));
         assert((|sum: int, t: RwLockThreadPtr| sum + effective(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + thread_effective_quota_2m(krnl.thrd_mp.spec_index(t)))
@@ -68,7 +68,7 @@ pub proof fn kernel_inv_implies_container_allocator_2m_quota_bounded(krnl: &Kern
         allocator_objects_wf_at(krnl.allc_2m_mp, allc_ptr);
         reveal(allocator_free_page_ptrs_wf);
         assert(allocator.global_pool.view().len() <= NUM_PAGES * 4096) by {
-            reveal(LinkedList::value_list_unique); allocator.global_pool.view().linked_list.wf_implies_view_len_eq_len();
+            allocator.global_pool.view().linked_list.wf_implies_view_len_eq_len();
             seq_unique_bounded_usize_len(allocator.global_pool.view().view(), (NUM_PAGES * 4096) as usize);
         };
         assert(allocator.cpu_caches.view().fold_left(0int, |sum: int, cache: LockCell<AllocatorCache<ALLOCATOR_SIZE_2M>, (), (), NO_KILL_STATE>| sum + cache.view().linked_list.len()) <= NUM_CPUS * ALLOCATOR_MAX_WATERMARK) by {

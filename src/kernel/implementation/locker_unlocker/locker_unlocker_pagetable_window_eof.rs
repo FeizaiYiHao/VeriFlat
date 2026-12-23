@@ -115,7 +115,7 @@ proof fn lock_pagetable_window_eof_page_tables(pre: KernelK, post: KernelK, root
     };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
-        pagetable_lock_op_implies_pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, pre.pt_lower.view(), root); reveal(process_emptied_tables_wf); reveal(process_pagetable_wf);
+        pagetable_lock_op_implies_pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, pre.pt_lower.view(), root); reveal(process_emptied_tables_wf);
     };
 }
 
@@ -245,7 +245,7 @@ proof fn unlock_pagetable_window_eof_page_tables(pre: KernelK, post: KernelK, ro
     };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
-        pagetable_lock_op_implies_pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, pre.pt_lower.view(), root); reveal(process_emptied_tables_wf); reveal(process_pagetable_wf);
+        pagetable_lock_op_implies_pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, pre.pt_lower.view(), root); reveal(process_emptied_tables_wf);
     };
 }
 

@@ -100,7 +100,7 @@ pub fn reclaim_nonempty_1g_page(
     let pg_idx = page_ptr2page_index(pg_ptr);
     proof { page_ptr_valid_implies_page_index_valid(); }
     let Tracked(page_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));
-    proof { page_array_wf_implies_page_array_inv(krnl.pg_arr); page_array_wf_at(krnl.pg_arr, pg_idx); }
+    proof { page_array_wf_implies_page_array_inv(krnl.pg_arr); }
     let page = krnl.pg_arr.borrow_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(&*lctx), Tracked(&page_perm));
     let ghost old_page_lock_id = krnl.pg_arr.lock_id_by_index(pg_idx);
     if page.ref_count > 1 {
@@ -229,7 +229,7 @@ fn reclaim_last_nonempty_1g_mapping(
         let thread_owner = thread.owning_ctn;
         container_process_page_pagetable_wf_at(krnl.ctn_mp, krnl.prc_mp, krnl.pt_mp, krnl.pg_arr, pg_idx, pagetable, va);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, thread.owning_prc);
-        container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_thread_wf_uppertree_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_objects_wf_at(krnl.ctn_mp, thread_owner);
+        container_thread_wf_uppertree_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_objects_wf_at(krnl.ctn_mp, thread_owner);
         container_subtree_set_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, thread_owner);
         assert(krnl.allc_1g_mp.dom().contains(allc_ptr)) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner); };
     }
@@ -326,7 +326,7 @@ pub fn remove_nonempty_1g_mapping_without_free(krnl: &mut KernelK, pagetable: Rw
     let pg_idx = page_ptr2page_index(pg_ptr);
     let l4i = v2l4index(va);
     let l3i = v2l3index(va);
-    proof { spec_va_1g_valid_index_roundtrip(va); page_ptr_valid_implies_page_index_valid(); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); }
+    proof { spec_va_1g_valid_index_roundtrip(va); page_ptr_valid_implies_page_index_valid(); }
     assert(krnl.pg_arr.inv() && krnl.pg_arr.spec_index(pg_idx).view().is_init() && krnl.pg_arr.spec_index(pg_idx).view().view().inv()) by { page_array_wf_implies_page_array_inv(krnl.pg_arr); page_array_wf_at(krnl.pg_arr, pg_idx); };
     let ghost old_page_lock_id = krnl.pg_arr.lock_id_by_index(pg_idx);
     {

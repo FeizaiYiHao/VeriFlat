@@ -80,7 +80,6 @@ pub fn remove_iommu_4k_mapping_without_free(
     iommu_table_map_unmap_4k_kernel(&mut krnl.it_mp, iommu_table, indices, l1_ptr, Tracked(&mut *lctx), iommu_table_perm);
     proof {
         lctx.update_lock_id(KernelObjId::Page(pg_idx), old_page_lock_id, krnl.pg_arr.lock_id_by_index(pg_idx));
-        old(krnl).it_mp.typed_lock_map_aligned_write_at(old(lctx).iommu_table_lock_map(), old(lctx).thread_id(), iommu_table);
         assert(remove_iommu_4k_mapping_without_free_eof_transition_framing(*old(krnl), *krnl, iommu_table, spec_index2va(indices), pg_ptr)) by { reveal(remove_iommu_4k_mapping_without_free_eof_transition_framing); };
         remove_iommu_4k_mapping_without_free_eof(*old(krnl), *krnl, iommu_table, spec_index2va(indices), pg_ptr, was_present);
     }

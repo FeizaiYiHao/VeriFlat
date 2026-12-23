@@ -144,7 +144,7 @@ pub proof fn owned_2m_all_ptrs_belong_to_container(krnl: &KernelK, head: PageInd
 {
     assert(krnl.ctn_mp.dom().contains(ctn_ptr)) by { reveal(container_owned_pages_wf); };
     assert(page_2m_all_ptrs(head).subset_of(krnl.ctn_mp.spec_index(ctn_ptr).view().owned_pgs.view())) by {
-        reveal(hugepage_2m_wf); reveal(container_owned_pages_wf); broadcast use page_2m_ptr_prefix_member_bounds;
+        reveal(container_owned_pages_wf); broadcast use page_2m_ptr_prefix_member_bounds;
         page_ptr_roundtrip();
     };
 }

@@ -405,7 +405,7 @@ pub proof fn kernel_thread_quota_1g_progress_and_1g_mapping_added_pagetable_wloc
     if pre.thrd_mp.dom().contains(thrd_ptr) { kernel_thread_projection_at(pre, thrd_ptr); } if post.thrd_mp.dom().contains(thrd_ptr) { kernel_thread_projection_at(post, thrd_ptr); }
     assert(pre.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
     assert(pre.prc_mp.dom().contains(prc_ptr) && !pre.prc_mp.spec_index(prc_ptr).view().zombie && pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr) by {
-        reveal(process_cpu_wf); reveal(process_pagetable_wf); reveal(process_objects_wf);
+        reveal(process_cpu_wf); reveal(process_objects_wf);
     };
     assert(post_u.prc_mp.spec_index(prc_ptr).pt == Some(new_pagetable)) by {
         assert_maps_equal!(whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).to_u(post.pt_mp.spec_index(pagetable_ptr).lock_state_u()).mapping_1g, new_pagetable.mapping_1g);
@@ -414,7 +414,7 @@ pub proof fn kernel_thread_quota_1g_progress_and_1g_mapping_added_pagetable_wloc
     kernel_container_maps_unchanged_implies_u_container_map(pre, post);
     assert_maps_equal!(post_u.prc_mp, pre_u.prc_mp.insert(prc_ptr, ProcessU { pt: Some(new_pagetable), ..process }), p => {
         if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(pre, p); } if post.prc_mp.dom().contains(p) { kernel_process_projection_at(post, p); }
-        reveal(process_pagetable_wf); reveal(process_objects_wf);
+        reveal(process_pagetable_wf);
     });
     assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp.insert(thrd_ptr, ThreadU {
         quota_1g: post.thrd_mp.spec_index(thrd_ptr).view().quota_1g,

@@ -242,9 +242,8 @@ pub(super) fn thread_exit_reclaim_flush(
         };
         assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable) == whole_pagetable(flush_k.pt_mp, flush_k.pt_lower.view(), pagetable)) by {
             old(krnl).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable);
-            pagetable_lower_backup_wf_at(flush_k.pt_mp, flush_k.pt_lower.view(), pagetable); pagetable_lower_backup_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
+            pagetable_lower_backup_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
         };
-        pagetable_objects_wf_at(krnl.pt_mp, pagetable);
         reveal(kernel_steps_prefix_unchanged);
     }
 }
@@ -476,10 +475,10 @@ pub(super) fn thread_exit_reclaim_unmap_leaves(
     proof {
         refund_unmap_2m_steps_from_k(steps.view(), refund_2m_before.len() as int, refunds, posts, &refund_2m_k, &refund_2m_lctx, thrd_ptr, refunds.len() as int);
         assert(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view() =~= entry_k.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view()) by {
-            thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_objects_wf_at(old(krnl).thrd_mp, thrd_ptr);
+            thread_objects_wf_at(old(krnl).thrd_mp, thrd_ptr);
         };
         assert(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view() =~= entry_k.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view()) by {
-            thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_objects_wf_at(old(krnl).thrd_mp, thrd_ptr);
+            thread_objects_wf_at(old(krnl).thrd_mp, thrd_ptr);
         };
         thread_exit_trace_from_refund(&*steps, refund_2m_before, start, pre, cpu_id, thrd_ptr, prc_ptr, ctn_ptr, &refund_2m_k, root);
     }
@@ -489,13 +488,13 @@ pub(super) fn thread_exit_reclaim_unmap_leaves(
     proof {
         refund_unmap_1g_steps_from_k(steps.view(), refund_1g_before.len() as int, refunds, posts, &refund_1g_k, &refund_1g_lctx, thrd_ptr, refunds.len() as int);
         assert(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view() =~= entry_k.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view()) by {
-            thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_objects_wf_at(old(krnl).thrd_mp, thrd_ptr);
+            thread_objects_wf_at(old(krnl).thrd_mp, thrd_ptr);
         };
         assert(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view() =~= entry_k.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view()) by {
-            thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_objects_wf_at(old(krnl).thrd_mp, thrd_ptr);
+            thread_objects_wf_at(old(krnl).thrd_mp, thrd_ptr);
         };
         assert(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view() =~= entry_k.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view()) by {
-            thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_objects_wf_at(old(krnl).thrd_mp, thrd_ptr);
+            thread_objects_wf_at(old(krnl).thrd_mp, thrd_ptr);
         };
         thread_exit_trace_from_refund(&*steps, refund_1g_before, start, pre, cpu_id, thrd_ptr, prc_ptr, ctn_ptr, &refund_1g_k, root);
         assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable) == whole_pagetable(reclaimed_k.pt_mp, reclaimed_k.pt_lower.view(), pagetable)) by {
@@ -880,7 +879,7 @@ pub(super) fn thread_exit_reclaim_iommu_leaves(
     proof {
         refund_unmap_4k_steps_from_k(steps.view(), refund_before.len() as int, refunds, posts, &refund_k, &refund_lctx, thrd_ptr, refunds.len() as int);
         assert(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view() =~= entry_k.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view()) by {
-            thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_objects_wf_at(old(krnl).thrd_mp, thrd_ptr);
+            thread_objects_wf_at(old(krnl).thrd_mp, thrd_ptr);
         };
         thread_exit_trace_from_refund(&*steps, refund_before, start, pre, cpu_id, thrd_ptr, prc_ptr, ctn_ptr, &refund_k, root);
     }

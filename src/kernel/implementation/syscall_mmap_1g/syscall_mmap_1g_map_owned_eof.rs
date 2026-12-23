@@ -469,7 +469,7 @@ proof fn map_owned_1g_page_eof_process_tables(pre: KernelK, post: KernelK, pg_pt
     };
     assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { reveal(process_pagetable_wf); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
-        reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, thrd_ptr);
+        reveal(process_emptied_tables_wf); process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, thrd_ptr);
         process_objects_wf_at(pre.prc_mp, pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc);
         process_emptied_threads_wf_at(pre.prc_mp, pre.thrd_mp, pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc, thrd_ptr);
     };
@@ -530,7 +530,7 @@ proof fn map_owned_1g_page_eof_page_owners(pre: KernelK, post: KernelK, pg_ptr: 
     ensures page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr),
 {
     reveal(map_owned_1g_page_eof_transition_framing);
-    broadcast use thread_staged_pages_wf_page_at; reveal(page_object_owner_wf); reveal(container_owned_pages_wf);
+    broadcast use thread_staged_pages_wf_page_at; reveal(page_object_owner_wf);
 }
 
 /// The thread trades its staged 1G page for one unit of 1G quota, so its effective quota and every quota sum stay.

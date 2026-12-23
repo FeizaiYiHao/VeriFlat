@@ -563,7 +563,7 @@ proof fn boot_layout_implies_process_object_pages_owner_wf(
         process_iommu_table_wf(krnl.prc_mp, krnl.it_mp),
     ensures
         process_object_pages_owner_wf(krnl.prc_mp, krnl.pt_mp, krnl.it_mp, krnl.pg_arr),
-{ reveal(process_object_pages_owner_wf); reveal(boot_page_array_ready); reveal(process_pages_wf); reveal(pagetable_pages_wf); reveal(iommu_table_pages_wf); reveal(process_pagetable_wf); reveal(process_iommu_table_wf); }
+{ reveal(process_object_pages_owner_wf); reveal(boot_page_array_ready); reveal(pagetable_pages_wf); reveal(iommu_table_pages_wf); reveal(process_pagetable_wf); reveal(process_iommu_table_wf); }
 
 proof fn boot_layout_implies_iommu_table_pages_wf(
     krnl: &KernelK, layout: BootKernelLayout, page_array: PageLockedArray, cpu_page_closure: Set<PagePtr>,
@@ -584,6 +584,7 @@ proof fn boot_layout_implies_iommu_table_pages_wf(
 proof fn boot_layout_implies_thread_scheduler_wf(krnl: &KernelK, layout: BootKernelLayout, scheduler_node_addr: usize)
     requires
         krnl.ctn_mp.spec_index(layout.root_ctn).view_rodata().view().sched_ptr == layout.sched_ptr,
+        krnl.ctn_mp.dom().contains(layout.root_ctn),
         krnl.thrd_mp.dom() =~= set![layout.root_thrd],
         krnl.thrd_mp.spec_index(layout.root_thrd).view().state == (ThreadState::SCHEDULED { cpu_id: 0 }),
         krnl.thrd_mp.spec_index(layout.root_thrd).view().owning_ctn == layout.root_ctn,

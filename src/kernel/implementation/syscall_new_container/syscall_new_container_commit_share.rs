@@ -226,7 +226,7 @@ pub(super) fn commit_new_container_share_and_finish(
                 &&& endpoint_lock_perm->Some_0.token() == krnl.edp_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
             }) by { endpoint_objects_wf_at(krnl.edp_mp, edp_ptr); };
             assert(krnl.thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.wf() && krnl.thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.spec_index(edp_idx) == Some(edp_ptr)) by {
-                thread_objects_wf_at(krnl.thrd_mp, current_thrd_ptr); thread_endpoint_descriptors_wf_endpoint_at(krnl.thrd_mp, krnl.edp_mp, edp_ptr, current_thrd_ptr, edp_idx);
+                thread_endpoint_descriptors_wf_endpoint_at(krnl.thrd_mp, krnl.edp_mp, edp_ptr, current_thrd_ptr, edp_idx);
             };
         }
     }

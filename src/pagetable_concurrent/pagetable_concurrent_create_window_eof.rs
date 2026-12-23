@@ -69,8 +69,6 @@ impl WholePageTable {
                     ==> post.spec_resolve_mapping_l2(l4i, l3i, l2i) is Some,
     {
         reveal(WholePageTable::create_entry_l2_eof_transition_framing);
-        reveal(PageTableHigher::wf_l4);
-        reveal(WholePageTable::l3_links_l2_wf);
     }
 }
 } // verus!

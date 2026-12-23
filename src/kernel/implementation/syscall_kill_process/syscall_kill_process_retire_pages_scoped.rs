@@ -125,13 +125,10 @@ pub(crate) fn kill_retire_next_table_page_scoped(
     let ghost snap_lctx = *lctx;
     let ghost before = steps.view();
     proof {
-        process_objects_wf_at(krnl.prc_mp, target);
         if iommu {
             process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, target);
-            iommu_table_pages_wf_closure_page_at(krnl.it_mp, krnl.pg_arr, table, pg_ptr);
         } else {
             process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target);
-            pagetable_pages_wf_closure_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, table, pg_ptr);
         }
         assert(owner == origin) by { process_object_pages_owner_wf_at(krnl.prc_mp, krnl.pt_mp, krnl.it_mp, krnl.pg_arr, page_ptr2page_index(pg_ptr)); };
     }

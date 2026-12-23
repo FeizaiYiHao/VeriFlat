@@ -521,7 +521,7 @@ pub(super) fn prepare_new_container_backing_pages(
         page_ptr_seq_indices_excludes_page(funding_pages, cpu_set_page); page_ptr_seq_indices_excludes_page(funding_pages, process_page);
         page_ptr_seq_indices_excludes_page(funding_pages, pagetable_page); page_ptr_seq_indices_excludes_page(funding_pages, l4_page);
         page_ptr_seq_indices_excludes_page(funding_pages, thread_page);
-        page_array_wf_at(*pages, container_head); page_array_wf_at(*pages, pcid_allocator_head);
+        page_array_wf_at(*pages, pcid_allocator_head);
     }
     let (Tracked(container_perm), Tracked(pcid_allocator_perm)) = retype_new_container_owned_2m_pages(
         pages, child_ctn_ptr, container_page, pcid_allocator_page, Ghost(pool_page_locks), Tracked(lctx), Tracked(container_page_lock_perm),

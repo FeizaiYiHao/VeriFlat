@@ -129,12 +129,13 @@ pub proof fn pagetable_table_stale_cpus_only_when_wlocked_at(pt_mp: PageTableLoc
         !(pt_mp.spec_index(pt_ptr).locking_thread() is Write) ==> pt_mp.spec_index(pt_ptr).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
 { reveal(pagetable_table_stale_cpus_only_when_wlocked); }
 
+// Proof dependency (confirmed): process_pagetable_wf where a process is retired (kill_retire_eof_table_matches).
 /// A page table that is not write-locked hides no user L4 entry, and no L3 entry under one, unless its process is in
 /// state TablesEmptied or Zombie: every such entry with the present or kernel_present bit set has its present bit set. Kill and
-/// thread_exit hide these entries under the write lock.
+/// thread_exit hide these entries under the write lock. Every table's process is in the process map.
 #[verifier::opaque]
 pub open spec fn pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(pt_mp: PageTableLockedMap, prc_mp: ProcessLockedMap) -> bool {
-    forall|pt: RwLockPageTableRoot|
+    &&& forall|pt: RwLockPageTableRoot|
         #![trigger pt_mp.spec_index(pt).locking_thread()]
         pt_mp.dom().contains(pt)
             && !(pt_mp.spec_index(pt).locking_thread() is Write)
@@ -142,6 +143,10 @@ pub open spec fn pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(pt_
             && !(prc_mp.spec_index(pt_mp.spec_index(pt).view().higher.prc_ptr).view().state.view() is Zombie)
             ==>
             pt_mp.spec_index(pt).view().higher.no_hidden_user_l4_l3_entries()
+    // A table's process is in the process map (process_pagetable_wf states it too).
+    &&& forall|pt: RwLockPageTableRoot|
+        #![trigger pt_mp.spec_index(pt).view().higher.prc_ptr]
+        pt_mp.dom().contains(pt) ==> prc_mp.dom().contains(pt_mp.spec_index(pt).view().higher.prc_ptr)
 }
 
 pub proof fn pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied_at(pt_mp: PageTableLockedMap, prc_mp: ProcessLockedMap, pt_ptr: RwLockPageTableRoot)

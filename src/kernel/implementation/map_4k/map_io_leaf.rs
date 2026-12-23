@@ -95,7 +95,6 @@ pub fn install_io_4k_mapping(
         assert(spec_v2l4index(window_of(va).va) == indices.0 && spec_v2l3index(window_of(va).va) == indices.1 && spec_v2l2index(window_of(va).va) == indices.2) by {
             broadcast use spec_va_2m_valid_index_roundtrip; spec_index2va_injective();
         };
-        old(krnl).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable);
     }
     pagetable_map_insert_4k_wlocked(&mut krnl.pt_mp, Tracked(krnl.pt_lower.borrow_mut()), pagetable, indices, l2_ptr, l1_ptr, entry, Tracked(window_perm), Tracked(&mut *lctx), pagetable_perm);
     let ghost mid = *krnl;
@@ -208,7 +207,6 @@ pub fn install_io_2m_mapping(
                 pci_bar_pages_unavailable_wf_at(bars, krnl.pg_arr, page_ptr2page_index(entry.addr));
             }
         };
-        old(krnl).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable);
     }
     pagetable_map_insert_2m_wlocked(&mut krnl.pt_mp, Tracked(krnl.pt_lower.borrow_mut()), pagetable, (indices.0, indices.1, indices.2), l2_ptr, entry, Tracked(window_perm), Tracked(&mut *lctx),
         pagetable_perm);

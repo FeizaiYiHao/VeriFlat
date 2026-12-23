@@ -131,17 +131,15 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
     hide(Set::is_empty);
     proof {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
-        pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
-        krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
     }
     let (l2_ptr, l1_ptr) = hide_empty_l1_in_window_wlocked(krnl, pagetable, va, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(pagetable_perm), Tracked(window_perm));
     proof {
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl);
         krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
         assert(krnl.thrd_mp.spec_index(thrd_ptr).inv() && !thread_is_dangling(krnl.thrd_mp.spec_index(thrd_ptr))) by {
-            thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
+            thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
         };
-        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr);
+        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
     }
     let ghost flush_before = steps.view();
@@ -152,9 +150,9 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
     proof {
         current_process_tlb_flush_steps_from_k(steps.view(), flush_before.len() as int, snaps, &flush_entry, &flush_lctx, cpu_id, thrd_ptr, pagetable, ctn_ptr, pcid, snaps.len() as int);
         assert(krnl.thrd_mp.spec_index(thrd_ptr).inv() && !thread_is_dangling(krnl.thrd_mp.spec_index(thrd_ptr))) by {
-            thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
+            thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
         };
-        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr);
+        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
     }
     let ghost flushed_before = steps.view();
     let ghost flushed_snap = steps.snapshot_k();
@@ -165,7 +163,6 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
     let ghost flushed_k = *krnl;
     proof {
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
-        krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
     }
     let ghost flushed_steps_snap = *steps;
     let ghost reclaim_before = steps.view();
@@ -173,11 +170,9 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
         Tracked(pagetable_perm), Tracked(window_perm));
     proof {
         assert(mid.thrd_mp.spec_index(thrd_ptr).inv() && !thread_is_dangling(mid.thrd_mp.spec_index(thrd_ptr))) by {
-            thread_objects_wf_at(mid.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(mid.thrd_mp, mid.cpu_arr, cpu_id);
+            thread_objects_wf_at(mid.thrd_mp, thrd_ptr);
         };
-        process_thread_wf_thread_at(mid.prc_mp, mid.thrd_mp, thrd_ptr); container_process_wf_process_at(mid.ctn_mp, mid.prc_mp, prc_ptr); process_objects_wf_at(mid.prc_mp, prc_ptr);
-        process_pagetable_wf_process_at(mid.prc_mp, mid.pt_mp, prc_ptr);
-        thread_cpu_wf_cpu_at(mid.thrd_mp, mid.cpu_arr, cpu_id); process_cpu_wf_at(mid.prc_mp, mid.cpu_arr, cpu_id);
+        process_thread_wf_thread_at(mid.prc_mp, mid.thrd_mp, thrd_ptr); container_process_wf_process_at(mid.ctn_mp, mid.prc_mp, prc_ptr);
         map_pci_bar_2m_tlb_flush_steps_from_k(&flush_steps_snap, flush_before, &flush_entry, &flush_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, pcid, slot, index, va);
         map_pci_bar_2m_record_flush_step_from_k(&flushed_steps_snap, flushed_before, &flushed_snap, &flushed_pre, &flushed_k, &flushed_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable,
             slot, index, va);

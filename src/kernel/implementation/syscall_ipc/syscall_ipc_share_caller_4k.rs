@@ -179,7 +179,7 @@ fn share_caller_4k_locked(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalC
     let Tracked(thread_perm) = locked.thrd_lock_perm;
     let Tracked(caller_perm) = locked.caller_lock_perm;
     proof {
-        assert(krnl.thrd_mp.perms_wf() && krnl.thrd_mp.spec_index(thrd_ptr).is_init()) by { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); };
+        assert(krnl.thrd_mp.perms_wf() && krnl.thrd_mp.spec_index(thrd_ptr).is_init()) by { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); };
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
         assert({
             &&& krnl.pt_mp.spec_index(source_pagetable).locking_thread() is Read ==> !krnl.pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_mp.dom().is_empty()
@@ -532,8 +532,6 @@ fn share_caller_4k_read_success(
         }) by {
             process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
             process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
-            process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-            process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, caller_process);
         };
         assert(share_mapping_4k_range_owner_compatible(&*krnl, source_pagetable, ctn_ptr, source_range)) by {
             container_thread_wf_uppertree_at(tables_k.ctn_mp, tables_k.thrd_mp, caller_ptr); container_thread_wf_uppertree_at(krnl.ctn_mp, krnl.thrd_mp, caller_ptr);

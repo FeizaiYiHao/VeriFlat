@@ -81,7 +81,7 @@ pub(super) proof fn hide_empty_l1_in_window_eof_hidden_l1_empty(pre: KernelK, po
     c.spec_resolve_mapping_l2_some_implies_spec_nonempty_l2_eq(l4i, l3i, l2i); c.higher.spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq(l4i, l3i);
     let d = whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable);
     assert forall|l1i: L1Index| #![trigger pei_valid(l1i)] pei_valid(l1i) implies !d.lower.l1_page_map(l2_ptr, l2i).spec_index(l1i).perm.kernel_present by {
-        reveal(WholePageTable::wf_mapping_4k); c.wf_mapping_4k_at(l4i, l3i, l2i, l1i);
+        c.wf_mapping_4k_at(l4i, l3i, l2i, l1i);
         assert(c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) == c.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i) && d.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) == c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i));
     };
 }
@@ -176,7 +176,7 @@ pub(super) proof fn hide_empty_l1_in_window_eof(pre: KernelK, post: KernelK, pag
         assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_1g_page_pagetable_wf); };
         assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
         assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { reveal(process_pagetable_wf); };
-        assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); };
+        assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
         assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
         assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
     };
@@ -423,7 +423,7 @@ pub(super) proof fn hide_empty_l1_in_window_wlocked_eof(pre: KernelK, post: Kern
         assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_1g_page_pagetable_wf); };
         assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
         assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { reveal(process_pagetable_wf); };
-        assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); };
+        assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
         assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
         assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
     };

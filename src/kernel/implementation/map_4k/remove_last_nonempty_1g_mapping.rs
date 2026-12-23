@@ -125,7 +125,7 @@ pub fn remove_last_nonempty_1g_mapping_to_allocator(
     let pg_idx = page_ptr2page_index(pg_ptr);
     let l4i = v2l4index(va);
     let l3i = v2l3index(va);
-    proof { spec_va_1g_valid_index_roundtrip(va); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); }
+    proof { spec_va_1g_valid_index_roundtrip(va); }
     assert(krnl.pg_arr.spec_index(pg_idx).view().view().addr == pg_ptr && index_valid(NUM_PAGES, pg_idx) && krnl.pg_arr.spec_index(pg_idx).view().is_init()
         && krnl.pg_arr.spec_index(pg_idx).view().view().inv() && krnl.pg_arr.inv()) by {
         page_ptr_valid_implies_page_index_valid(); page_array_wf_implies_page_array_inv(krnl.pg_arr); page_array_wf_at(krnl.pg_arr, pg_idx); page_ptr_roundtrip();

@@ -103,7 +103,7 @@ pub proof fn kernel_thread_left_process_caller_woken_implies_u_step(
         run_queues: container.run_queues.update(cpu_id as int, container.run_queues[cpu_id as int].push(caller_ptr)), ..container
     }), c => {
         if before.ctn_mp.dom().contains(c) { kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); }
-        reveal(container_thread_wf); reveal(container_scheduler_wf);
+        reveal(container_scheduler_wf);
     });
     kernel_cpu_array_unchanged_implies_u_cpu_array(before, after); kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
 }

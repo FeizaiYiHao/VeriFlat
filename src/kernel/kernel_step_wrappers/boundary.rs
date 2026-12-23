@@ -475,7 +475,6 @@ pub(super) proof fn kernel_cpu_offline_request_changed_implies_u_step(pre: &Kern
 {
     hide(kernel_k_to_kernel_u_unfolded);
     reveal(kernel_u_cpu_offline_request_changed); reveal(kernel_cpu_offline_request_changed);
-    reveal(container_cpu_set_wf); reveal(container_cpu_offline_flags_wf);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
     kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_cpu_user_projection_at(pre, target_cpu_id);
@@ -970,12 +969,12 @@ pub proof fn kernel_thread_quota_4k_and_progress_changed_implies_u_step(pre: &Ke
     assert(pre.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
     assert(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr)
         ==> pre.prc_mp.dom().contains(prc_ptr) && !pre.prc_mp.spec_index(prc_ptr).view().zombie && pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr) by {
-        reveal(process_cpu_wf); reveal(process_pagetable_wf); reveal(process_objects_wf);
+        reveal(process_cpu_wf); reveal(process_objects_wf);
     };
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);
     let owner = pre.pt_mp.spec_index(pagetable_ptr).view().higher.prc_ptr;
     if pre_u.prc_mp.dom().contains(owner) && pre_u.prc_mp[owner].pt is Some {
-        assert(pre.prc_mp.spec_index(owner).view().pt_ptr == pagetable_ptr) by { reveal(process_pagetable_wf); reveal(process_objects_wf); };
+        assert(pre.prc_mp.spec_index(owner).view().pt_ptr == pagetable_ptr) by { reveal(process_pagetable_wf); };
         assert_maps_equal!(post_u.prc_mp, pre_u.prc_mp.insert(owner, ProcessU {
             pt: Some(PageTableU { pt_window_locks: whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.pt_window_locks, ..pre_u.prc_mp[owner].pt->Some_0 }),
             ..pre_u.prc_mp[owner]
@@ -1073,7 +1072,7 @@ pub proof fn kernel_cpu_thread_pagetable_lock_states_and_progress_changed_implie
     if pre.prc_mp.dom().contains(prc_ptr) { kernel_process_projection_at(pre, prc_ptr); } if post.prc_mp.dom().contains(prc_ptr) { kernel_process_projection_at(post, prc_ptr); }
     if pre.thrd_mp.dom().contains(thrd_ptr) { kernel_thread_projection_at(pre, thrd_ptr); }
     assert(pre.prc_mp.dom().contains(prc_ptr) && !pre.prc_mp.spec_index(prc_ptr).view().zombie && pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr) by {
-        reveal(process_cpu_wf); reveal(process_pagetable_wf); reveal(process_objects_wf);
+        reveal(process_cpu_wf); reveal(process_objects_wf);
     };
     assert(typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write) ==> pre.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
     if typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write) { pre.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }
@@ -1083,7 +1082,7 @@ pub proof fn kernel_cpu_thread_pagetable_lock_states_and_progress_changed_implie
     });
     assert_maps_equal!(post_u.prc_mp, pre_u.prc_mp.insert(prc_ptr, ProcessU { pt: Some(PageTableU { lock_state, ..process.pt->Some_0 }), ..process }), p => {
         if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(pre, p); } if post.prc_mp.dom().contains(p) { kernel_process_projection_at(post, p); }
-        reveal(process_pagetable_wf); reveal(process_objects_wf);
+        reveal(process_pagetable_wf);
     });
     assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp.insert(thrd_ptr, ThreadU {
         lock_state, syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..pre_u.thrd_mp.spec_index(thrd_ptr)
@@ -1177,7 +1176,7 @@ pub proof fn kernel_cpu_thread_pagetable_window_lock_states_and_progress_changed
     if pre.prc_mp.dom().contains(prc_ptr) { kernel_process_projection_at(pre, prc_ptr); } if post.prc_mp.dom().contains(prc_ptr) { kernel_process_projection_at(post, prc_ptr); }
     if pre.thrd_mp.dom().contains(thrd_ptr) { kernel_thread_projection_at(pre, thrd_ptr); }
     assert(pre.prc_mp.dom().contains(prc_ptr) && !pre.prc_mp.spec_index(prc_ptr).view().zombie && pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr) by {
-        reveal(process_cpu_wf); reveal(process_pagetable_wf); reveal(process_objects_wf);
+        reveal(process_cpu_wf); reveal(process_objects_wf);
     };
     assert(typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write) ==> pre.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
     if typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write) { pre.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }
@@ -1189,7 +1188,7 @@ pub proof fn kernel_cpu_thread_pagetable_window_lock_states_and_progress_changed
                     lock_state, pt_window_locks: whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.pt_window_locks, ..process.pt->Some_0
                 }), ..process }), p => {
         if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(pre, p); } if post.prc_mp.dom().contains(p) { kernel_process_projection_at(post, p); }
-        reveal(process_pagetable_wf); reveal(process_objects_wf);
+        reveal(process_pagetable_wf);
     });
     assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp.insert(thrd_ptr, ThreadU {
         lock_state, syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..pre_u.thrd_mp.spec_index(thrd_ptr)
