@@ -416,6 +416,9 @@ pub(super) proof fn container_map_unlink_child_eof_container_objects_wf(pre: Con
                 &&& c != parent_ptr ==> post.spec_index(c).view() == pre.spec_index(c).view()
             },
         post.spec_index(parent_ptr).inv(),
+        post.spec_index(parent_ptr).view().zombie == pre.spec_index(parent_ptr).view().zombie,
+        post.spec_index(parent_ptr).view().root_prc == pre.spec_index(parent_ptr).view().root_prc,
+        post.spec_index(parent_ptr).view().owned_pgs == pre.spec_index(parent_ptr).view().owned_pgs,
         post.spec_index(parent_ptr).view().children.view() == pre.spec_index(parent_ptr).view().children.view().remove_value(child_ptr),
         post.spec_index(parent_ptr).view().children.view().no_duplicates(),
         post.spec_index(parent_ptr).view().parent_linkedlist_node.addr() == pre.spec_index(parent_ptr).view().parent_linkedlist_node.addr(),

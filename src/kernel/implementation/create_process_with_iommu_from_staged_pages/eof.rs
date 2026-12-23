@@ -587,6 +587,7 @@ proof fn create_process_with_iommu_from_staged_pages_eof_memory_relations_object
     ctn_ptr: RwLockContainerPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid,
 )
     requires
+        container_objects_wf(pre.ctn_mp),
         pre.memory_management_inv(),
         post.subsystems_inv(),
         page_ptr_valid(process_pg_ptr),
@@ -659,6 +660,7 @@ proof fn create_process_with_iommu_from_staged_pages_eof_memory_relations(
 )
     requires
         pre.memory_management_inv(),
+        container_objects_wf(pre.ctn_mp),
         post.subsystems_inv(),
         page_ptr_valid(process_pg_ptr),
         page_ptr_valid(pagetable_pg_ptr),

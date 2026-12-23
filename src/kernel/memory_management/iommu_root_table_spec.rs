@@ -17,28 +17,32 @@ pub open spec fn process_iommu_root_table_wf(irt: IommuRootTable, prc_mp: Proces
     &&& forall|bus: usize, device: usize, function: usize|
         #![trigger irt.spec_index_owner(bus, device, function)]
         #![trigger irt.spec_index_iommu_root(bus, device, function)]
-        pci_bdf_valid(bus, device, function) && irt.spec_index_iommu_root(bus, device, function) is Some ==> {
-            let prc_ptr = irt.spec_index_owner(bus, device, function)->Some_0;
-            let it_ptr = prc_mp.spec_index(prc_ptr).view().it_ptr->Some_0;
-            &&& irt.spec_index_owner(bus, device, function) is Some
-            &&& prc_mp.dom().contains(prc_ptr)
-            &&& prc_mp.spec_index(prc_ptr).view().it_ptr is Some
-            &&& irt.spec_index_iommu_root(bus, device, function)->Some_0 == it_mp.spec_index(it_ptr).view().cr3
-            &&& it_mp.spec_index(it_ptr).view().did is Some
-            &&& irt.spec_index_iommu_did(bus, device, function) == it_mp.spec_index(it_ptr).view().did
-        }
+        pci_bdf_valid(bus, device, function)
+            && irt.spec_index_iommu_root(bus, device, function) is Some
+            ==> {
+                let prc_ptr = irt.spec_index_owner(bus, device, function)->Some_0;
+                let it_ptr = prc_mp.spec_index(prc_ptr).view().it_ptr->Some_0;
+                &&& irt.spec_index_owner(bus, device, function) is Some
+                &&& prc_mp.dom().contains(prc_ptr)
+                &&& prc_mp.spec_index(prc_ptr).view().it_ptr is Some
+                &&& irt.spec_index_iommu_root(bus, device, function)->Some_0 == it_mp.spec_index(it_ptr).view().cr3
+                &&& it_mp.spec_index(it_ptr).view().did is Some
+                &&& irt.spec_index_iommu_did(bus, device, function) == it_mp.spec_index(it_ptr).view().did
+            }
     // The function `pci_bdf_of_did(did)` of a table's DID is owned by the table's process and attached to the table with that DID.
     &&& forall|it: RwLockPageTableRoot|
         #![trigger it_mp.spec_index(it).view().did]
-        it_mp.dom().contains(it) && it_mp.spec_index(it).view().did is Some ==> {
-            let table = it_mp.spec_index(it).view();
-            let did = table.did->Some_0;
-            let did_bdf = pci_bdf_of_did(did);
-            &&& vtd_domain_id_valid(did)
-            &&& irt.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2) == Some(table.prc_ptr)
-            &&& irt.spec_index_iommu_root(did_bdf.0, did_bdf.1, did_bdf.2) == Some(table.cr3)
-            &&& irt.spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(did)
-        }
+        it_mp.dom().contains(it)
+            && it_mp.spec_index(it).view().did is Some
+            ==> {
+                let table = it_mp.spec_index(it).view();
+                let did = table.did->Some_0;
+                let did_bdf = pci_bdf_of_did(did);
+                &&& vtd_domain_id_valid(did)
+                &&& irt.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2) == Some(table.prc_ptr)
+                &&& irt.spec_index_iommu_root(did_bdf.0, did_bdf.1, did_bdf.2) == Some(table.cr3)
+                &&& irt.spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(did)
+            }
 }
 
 /// The DID clause of `process_iommu_root_table_wf` at the IOMMU table `it_ptr`.

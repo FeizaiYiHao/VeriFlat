@@ -20,13 +20,15 @@ pub open spec fn iommu_tlb_wf(iommu_tlb: IommuTLB, irt: IommuRootTable, prc_mp: 
     &&& forall|bus: usize, device: usize, function: usize|
         #![trigger irt.spec_index_owner(bus, device, function)]
         #![trigger irt.spec_index_iommu_root(bus, device, function)]
-        pci_bdf_valid(bus, device, function) && irt.spec_index_iommu_root(bus, device, function) is Some ==> {
-            let prc_ptr = irt.spec_index_owner(bus, device, function)->Some_0;
-            let iommu_table = it_mp.spec_index(prc_mp.spec_index(prc_ptr).view().it_ptr->Some_0);
-            let domain_tlb = iommu_tlb.spec_index(iommu_table.view().did->Some_0);
-            &&& single_iotlb_subset_of_iommu_table(domain_tlb, iommu_table.view())
-            &&& !(iommu_table.locking_thread() is Write) ==> single_iotlb_subset_of_present_iommu_table(domain_tlb, iommu_table.view())
-        }
+        pci_bdf_valid(bus, device, function)
+            && irt.spec_index_iommu_root(bus, device, function) is Some
+            ==> {
+                let prc_ptr = irt.spec_index_owner(bus, device, function)->Some_0;
+                let iommu_table = it_mp.spec_index(prc_mp.spec_index(prc_ptr).view().it_ptr->Some_0);
+                let domain_tlb = iommu_tlb.spec_index(iommu_table.view().did->Some_0);
+                &&& single_iotlb_subset_of_iommu_table(domain_tlb, iommu_table.view())
+                &&& !(iommu_table.locking_thread() is Write) ==> single_iotlb_subset_of_present_iommu_table(domain_tlb, iommu_table.view())
+            }
     &&& forall|did: VtdDomainId|
         #![trigger iommu_tlb.spec_index(did)]
         vtd_domain_id_valid(did) ==> {
@@ -47,10 +49,14 @@ pub open spec fn iommu_tlb_wf(iommu_tlb: IommuTLB, irt: IommuRootTable, prc_mp: 
 // Proof dependency (confirmed): process_iommu_root_table_wf, process_iommu_table_wf.
 #[verifier::opaque]
 pub open spec fn iommu_structure_cache_wf(iommu_tlb: IommuTLB, irt: IommuRootTable, it_mp: IommuTableLockedMap) -> bool {
-    &&& forall|it: RwLockPageTableRoot| #![trigger it_mp.spec_index(it).view().did]
-        it_mp.dom().contains(it) && it_mp.spec_index(it).view().did is Some
-            ==> single_structure_cache_subset_of_present_iommu_table(iommu_tlb.structure_cache(it_mp.spec_index(it).view().did->Some_0), it_mp.spec_index(it).view())
-    &&& forall|did: VtdDomainId| #![trigger iommu_tlb.structure_cache(did)]
+    &&& forall|it: RwLockPageTableRoot|
+        #![trigger it_mp.spec_index(it).view().did]
+        it_mp.dom().contains(it)
+            && it_mp.spec_index(it).view().did is Some
+            ==>
+            single_structure_cache_subset_of_present_iommu_table(iommu_tlb.structure_cache(it_mp.spec_index(it).view().did->Some_0), it_mp.spec_index(it).view())
+    &&& forall|did: VtdDomainId|
+        #![trigger iommu_tlb.structure_cache(did)]
         vtd_domain_id_valid(did) ==> {
             let did_bdf = pci_bdf_of_did(did);
             irt.spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) != Some(did) ==> iommu_tlb.structure_cache(did).is_empty()

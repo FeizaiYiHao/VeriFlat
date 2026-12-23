@@ -70,6 +70,7 @@ pub proof fn memory_management_inv_preserved_for_process_invariant_fields(pre: K
 pub proof fn process_management_inv_preserved_for_process_invariant_fields(pre: KernelK, post: KernelK)
     requires
         pre.process_management_inv(),
+        container_objects_wf(pre.ctn_mp),
         process_thread_wf(post.prc_mp, post.thrd_mp),
         process_kill_mark_wf(post.ctn_mp, post.prc_mp),
         container_kill_mark_wf(post.ctn_mp, post.prc_mp),

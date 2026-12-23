@@ -114,14 +114,21 @@ impl IommuTable {
             #![trigger self.l3_tables.view().dom().contains(p)]
             self.l3_tables.view().dom().contains(p) ==> forall|l3i: L3Index|
                 #![trigger self.l3_entry(p, l3i)]
-                pei_valid(l3i) && self.l3_entry(p, l3i).perm.ps && self.l3_entry(p, l3i).perm.present ==> self.l3_entry(p, l3i).perm.kernel_present
+                pei_valid(l3i)
+                    && self.l3_entry(p, l3i).perm.ps
+                    && self.l3_entry(p, l3i).perm.present
+                    ==>
+                    self.l3_entry(p, l3i).perm.kernel_present
         // A present non-huge L3 entry links an L2 page.
         &&& forall|p: PageMapPtr|
             #![trigger self.l3_tables.view().dom().contains(p)]
             self.l3_tables.view().dom().contains(p) ==> forall|l3i: L3Index|
                 #![trigger self.l3_entry(p, l3i)]
-                pei_valid(l3i) && self.l3_entry(p, l3i).perm.present && !self.l3_entry(p, l3i).perm.ps
-                    ==> self.l2_tables.view().dom().contains(self.l3_entry(p, l3i).addr)
+                pei_valid(l3i)
+                    && self.l3_entry(p, l3i).perm.present
+                    && !self.l3_entry(p, l3i).perm.ps
+                    ==>
+                    self.l2_tables.view().dom().contains(self.l3_entry(p, l3i).addr)
     }
 
     /// Present non-huge L3 entries link distinct L2 pages, in one L3 page and across L3 pages.
@@ -151,14 +158,21 @@ impl IommuTable {
             #![trigger self.l2_tables.view().dom().contains(p)]
             self.l2_tables.view().dom().contains(p) ==> forall|l2i: L2Index|
                 #![trigger self.l2_entry(p, l2i)]
-                pei_valid(l2i) && self.l2_entry(p, l2i).perm.ps && self.l2_entry(p, l2i).perm.present ==> self.l2_entry(p, l2i).perm.kernel_present
+                pei_valid(l2i)
+                    && self.l2_entry(p, l2i).perm.ps
+                    && self.l2_entry(p, l2i).perm.present
+                    ==>
+                    self.l2_entry(p, l2i).perm.kernel_present
         // A present non-huge L2 entry links an L1 page.
         &&& forall|p: PageMapPtr|
             #![trigger self.l2_tables.view().dom().contains(p)]
             self.l2_tables.view().dom().contains(p) ==> forall|l2i: L2Index|
                 #![trigger self.l2_entry(p, l2i)]
-                pei_valid(l2i) && self.l2_entry(p, l2i).perm.present && !self.l2_entry(p, l2i).perm.ps
-                    ==> self.l1_tables.view().dom().contains(self.l2_entry(p, l2i).addr)
+                pei_valid(l2i)
+                    && self.l2_entry(p, l2i).perm.present
+                    && !self.l2_entry(p, l2i).perm.ps
+                    ==>
+                    self.l1_tables.view().dom().contains(self.l2_entry(p, l2i).addr)
     }
 
     /// Present non-huge L2 entries link distinct L1 pages, in one L2 page and across L2 pages.
@@ -188,7 +202,11 @@ impl IommuTable {
             #![trigger self.l1_tables.view().dom().contains(p)]
             self.l1_tables.view().dom().contains(p) ==> forall|l1i: L1Index|
                 #![trigger self.l1_entry(p, l1i)]
-                pei_valid(l1i) && self.l1_entry(p, l1i).perm.present ==> !self.l1_entry(p, l1i).perm.ps && self.l1_entry(p, l1i).perm.kernel_present
+                pei_valid(l1i)
+                    && self.l1_entry(p, l1i).perm.present
+                    ==>
+                    !self.l1_entry(p, l1i).perm.ps
+                    && self.l1_entry(p, l1i).perm.kernel_present
     }
 
     /// No present entry carries the CPU user bit.
@@ -323,15 +341,19 @@ impl IommuTable {
         &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
             #![trigger self.mapping_4k.view().spec_index(spec_index2va((l4i,l3i,l2i,l1i)))]
             #![trigger self.spec_resolve_mapping_4k_l1(l4i,l3i,l2i,l1i)]
-            pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i) ==> {
-                &&& self.mapping_4k.view().dom().contains(spec_index2va((l4i, l3i, l2i, l1i))) == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i) is Some
-                &&& self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i) is Some
-                    ==> self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).addr == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.addr
-                    && (self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.present ==> self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).write == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.write)
-                    && self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).execute_disable == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.execute_disable
-                    && self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).is_io == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.is_io
-                    && self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).present == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.present
-            }
+            pei_valid(l4i)
+                && pei_valid(l3i)
+                && pei_valid(l2i)
+                && pei_valid(l1i)
+                ==> {
+                    &&& self.mapping_4k.view().dom().contains(spec_index2va((l4i, l3i, l2i, l1i))) == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i) is Some
+                    &&& self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i) is Some
+                        ==> self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).addr == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.addr
+                        && (self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.present ==> self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).write == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.write)
+                        && self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).execute_disable == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.execute_disable
+                        && self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).is_io == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.is_io
+                        && self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).present == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.present
+                }
     }
 
     /// Every L3, L2 and L1 page is linked from the root along the path its reverse map stores.

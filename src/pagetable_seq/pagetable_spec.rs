@@ -230,10 +230,12 @@ impl PageTable {
         // hardware forbids the page-size bit at L4.
         &&& forall|i: L4Index|
             #![trigger self.l4_entry(i).perm.present]
-            self.kernel_l4_end <= i && pei_valid(i) ==> {
-                &&& self.l4_entry(i).perm.present ==> !self.l4_entry(i).perm.ps
-                &&& self.l4_entry(i).perm.present ==> self.l3_tables.view().dom().contains(self.l4_entry(i).addr)
-            }
+            self.kernel_l4_end <= i
+                && pei_valid(i)
+                ==> {
+                    &&& self.l4_entry(i).perm.present ==> !self.l4_entry(i).perm.ps
+                    &&& self.l4_entry(i).perm.present ==> self.l3_tables.view().dom().contains(self.l4_entry(i).addr)
+                }
     }
 
     /// Present user L4 entries link distinct L3 pages.
@@ -260,14 +262,21 @@ impl PageTable {
             #![trigger self.l3_tables.view().dom().contains(p)]
             self.l3_tables.view().dom().contains(p) ==> forall|i: L3Index|
                 #![trigger self.l3_entry(p, i)]
-                pei_valid(i) && self.l3_entry(p, i).perm.ps && self.l3_entry(p, i).perm.present ==> self.l3_entry(p, i).perm.kernel_present
+                pei_valid(i)
+                    && self.l3_entry(p, i).perm.ps
+                    && self.l3_entry(p, i).perm.present
+                    ==>
+                    self.l3_entry(p, i).perm.kernel_present
         // A present non-huge L3 entry links an L2 page.
         &&& forall|p: PageMapPtr|
             #![trigger self.l3_tables.view().dom().contains(p)]
             self.l3_tables.view().dom().contains(p) ==> forall|i: L3Index|
                 #![trigger self.l3_entry(p, i)]
-                pei_valid(i) && self.l3_entry(p, i).perm.present && !self.l3_entry(p, i).perm.ps
-                    ==> self.l2_tables.view().dom().contains(self.l3_entry(p, i).addr)
+                pei_valid(i)
+                    && self.l3_entry(p, i).perm.present
+                    && !self.l3_entry(p, i).perm.ps
+                    ==>
+                    self.l2_tables.view().dom().contains(self.l3_entry(p, i).addr)
     }
 
     /// Present non-huge L3 entries link distinct L2 pages, in one L3 page and across L3 pages.
@@ -297,14 +306,21 @@ impl PageTable {
             #![trigger self.l2_tables.view().dom().contains(p)]
             self.l2_tables.view().dom().contains(p) ==> forall|i: L2Index|
                 #![trigger self.l2_entry(p, i)]
-                pei_valid(i) && self.l2_entry(p, i).perm.ps && self.l2_entry(p, i).perm.present ==> self.l2_entry(p, i).perm.kernel_present
+                pei_valid(i)
+                    && self.l2_entry(p, i).perm.ps
+                    && self.l2_entry(p, i).perm.present
+                    ==>
+                    self.l2_entry(p, i).perm.kernel_present
         // A present non-huge L2 entry links an L1 page.
         &&& forall|p: PageMapPtr|
             #![trigger self.l2_tables.view().dom().contains(p)]
             self.l2_tables.view().dom().contains(p) ==> forall|i: L2Index|
                 #![trigger self.l2_entry(p, i)]
-                pei_valid(i) && self.l2_entry(p, i).perm.present && !self.l2_entry(p, i).perm.ps
-                    ==> self.l1_tables.view().dom().contains(self.l2_entry(p, i).addr)
+                pei_valid(i)
+                    && self.l2_entry(p, i).perm.present
+                    && !self.l2_entry(p, i).perm.ps
+                    ==>
+                    self.l1_tables.view().dom().contains(self.l2_entry(p, i).addr)
     }
 
     /// Present non-huge L2 entries link distinct L1 pages, in one L2 page and across L2 pages.
@@ -334,7 +350,11 @@ impl PageTable {
             #![trigger self.l1_tables.view().dom().contains(p)]
             self.l1_tables.view().dom().contains(p) ==> forall|i: L1Index|
                 #![trigger self.l1_entry(p, i)]
-                pei_valid(i) && self.l1_entry(p, i).perm.present ==> !self.l1_entry(p, i).perm.ps && self.l1_entry(p, i).perm.kernel_present
+                pei_valid(i)
+                    && self.l1_entry(p, i).perm.present
+                    ==>
+                    !self.l1_entry(p, i).perm.ps
+                    && self.l1_entry(p, i).perm.kernel_present
     }
 
     /// Every present user entry, at every level, has the user bit.
@@ -514,15 +534,20 @@ impl PageTable {
         &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
             #![trigger self.mapping_4k.view().spec_index(spec_index2va((l4i,l3i,l2i,l1i)))]
             #![trigger self.spec_resolve_mapping_4k_l1(l4i,l3i,l2i,l1i)]
-            self.kernel_l4_end <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i) ==> {
-                &&& self.mapping_4k.view().dom().contains(spec_index2va((l4i, l3i, l2i, l1i))) == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i) is Some
-                &&& self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i) is Some
-                    ==> self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).addr == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.addr
-                    && self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).write == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.write
-                    && self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).execute_disable == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.execute_disable
-                    && self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).is_io == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.is_io
-                    && self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).present == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.present
-            }
+            self.kernel_l4_end <= l4i
+                && pei_valid(l4i)
+                && pei_valid(l3i)
+                && pei_valid(l2i)
+                && pei_valid(l1i)
+                ==> {
+                    &&& self.mapping_4k.view().dom().contains(spec_index2va((l4i, l3i, l2i, l1i))) == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i) is Some
+                    &&& self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i) is Some
+                        ==> self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).addr == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.addr
+                        && self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).write == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.write
+                        && self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).execute_disable == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.execute_disable
+                        && self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).is_io == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.is_io
+                        && self.mapping_4k.view().spec_index(spec_index2va((l4i, l3i, l2i, l1i))).present == self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.present
+                }
     }
 
     /// `mapping_2m` holds exactly the 2M leaves whose kernel_present bit is set, with their frame and their write,
@@ -532,15 +557,19 @@ impl PageTable {
         &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index|
             #![trigger self.mapping_2m.view().spec_index(spec_index2va((l4i,l3i,l2i,0)))]
             #![trigger self.spec_resolve_mapping_2m_l2(l4i, l3i, l2i)]
-            self.kernel_l4_end <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) ==> {
-                &&& self.mapping_2m.view().dom().contains(spec_index2va((l4i, l3i, l2i, 0))) == self.spec_resolve_mapping_2m_l2(l4i, l3i, l2i) is Some
-                &&& self.spec_resolve_mapping_2m_l2(l4i, l3i, l2i) is Some
-                    ==> self.mapping_2m.view().spec_index(spec_index2va((l4i, l3i, l2i, 0))).addr == self.spec_resolve_mapping_2m_l2(l4i, l3i, l2i)->0.addr
-                    && self.mapping_2m.view().spec_index(spec_index2va((l4i, l3i, l2i, 0))).write == self.spec_resolve_mapping_2m_l2(l4i, l3i, l2i)->0.perm.write
-                    && self.mapping_2m.view().spec_index(spec_index2va((l4i, l3i, l2i, 0))).execute_disable == self.spec_resolve_mapping_2m_l2(l4i, l3i, l2i)->0.perm.execute_disable
-                    && self.mapping_2m.view().spec_index(spec_index2va((l4i, l3i, l2i, 0))).is_io == self.spec_resolve_mapping_2m_l2(l4i, l3i, l2i)->0.perm.is_io
-                    && self.mapping_2m.view().spec_index(spec_index2va((l4i, l3i, l2i, 0))).present == self.spec_resolve_mapping_2m_l2(l4i, l3i, l2i)->0.perm.present
-            }
+            self.kernel_l4_end <= l4i
+                && pei_valid(l4i)
+                && pei_valid(l3i)
+                && pei_valid(l2i)
+                ==> {
+                    &&& self.mapping_2m.view().dom().contains(spec_index2va((l4i, l3i, l2i, 0))) == self.spec_resolve_mapping_2m_l2(l4i, l3i, l2i) is Some
+                    &&& self.spec_resolve_mapping_2m_l2(l4i, l3i, l2i) is Some
+                        ==> self.mapping_2m.view().spec_index(spec_index2va((l4i, l3i, l2i, 0))).addr == self.spec_resolve_mapping_2m_l2(l4i, l3i, l2i)->0.addr
+                        && self.mapping_2m.view().spec_index(spec_index2va((l4i, l3i, l2i, 0))).write == self.spec_resolve_mapping_2m_l2(l4i, l3i, l2i)->0.perm.write
+                        && self.mapping_2m.view().spec_index(spec_index2va((l4i, l3i, l2i, 0))).execute_disable == self.spec_resolve_mapping_2m_l2(l4i, l3i, l2i)->0.perm.execute_disable
+                        && self.mapping_2m.view().spec_index(spec_index2va((l4i, l3i, l2i, 0))).is_io == self.spec_resolve_mapping_2m_l2(l4i, l3i, l2i)->0.perm.is_io
+                        && self.mapping_2m.view().spec_index(spec_index2va((l4i, l3i, l2i, 0))).present == self.spec_resolve_mapping_2m_l2(l4i, l3i, l2i)->0.perm.present
+                }
     }
 
     /// `mapping_1g` holds exactly the 1G leaves whose kernel_present bit is set, with their frame and their write,
@@ -550,15 +579,18 @@ impl PageTable {
         &&& forall|l4i: L4Index, l3i: L3Index|
             #![trigger self.mapping_1g.view().spec_index(spec_index2va((l4i,l3i,0,0)))]
             #![trigger self.spec_resolve_mapping_1g_l3(l4i,l3i)]
-            self.kernel_l4_end <= l4i && pei_valid(l4i) && pei_valid(l3i) ==> {
-                &&& self.mapping_1g.view().dom().contains(spec_index2va((l4i, l3i, 0, 0))) == self.spec_resolve_mapping_1g_l3(l4i, l3i) is Some
-                &&& self.spec_resolve_mapping_1g_l3(l4i, l3i) is Some
-                    ==> self.mapping_1g.view().spec_index(spec_index2va((l4i, l3i, 0, 0))).addr == self.spec_resolve_mapping_1g_l3(l4i, l3i)->0.addr
-                    && self.mapping_1g.view().spec_index(spec_index2va((l4i, l3i, 0, 0))).write == self.spec_resolve_mapping_1g_l3(l4i, l3i)->0.perm.write
-                    && self.mapping_1g.view().spec_index(spec_index2va((l4i, l3i, 0, 0))).execute_disable == self.spec_resolve_mapping_1g_l3(l4i, l3i)->0.perm.execute_disable
-                    && self.mapping_1g.view().spec_index(spec_index2va((l4i, l3i, 0, 0))).is_io == self.spec_resolve_mapping_1g_l3(l4i, l3i)->0.perm.is_io
-                    && self.mapping_1g.view().spec_index(spec_index2va((l4i, l3i, 0, 0))).present == self.spec_resolve_mapping_1g_l3(l4i, l3i)->0.perm.present
-            }
+            self.kernel_l4_end <= l4i
+                && pei_valid(l4i)
+                && pei_valid(l3i)
+                ==> {
+                    &&& self.mapping_1g.view().dom().contains(spec_index2va((l4i, l3i, 0, 0))) == self.spec_resolve_mapping_1g_l3(l4i, l3i) is Some
+                    &&& self.spec_resolve_mapping_1g_l3(l4i, l3i) is Some
+                        ==> self.mapping_1g.view().spec_index(spec_index2va((l4i, l3i, 0, 0))).addr == self.spec_resolve_mapping_1g_l3(l4i, l3i)->0.addr
+                        && self.mapping_1g.view().spec_index(spec_index2va((l4i, l3i, 0, 0))).write == self.spec_resolve_mapping_1g_l3(l4i, l3i)->0.perm.write
+                        && self.mapping_1g.view().spec_index(spec_index2va((l4i, l3i, 0, 0))).execute_disable == self.spec_resolve_mapping_1g_l3(l4i, l3i)->0.perm.execute_disable
+                        && self.mapping_1g.view().spec_index(spec_index2va((l4i, l3i, 0, 0))).is_io == self.spec_resolve_mapping_1g_l3(l4i, l3i)->0.perm.is_io
+                        && self.mapping_1g.view().spec_index(spec_index2va((l4i, l3i, 0, 0))).present == self.spec_resolve_mapping_1g_l3(l4i, l3i)->0.perm.present
+                }
     }
 
     /// Every L3, L2 and L1 page is linked from the user part of the root along the path its reverse map stores.
@@ -594,7 +626,10 @@ impl PageTable {
         &&& self.kernel_entries.view().len() =~= self.kernel_l4_end as nat
         &&& forall|i: L4Index|
             #![trigger self.kernel_entries.view().spec_index(i as int)]
-            0 <= i < self.kernel_l4_end && pei_valid(i) ==> self.kernel_entries.view().spec_index(i as int) == self.l4_entry(i)
+            0 <= i < self.kernel_l4_end
+                && pei_valid(i)
+                ==>
+                self.kernel_entries.view().spec_index(i as int) == self.l4_entry(i)
     }
 
     pub proof fn kernel_entries_wf_l4_end_valid_at(&self)

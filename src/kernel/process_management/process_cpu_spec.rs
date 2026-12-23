@@ -8,22 +8,24 @@ pub open spec fn process_cpu_wf(prc_mp: ProcessLockedMap, cpu_arr: CpuLockedArra
     &&& forall|cpu_id: CpuId|
         #![trigger cpu_arr.spec_index(cpu_id).view().view().view().current_prc]
         #![trigger cpu_arr.spec_index(cpu_id).view().view().view().current_pt]
-        index_valid(NUM_CPUS, cpu_id) && cpu_arr.spec_index(cpu_id).view().view().view().current_prc is Some ==> {
-            let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
-            let prc_ptr = cpu.current_prc->Some_0;
-            let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(cpu.current_pcid);
-            &&& prc_mp.dom().contains(prc_ptr)
-            &&& !prc_mp.spec_index(prc_ptr).view().zombie
-            &&& cpu.current_pt == Some(prc_mp.spec_index(prc_ptr).view().pt_ptr)
-            &&& cpu.current_pcid == prc_mp.spec_index(prc_ptr).view().pcid
-            &&& cpu.current_cr3 == prc_mp.spec_index(prc_ptr).view_rodata().view().cr3
-            &&& cpu.prc_depth == prc_mp.spec_index(prc_ptr).view_rodata().view().depth
-            &&& cpu.owning_ctn == prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn
-            // the dirty-map entry of the current pcid names this process and its page table
-            &&& dirty_entry is Some
-            &&& dirty_entry->Some_0.prc_ptr == prc_ptr
-            &&& Some(dirty_entry->Some_0.pt_ptr) == cpu.current_pt
-        }
+        index_valid(NUM_CPUS, cpu_id)
+            && cpu_arr.spec_index(cpu_id).view().view().view().current_prc is Some
+            ==> {
+                let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
+                let prc_ptr = cpu.current_prc->Some_0;
+                let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(cpu.current_pcid);
+                &&& prc_mp.dom().contains(prc_ptr)
+                &&& !prc_mp.spec_index(prc_ptr).view().zombie
+                &&& cpu.current_pt == Some(prc_mp.spec_index(prc_ptr).view().pt_ptr)
+                &&& cpu.current_pcid == prc_mp.spec_index(prc_ptr).view().pcid
+                &&& cpu.current_cr3 == prc_mp.spec_index(prc_ptr).view_rodata().view().cr3
+                &&& cpu.prc_depth == prc_mp.spec_index(prc_ptr).view_rodata().view().depth
+                &&& cpu.owning_ctn == prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn
+                // the dirty-map entry of the current pcid names this process and its page table
+                &&& dirty_entry is Some
+                &&& dirty_entry->Some_0.prc_ptr == prc_ptr
+                &&& Some(dirty_entry->Some_0.pt_ptr) == cpu.current_pt
+            }
 }
 
 pub proof fn process_cpu_wf_at(prc_mp: ProcessLockedMap, cpu_arr: CpuLockedArray, cpu_id: CpuId)

@@ -89,14 +89,19 @@ pub open spec fn process_root_wf(root_prc_ptr: RwLockProcessPtr, process_tree_do
     &&& prc_mp.spec_index(root_prc_ptr).view().parent_linkedlist_node.is_init()
     &&& forall|p: RwLockProcessPtr|
         #![trigger process_tree_dom.contains(p)]
-        process_tree_dom.contains(p) && p != root_prc_ptr ==> {
-            &&& prc_mp.spec_index(p).view_rodata().view().depth != 0
-            // a non-root member's list node is linked into its parent's child list
-            &&& !prc_mp.spec_index(p).view().parent_linkedlist_node.is_init()
-        }
+        process_tree_dom.contains(p)
+            && p != root_prc_ptr
+            ==> {
+                &&& prc_mp.spec_index(p).view_rodata().view().depth != 0
+                // a non-root member's list node is linked into its parent's child list
+                &&& !prc_mp.spec_index(p).view().parent_linkedlist_node.is_init()
+            }
     &&& forall|p: RwLockProcessPtr|
         #![trigger process_tree_dom.contains(p)]
-        process_tree_dom.contains(p) && p != root_prc_ptr ==> prc_mp.spec_index(p).view_rodata().view().parent is Some
+        process_tree_dom.contains(p)
+            && p != root_prc_ptr
+            ==>
+            prc_mp.spec_index(p).view_rodata().view().parent is Some
 }
 
 /// The tree root is a depth-0 member with an initialized parent node; member `prc_ptr` is a process, and a non-root one has a parent.
@@ -123,20 +128,27 @@ pub open spec fn process_children_parent_wf(root_prc_ptr: RwLockProcessPtr, proc
     // Member -> children.
     &&& forall|p: RwLockProcessPtr, child: RwLockProcessPtr|
         #![trigger prc_mp.spec_index(p).view().children.view().contains(child)]
-        process_tree_dom.contains(p) && prc_mp.spec_index(p).view().children.view().contains(child) ==> process_tree_dom.contains(child)
+        process_tree_dom.contains(p)
+            && prc_mp.spec_index(p).view().children.view().contains(child)
+            ==>
+            process_tree_dom.contains(child)
     &&& forall|p: RwLockProcessPtr, child: RwLockProcessPtr|
         #![trigger prc_mp.spec_index(p).view().children.view().contains(child)]
-        process_tree_dom.contains(p) && prc_mp.spec_index(p).view().children.view().contains(child) ==> {
-            &&& prc_mp.spec_index(child).view_rodata().view().parent->Some_0 == p
-            &&& prc_mp.spec_index(child).view_rodata().view().depth == prc_mp.spec_index(p).view_rodata().view().depth + 1
-        }
+        process_tree_dom.contains(p)
+            && prc_mp.spec_index(p).view().children.view().contains(child)
+            ==> {
+                &&& prc_mp.spec_index(child).view_rodata().view().parent->Some_0 == p
+                &&& prc_mp.spec_index(child).view_rodata().view().depth == prc_mp.spec_index(p).view_rodata().view().depth + 1
+            }
     // Member -> parent.
     &&& forall|p: RwLockProcessPtr|
         #![trigger process_tree_dom.contains(p)]
-        process_tree_dom.contains(p) && prc_mp.spec_index(p).view_rodata().view().parent is Some ==> {
-            &&& process_tree_dom.contains(prc_mp.spec_index(p).view_rodata().view().parent->Some_0)
-            &&& prc_mp.spec_index(prc_mp.spec_index(p).view_rodata().view().parent->Some_0).view().children.view().contains(p)
-        }
+        process_tree_dom.contains(p)
+            && prc_mp.spec_index(p).view_rodata().view().parent is Some
+            ==> {
+                &&& process_tree_dom.contains(prc_mp.spec_index(p).view_rodata().view().parent->Some_0)
+                &&& prc_mp.spec_index(prc_mp.spec_index(p).view_rodata().view().parent->Some_0).view().children.view().contains(p)
+            }
 }
 
 /// Child `child_prc_ptr` of member `prc_ptr` is a member whose parent is `prc_ptr`, one level deeper.
@@ -178,10 +190,12 @@ pub proof fn process_children_parent_wf_implies_children_in_tree(root_prc_ptr: R
 pub open spec fn process_linkedlist_wf(root_prc_ptr: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, prc_mp: ProcessLockedMap) -> bool {
     forall|p: RwLockProcessPtr|
         #![trigger process_tree_dom.contains(p)]
-        process_tree_dom.contains(p) && p != root_prc_ptr ==> {
-            &&& prc_mp.spec_index(prc_mp.spec_index(p).view_rodata().view().parent.unwrap()).view().children.map().dom().contains(prc_mp.spec_index(p).view().parent_linkedlist_node.addr())
-            &&& prc_mp.spec_index(prc_mp.spec_index(p).view_rodata().view().parent.unwrap()).view().children.map().spec_index(prc_mp.spec_index(p).view().parent_linkedlist_node.addr()) == p
-        }
+        process_tree_dom.contains(p)
+            && p != root_prc_ptr
+            ==> {
+                &&& prc_mp.spec_index(prc_mp.spec_index(p).view_rodata().view().parent.unwrap()).view().children.map().dom().contains(prc_mp.spec_index(p).view().parent_linkedlist_node.addr())
+                &&& prc_mp.spec_index(prc_mp.spec_index(p).view_rodata().view().parent.unwrap()).view().children.map().spec_index(prc_mp.spec_index(p).view().parent_linkedlist_node.addr()) == p
+            }
 }
 
 /// The parent of non-root member `prc_ptr` lists `prc_ptr` in its child list at `prc_ptr`'s parent node.
@@ -201,8 +215,10 @@ pub proof fn process_linkedlist_wf_at(root_prc_ptr: RwLockProcessPtr, process_tr
 pub open spec fn process_uppertree_seq_parent_wf(root_prc_ptr: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, prc_mp: ProcessLockedMap) -> bool {
     forall|p: RwLockProcessPtr|
         #![trigger process_tree_dom.contains(p)]
-        process_tree_dom.contains(p) && p != root_prc_ptr
-            ==> prc_mp.spec_index(p).view().uppertree_seq.view().spec_index(prc_mp.spec_index(p).view_rodata().view().depth - 1) == prc_mp.spec_index(p).view_rodata().view().parent->Some_0
+        process_tree_dom.contains(p)
+            && p != root_prc_ptr
+            ==>
+            prc_mp.spec_index(p).view().uppertree_seq.view().spec_index(prc_mp.spec_index(p).view_rodata().view().depth - 1) == prc_mp.spec_index(p).view_rodata().view().parent->Some_0
 }
 
 /// The upper-tree sequence of non-root member `prc_ptr` ends with its parent.
@@ -219,11 +235,13 @@ pub proof fn process_uppertree_seq_parent_wf_at(root_prc_ptr: RwLockProcessPtr, 
 pub open spec fn process_subtree_set_wf(root_prc_ptr: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, prc_mp: ProcessLockedMap) -> bool {
     forall|p: RwLockProcessPtr, sub: RwLockProcessPtr|
         #![trigger prc_mp.spec_index(p).view_ghost().subtree_set.view().contains(sub)]
-        process_tree_dom.contains(p) && prc_mp.spec_index(p).view_ghost().subtree_set.view().contains(sub) ==> {
-            &&& process_tree_dom.contains(sub)
-            &&& prc_mp.spec_index(sub).view().uppertree_seq.view().len() > prc_mp.spec_index(p).view_rodata().view().depth
-            &&& prc_mp.spec_index(sub).view().uppertree_seq.view().spec_index(prc_mp.spec_index(p).view_rodata().view().depth as int) == p
-        }
+        process_tree_dom.contains(p)
+            && prc_mp.spec_index(p).view_ghost().subtree_set.view().contains(sub)
+            ==> {
+                &&& process_tree_dom.contains(sub)
+                &&& prc_mp.spec_index(sub).view().uppertree_seq.view().len() > prc_mp.spec_index(p).view_rodata().view().depth
+                &&& prc_mp.spec_index(sub).view().uppertree_seq.view().spec_index(prc_mp.spec_index(p).view_rodata().view().depth as int) == p
+            }
 }
 
 /// Subtree member `sub_prc_ptr` of member `prc_ptr` is a member whose upper-tree sequence holds `prc_ptr` at `prc_ptr`'s depth.
@@ -244,12 +262,14 @@ pub proof fn process_subtree_set_wf_at(root_prc_ptr: RwLockProcessPtr, process_t
 pub open spec fn process_uppertree_seq_wf(root_prc_ptr: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, prc_mp: ProcessLockedMap) -> bool {
     forall|p: RwLockProcessPtr, upper: RwLockProcessPtr|
         #![trigger prc_mp.spec_index(p).view().uppertree_seq.view().contains(upper)]
-        process_tree_dom.contains(p) && prc_mp.spec_index(p).view().uppertree_seq.view().contains(upper) ==> {
-            &&& process_tree_dom.contains(upper)
-            &&& prc_mp.spec_index(p).view().uppertree_seq.view().spec_index(prc_mp.spec_index(upper).view_rodata().view().depth as int) == upper
-            &&& prc_mp.spec_index(upper).view_ghost().subtree_set.view().contains(p)
-            &&& prc_mp.spec_index(upper).view().uppertree_seq.view() =~= prc_mp.spec_index(p).view().uppertree_seq.view().subrange(0, prc_mp.spec_index(upper).view_rodata().view().depth as int)
-        }
+        process_tree_dom.contains(p)
+            && prc_mp.spec_index(p).view().uppertree_seq.view().contains(upper)
+            ==> {
+                &&& process_tree_dom.contains(upper)
+                &&& prc_mp.spec_index(p).view().uppertree_seq.view().spec_index(prc_mp.spec_index(upper).view_rodata().view().depth as int) == upper
+                &&& prc_mp.spec_index(upper).view_ghost().subtree_set.view().contains(p)
+                &&& prc_mp.spec_index(upper).view().uppertree_seq.view() =~= prc_mp.spec_index(p).view().uppertree_seq.view().subrange(0, prc_mp.spec_index(upper).view_rodata().view().depth as int)
+            }
 }
 
 /// Ancestor `upper_prc_ptr` of member `prc_ptr` is a member at its own depth in `prc_ptr`'s upper-tree sequence, whose subtree holds `prc_ptr`.

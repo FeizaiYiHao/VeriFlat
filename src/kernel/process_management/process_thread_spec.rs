@@ -9,47 +9,56 @@ pub open spec fn process_thread_wf(prc_mp: ProcessLockedMap, thrd_mp: ThreadLock
     // Process -> owned threads.
     &&& forall|p: RwLockProcessPtr, t: RwLockThreadPtr|
         #![trigger prc_mp.spec_index(p).view().owned_thrds.view().contains(t)]
-        prc_mp.dom().contains(p) && prc_mp.spec_index(p).view().owned_thrds.view().contains(t) ==> {
-            let thread = thrd_mp.spec_index(t).view();
-            let process_lock = prc_mp.spec_index(p);
-            &&& thrd_mp.dom().contains(t)
-            &&& thread.owning_prc == p
-            &&& thread.owning_ctn == process_lock.view_rodata().view().owning_ctn
-            &&& thread.prc_depth == process_lock.view_rodata().view().depth
-            &&& thread.prc_pt_ptr == process_lock.view().pt_ptr
-            &&& process_lock.view().owned_thrds.map().dom().contains(thread.prc_linkedlist_node.addr())
-            &&& process_lock.view().owned_thrds.map().spec_index(thread.prc_linkedlist_node.addr()) == t
-            &&& !thread.prc_linkedlist_node.is_init()
-        }
+        prc_mp.dom().contains(p)
+            && prc_mp.spec_index(p).view().owned_thrds.view().contains(t)
+            ==> {
+                let thread = thrd_mp.spec_index(t).view();
+                let process_lock = prc_mp.spec_index(p);
+                &&& thrd_mp.dom().contains(t)
+                &&& thread.owning_prc == p
+                &&& thread.owning_ctn == process_lock.view_rodata().view().owning_ctn
+                &&& thread.prc_depth == process_lock.view_rodata().view().depth
+                &&& thread.prc_pt_ptr == process_lock.view().pt_ptr
+                &&& process_lock.view().owned_thrds.map().dom().contains(thread.prc_linkedlist_node.addr())
+                &&& process_lock.view().owned_thrds.map().spec_index(thread.prc_linkedlist_node.addr()) == t
+                &&& !thread.prc_linkedlist_node.is_init()
+            }
     // A thread that is not dangling is owned by its live process.
     &&& forall|t: RwLockThreadPtr|
         #![trigger thrd_mp.dom().contains(t), thrd_mp.spec_index(t).view().owning_prc]
-        thrd_mp.dom().contains(t) && !thread_is_dangling(thrd_mp.spec_index(t)) ==> {
-            let prc_ptr = thrd_mp.spec_index(t).view().owning_prc;
-            &&& prc_mp.dom().contains(prc_ptr)
-            &&& !prc_mp.spec_index(prc_ptr).view().zombie
-            &&& prc_mp.spec_index(prc_ptr).view().owned_thrds.view().contains(t)
-        }
+        thrd_mp.dom().contains(t)
+            && !thread_is_dangling(thrd_mp.spec_index(t))
+            ==> {
+                let prc_ptr = thrd_mp.spec_index(t).view().owning_prc;
+                &&& prc_mp.dom().contains(prc_ptr)
+                &&& !prc_mp.spec_index(prc_ptr).view().zombie
+                &&& prc_mp.spec_index(prc_ptr).view().owned_thrds.view().contains(t)
+            }
     // A thread being killed is write-held and never waits for a reply; its process, in the thread's container, is being
     // killed and the same killer write-holds both, also after the thread left the process.
     &&& forall|t: RwLockThreadPtr|
         #![trigger thrd_mp.spec_index(t).being_killed()]
-        thrd_mp.dom().contains(t) && thrd_mp.spec_index(t).being_killed() ==> {
-            let process = prc_mp.spec_index(thrd_mp.spec_index(t).view().owning_prc);
-            &&& thrd_mp.spec_index(t).locking_thread() is Write
-            &&& !thrd_mp.spec_index(t).view().state.is_reply_waiting()
-            &&& prc_mp.dom().contains(thrd_mp.spec_index(t).view().owning_prc)
-            &&& process.being_killed()
-            &&& process.locking_thread() is Write
-            &&& thrd_mp.spec_index(t).locking_thread()->Write_thrd_id == process.locking_thread()->Write_thrd_id
-            &&& thrd_mp.spec_index(t).view().owning_ctn == process.view_rodata().view().owning_ctn
-        }
+        thrd_mp.dom().contains(t)
+            && thrd_mp.spec_index(t).being_killed()
+            ==> {
+                let process = prc_mp.spec_index(thrd_mp.spec_index(t).view().owning_prc);
+                &&& thrd_mp.spec_index(t).locking_thread() is Write
+                &&& !thrd_mp.spec_index(t).view().state.is_reply_waiting()
+                &&& prc_mp.dom().contains(thrd_mp.spec_index(t).view().owning_prc)
+                &&& process.being_killed()
+                &&& process.locking_thread() is Write
+                &&& thrd_mp.spec_index(t).locking_thread()->Write_thrd_id == process.locking_thread()->Write_thrd_id
+                &&& thrd_mp.spec_index(t).view().owning_ctn == process.view_rodata().view().owning_ctn
+            }
     // A killed thread that took its process node back is a marked victim its killer holds until it reclaims it; a dead thread is
     // DANGLING instead.
     &&& forall|t: RwLockThreadPtr|
         #![trigger thrd_mp.spec_index(t).view().prc_linkedlist_node]
-        thrd_mp.dom().contains(t) && thrd_mp.spec_index(t).view().state is KILLED && thrd_mp.spec_index(t).view().prc_linkedlist_node.is_init()
-            ==> thrd_mp.spec_index(t).being_killed()
+        thrd_mp.dom().contains(t)
+            && thrd_mp.spec_index(t).view().state is KILLED
+            && thrd_mp.spec_index(t).view().prc_linkedlist_node.is_init()
+            ==>
+            thrd_mp.spec_index(t).being_killed()
 }
 
 /// Thread `thrd_ptr` owned by process `prc_ptr` is a live thread of `prc_ptr` that mirrors the process's container, depths, and page table.

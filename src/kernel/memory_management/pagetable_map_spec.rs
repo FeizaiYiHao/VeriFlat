@@ -134,11 +134,14 @@ pub proof fn pagetable_table_stale_cpus_only_when_wlocked_at(pt_mp: PageTableLoc
 /// thread_exit hide these entries under the write lock.
 #[verifier::opaque]
 pub open spec fn pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(pt_mp: PageTableLockedMap, prc_mp: ProcessLockedMap) -> bool {
-    forall|pt: RwLockPageTableRoot| #![trigger pt_mp.spec_index(pt).locking_thread()]
-        pt_mp.dom().contains(pt) && !(pt_mp.spec_index(pt).locking_thread() is Write)
+    forall|pt: RwLockPageTableRoot|
+        #![trigger pt_mp.spec_index(pt).locking_thread()]
+        pt_mp.dom().contains(pt)
+            && !(pt_mp.spec_index(pt).locking_thread() is Write)
             && !(prc_mp.spec_index(pt_mp.spec_index(pt).view().higher.prc_ptr).view().state.view() is TablesEmptied)
             && !(prc_mp.spec_index(pt_mp.spec_index(pt).view().higher.prc_ptr).view().state.view() is Zombie)
-            ==> pt_mp.spec_index(pt).view().higher.no_hidden_user_l4_l3_entries()
+            ==>
+            pt_mp.spec_index(pt).view().higher.no_hidden_user_l4_l3_entries()
 }
 
 pub proof fn pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied_at(pt_mp: PageTableLockedMap, prc_mp: ProcessLockedMap, pt_ptr: RwLockPageTableRoot)

@@ -869,7 +869,7 @@ pub(crate) fn kill_retire_table_page_to_cache(
         assert(krnl.allc_4k_mp.spec_index(allc_ptr).quota.view().value as int + *direct as int <= krnl.allc_4k_mp.spec_index(allc_ptr).total_free_pgs.view()) by {
             container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); kernel_inv_implies_allocator_4k_quota_plus_thread_pending_le_total_free_pages(&*krnl, thrd_ptr, owner, krnl.thrd_mp.spec_index(thrd_ptr).view().ctn_depth);
         };
-        process_objects_wf_at(krnl.prc_mp, target); process_emptied_tables_wf_at(krnl.prc_mp, krnl.pt_mp, krnl.pt_lower.view(), krnl.it_mp, krnl.pg_arr, target);
+        process_objects_wf_at(krnl.prc_mp, target); process_emptied_tables_wf_at(krnl.prc_mp, krnl.pt_mp, krnl.pt_lower.view(), krnl.it_mp, krnl.pg_arr, target); process_emptied_tables_wf_implies_no_page_lists_table(krnl.prc_mp, krnl.pt_mp, krnl.pt_lower.view(), krnl.it_mp, krnl.pg_arr, target);
         if iommu {
             assert(krnl.it_mp.spec_index(table).view().did is None) by {
                 process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, target);

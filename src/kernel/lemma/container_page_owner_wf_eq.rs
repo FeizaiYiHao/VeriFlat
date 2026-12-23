@@ -17,6 +17,7 @@ pub proof fn container_owned_pages_wf_at(ctn_mp: ContainerLockedMap, pg_arr: Pag
 pub proof fn container_page_owner_wf_preserved_for_owned_pages_and_owning_container_eq(old_container_map: ContainerLockedMap, new_container_map: ContainerLockedMap, old_page_array: PageLockedArray, new_page_array: PageLockedArray)
     requires
         container_owned_pages_wf(old_container_map, old_page_array),
+        container_objects_wf(old_container_map),
         new_container_map.dom() == old_container_map.dom(),
         forall|c_ptr: RwLockContainerPtr|
             #![trigger new_container_map.spec_index(c_ptr).view().owned_pgs]
@@ -32,5 +33,5 @@ pub proof fn container_page_owner_wf_preserved_for_owned_pages_and_owning_contai
         },
     ensures
         container_owned_pages_wf(new_container_map, new_page_array),
-{ reveal(container_owned_pages_wf); }
+{ reveal(container_objects_wf); reveal(container_owned_pages_wf); }
 }

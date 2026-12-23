@@ -1,9 +1,12 @@
 //! Floating-point self-test (stage S5 of the extended-register design): threads created with the floating-point flag (bit 0 of
 //! r15 on the eight thread-creating syscalls) keep their x87, SSE, AVX (and, where the machine enables it, AVX-512) register content
 //! across every kind of thread switch, start from the initial configuration, a thread created without the flag is stopped at its
-//! first floating-point or vector instruction, a floating-point thread that raises a SIMD exception ends, and the kill of a running
-//! floating-point thread leaves its CPU clean. Where the CPU reports XINUSE, threads without floating point that run after FP threads
-//! (switched in, replied to, or first on the CPU after a kill) read no XINUSE bit that dom0 did not read before any FP thread ran.
+//! first floating-point or vector instruction, a floating-point thread that raises an x87 or SIMD exception or takes a page fault
+//! without a pager ends, the kill of a running floating-point thread leaves its CPU clean, an FP thread whose page fault a pager (with
+//! or without floating point) handles resumes with its content, an FP thread keeps its content while remote TLB flush NMIs reach its
+//! CPU, and an FP thread that becomes a zombie leaves its CPU clean. Where the CPU reports XINUSE, threads without floating point that
+//! run after FP threads (switched in, replied to, handed a page fault, or first on the CPU after a block, a kill, a fault exit or a
+//! zombie) read no XINUSE bit that dom0 did not read before any FP thread ran. `test_fp` logs 15 `self-test: fp_* ok` lines.
 //!
 //! dom0's root thread never executes a floating-point or vector instruction: only the functions of [`regs`] do, and only the threads
 //! created with the flag call them, apart from [`regs::probe`], which the threads created without it run to be stopped.
@@ -24,7 +27,7 @@ const FP_CPU: usize = EXIT_CPU;
 const FP_ENDPOINT: usize = 6;
 /// The 4K funding of the first FP container besides its two child processes, of which its root process gets
 /// `CONTAINER_PROCESS_QUOTA`.
-const FP_FUNDING: usize = 32;
+const FP_FUNDING: usize = 88;
 /// Buffers of the FP test threads that may run at the same time.
 const SLOTS: usize = 6;
 /// Rounds of the yield / preemption, blocking-IPC and call tests.
@@ -41,7 +44,43 @@ const PREEMPTION_GAP: u64 = 2_000_000;
 const PROBE_SSE: usize = 0;
 const PROBE_AVX: usize = 1;
 const PROBE_X87: usize = 2;
-const PROBE_NAMES: [&str; 3] = ["SSE", "AVX", "x87"];
+const PROBE_XSAVE: usize = 3;
+const PROBE_AVX512: usize = 4;
+const PROBE_NAMES: [&str; 5] = ["SSE", "AVX", "x87", "xsave64", "AVX-512"];
+/// The NMI test container's page for the remote-flush test; the pages the FP container's page-fault workers read, one per
+/// case, unmapped in its process (both L4 index 1, outside dom0's image).
+const VA_FP_NMI: usize = 0xce_0000_0000;
+const VA_FP_FAULT: usize = 0xcd_0000_0000;
+/// map / unmap rounds of the remote-flush test while an FP thread spins on another CPU.
+const NMI_ROUNDS: usize = 64;
+/// The FP root's descriptor for the pager endpoint of its page-fault tests.
+const FAULT_ENDPOINT: usize = 3;
+/// The page-fault cases: the fault of an FP worker handed to a waiting pager or queued until one accepts it, while another FP thread
+/// runs on the CPU, the pager with or without floating point; a handed-off fault is resumed by `reply` (the scheduler switches the
+/// worker back in), a queued one by `reply_and_receive` (the reply hands the CPU to the worker).
+const FAULT_HANDOFF_PLAIN: usize = 0;
+const FAULT_QUEUED_FP: usize = 1;
+const FAULT_HANDOFF_FP: usize = 2;
+const FAULT_QUEUED_PLAIN: usize = 3;
+const FAULT_CASES: usize = FAULT_QUEUED_PLAIN + 1;
+const FAULT_CASE_NAMES: [&str; FAULT_CASES] = ["handed to a waiting pager without floating point", "queued, then accepted by an FP pager",
+    "handed to a waiting FP pager", "queued, then accepted by a pager without floating point"];
+/// The ways an FP thread ends by a fault in `end_caller`'s fault-exit tests.
+const END_X87: usize = 0;
+const END_SIMD: usize = 1;
+const END_PAGE_FAULT: usize = 2;
+const END_PAGER_USIZE: usize = 3;
+const END_PAGER_EXITS: usize = 4;
+const END_KINDS: usize = END_PAGER_EXITS + 1;
+const END_NAMES: [&str; END_KINDS] = ["#MF (x87)", "#XM (SIMD)", "a page fault without a pager", "a usize reply of its pager to its page fault",
+    "the exit of its pager holding its page fault"];
+/// The ways an FP thread blocks in `end_caller`'s block tests: on a receive, and by a page fault queued on its pager endpoint.
+const BLOCK_RECEIVE: usize = 0;
+const BLOCK_PAGE_FAULT: usize = 1;
+const BLOCK_NAMES: [&str; 2] = ["blocked on a receive", "blocked by a page fault queued for its pager"];
+/// Threads of the child process of a zombie test container, all blocked until the kill; and the attempts at a zombie.
+const ZOMBIE_CHILD_THREADS: usize = 4;
+const ZOMBIE_ATTEMPTS: usize = 8;
 
 /// The content an FP test thread loads into its extended registers.
 #[repr(C, align(64))]
@@ -127,6 +166,36 @@ static CLEAN_IN_USE: AtomicU64 = AtomicU64::new(0);
 /// The pages of the parked FP thread the first FP container's root killed and of the FP thread it created next.
 static KILLED_PAGE: AtomicUsize = AtomicUsize::new(0);
 static NEXT_PAGE: AtomicUsize = AtomicUsize::new(0);
+/// The remote-flush test: the CPU the FP spinner last ran on, its rounds, and the stop request.
+static NMI_CPU: AtomicUsize = AtomicUsize::new(usize::MAX);
+static NMI_BEATS: AtomicU64 = AtomicU64::new(0);
+static NMI_STOP: AtomicBool = AtomicBool::new(false);
+static NMI_DONE: AtomicBool = AtomicBool::new(false);
+static NMI_REMOTE: AtomicUsize = AtomicUsize::new(usize::MAX);
+/// The second CPU of the NMI test container: CPU 2, or CPU 1 when dom0's root runs on CPU 2 (dom0 does not take its own CPU Off).
+static NMI_SECOND_CPU: AtomicUsize = AtomicUsize::new(0);
+/// The page-fault tests.
+static FAULT_CASE: AtomicUsize = AtomicUsize::new(0);
+static FAULT_WORKER_DONE: AtomicBool = AtomicBool::new(false);
+static FAULT_PAGER_DONE: AtomicBool = AtomicBool::new(false);
+static BYSTANDER_ROUNDS: AtomicUsize = AtomicUsize::new(0);
+static BYSTANDER_STOP: AtomicBool = AtomicBool::new(false);
+static BYSTANDER_DONE: AtomicBool = AtomicBool::new(false);
+/// The fault-exit tests.
+static END_KIND: AtomicUsize = AtomicUsize::new(0);
+static END_FRESH_DONE: AtomicBool = AtomicBool::new(false);
+static BLOCK_KIND: AtomicUsize = AtomicUsize::new(0);
+static BLOCK_PARKED: AtomicBool = AtomicBool::new(false);
+static BLOCK_DONE: AtomicBool = AtomicBool::new(false);
+/// The zombie tests: the root's progress and what the threads that run after its exit saw.
+static ZOMBIE_READY: AtomicBool = AtomicBool::new(false);
+static ZOMBIE_CHILDREN: AtomicUsize = AtomicUsize::new(0);
+static ZOMBIE_OLDER_RAN: AtomicBool = AtomicBool::new(false);
+static ZOMBIE_PLAIN_RAN: AtomicBool = AtomicBool::new(false);
+static ZOMBIE_EXITING: AtomicBool = AtomicBool::new(false);
+static ZOMBIE_EXIT_RETURNED: AtomicBool = AtomicBool::new(false);
+static ZOMBIE_PLAIN_AFTER: AtomicUsize = AtomicUsize::new(0);
+static ZOMBIE_OLDER_AFTER: AtomicUsize = AtomicUsize::new(0);
 
 /// The only code that executes floating-point or vector instructions.
 mod regs {
@@ -307,12 +376,23 @@ mod regs {
             options(nostack));
     }
 
-    /// One SSE, AVX or x87 instruction: in a thread created without floating point it raises #NM and ends the thread.
+    /// Unmasks the x87 divide-by-zero exception in the control word, divides by zero and waits: in a thread created with floating
+    /// point the pending exception raises #MF at `fwait` and ends the thread.
     #[inline(never)]
-    pub unsafe fn probe(kind: usize) {
+    pub unsafe fn x87_fault() {
+        let fcw: u16 = 0x037f & !(1 << 2);
+        asm!("fninit", "fldcw word ptr [{c}]", "fld1", "fldz", "fdivp st(1), st", "fwait", c = in(reg) &fcw, options(nostack));
+    }
+
+    /// One SSE, AVX, x87, `xsave64` (into `area`, 64-byte aligned) or AVX-512 instruction: in a thread created without floating point
+    /// it raises #NM (the AVX-512 one #UD where the machine does not enable AVX-512) and ends the thread.
+    #[inline(never)]
+    pub unsafe fn probe(kind: usize, area: *mut u8) {
         match kind {
             super::PROBE_SSE => asm!("xorps xmm0, xmm0", options(nomem, nostack, preserves_flags)),
             super::PROBE_AVX => asm!("vxorps ymm1, ymm1, ymm1", options(nomem, nostack, preserves_flags)),
+            super::PROBE_XSAVE => asm!("xsave64 [{}]", in(reg) area, in("eax") u32::MAX, in("edx") u32::MAX, options(nostack, preserves_flags)),
+            super::PROBE_AVX512 => asm!("vpxord zmm1, zmm1, zmm1", options(nomem, nostack, preserves_flags)),
             _ => asm!("fld1", "fstp st(0)", options(nomem, nostack)),
         }
     }
@@ -552,6 +632,97 @@ fn test_fp_flag() {
     }
 }
 
+/// An FP thread of the NMI test container that spins in user mode, checking its pattern between spins and recording its CPU, until the
+/// container's root stops it: the root unmaps pages of the same process on the other CPU meanwhile, so the remote TLB flush NMIs reach
+/// this thread's CPU while it runs.
+extern "C" fn nmi_spinner() -> ! {
+    fill(0, 90);
+    while !NMI_STOP.load(Ordering::SeqCst) {
+        NMI_CPU.store(current_cpu(), Ordering::SeqCst);
+        spin(200_000);
+        check(0, "an FP thread spinning in user mode while remote TLB flush NMIs reach its CPU");
+        NMI_BEATS.fetch_add(1, Ordering::SeqCst);
+    }
+    NMI_DONE.store(true, Ordering::SeqCst);
+    exit_thread()
+}
+
+/// Spins until `done` holds, failing after `WAIT_LIMIT`.
+fn wait_spinning(what: &str, done: impl Fn() -> bool) {
+    let start = unsafe { core::arch::x86_64::_rdtsc() };
+    while !done() {
+        if unsafe { core::arch::x86_64::_rdtsc() } - start > WAIT_LIMIT {
+            log::error!("self-test: timed out waiting for {}", what);
+            unsafe { sys_debug_exit(1) };
+        }
+        core::hint::spin_loop();
+    }
+}
+
+/// The root thread of the NMI test container (without floating point) on `FP_CPU`, holding dom0's FP endpoint in descriptor 0:
+/// receives CPU `NMI_SECOND_CPU` from dom0, starts the FP spinner, which waits on this CPU's shard, and brings the second CPU online,
+/// which pulls the spinner, the container's only queued thread. Without ever yielding it then maps and unmaps one page of its process
+/// `NMI_ROUNDS` times; the spinner's CPU holds the process's page table, so every unmap flushes that CPU's TLB with an NMI, and after
+/// each the root waits for one more round of the spinner's checks. Counts the rounds in `NMI_REMOTE`.
+extern "C" fn nmi_root() -> ! {
+    // The spinner's page, three page-table pages, and one page per round.
+    fund(1 + 3 + NMI_ROUNDS);
+    let cpu = ok(NR_RECEIVE_CPU, unsafe { sys_receive_cpu(0) });
+    if cpu != NMI_SECOND_CPU.load(Ordering::SeqCst) {
+        log::error!("self-test: fp receive_cpu returned CPU {}, expected {}", cpu, NMI_SECOND_CPU.load(Ordering::SeqCst));
+        unsafe { sys_debug_exit(1) };
+    }
+    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(nmi_spinner), fp_stack(6), true) });
+    ok(NR_CPU_ONLINE, unsafe { sys_cpu_online(cpu) });
+    wait_spinning("the FP spinner to run on the second CPU of the NMI test container", || {
+        NMI_CPU.load(Ordering::SeqCst) == cpu && NMI_BEATS.load(Ordering::SeqCst) >= 2
+    });
+    let mut remote = 0;
+    for round in 0..NMI_ROUNDS {
+        ok(NR_MMAP_4K, unsafe { sys_mmap_4k(VA_FP_NMI, 1) });
+        unsafe { (VA_FP_NMI as *mut u64).write_volatile(round as u64) };
+        let beats = NMI_BEATS.load(Ordering::SeqCst);
+        ok(NR_UNMAP_4K, unsafe { sys_unmap_4k(VA_FP_NMI, 1) });
+        wait_spinning("a round of the FP spinner after an unmap", || NMI_BEATS.load(Ordering::SeqCst) != beats);
+        if NMI_CPU.load(Ordering::SeqCst) != current_cpu() {
+            remote += 1;
+        }
+    }
+    NMI_STOP.store(true, Ordering::SeqCst);
+    wait_spinning("the FP spinner to end", || NMI_DONE.load(Ordering::SeqCst));
+    NMI_REMOTE.store(remote, Ordering::SeqCst);
+    yield_forever()
+}
+
+/// Remote TLB flushes (NMIs) to a CPU that runs an FP thread in user mode, in a child container that owns `FP_CPU` and
+/// `NMI_SECOND_CPU` (`nmi_root`). Returns the second CPU and the unmaps during which the spinner ran on it.
+fn test_fp_nmi() -> (usize, usize) {
+    NMI_STOP.store(false, Ordering::SeqCst);
+    NMI_REMOTE.store(usize::MAX, Ordering::SeqCst);
+    let (image, pages) = image_range();
+    let second = if current_cpu() == 2 { 1 } else { 2 };
+    NMI_SECOND_CPU.store(second, Ordering::SeqCst);
+    let funding = CONTAINER_PROCESS_QUOTA + 4 + NMI_ROUNDS + 4;
+    prepare_container(funding);
+    wait_off(second);
+    let ret = unsafe { sys_new_container_with_endpoint(image, pages, funding, CONTAINER_PROCESS_QUOTA, FP_CPU, FP_ENDPOINT, entry(nmi_root), fp_stack(1), false) };
+    ok(NR_NEW_CONTAINER_WITH_ENDPOINT, ret.rax);
+    ok(NR_CPU_ONLINE_CHILD, unsafe { sys_cpu_online_child(0, FP_CPU) });
+    ok(NR_SEND_CPU, unsafe { sys_send_cpu(FP_ENDPOINT, second) });
+    wait_yield("the NMI test container", || NMI_REMOTE.load(Ordering::SeqCst) != usize::MAX);
+    ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
+    let ret = unsafe { sys_cpu_online(second) };
+    if ret < 0 && error_name(ret) != "ErrorCpuNotOff" {
+        fail("cpu_online of the NMI test container's second CPU after the kill", ret);
+    }
+    let remote = NMI_REMOTE.load(Ordering::SeqCst);
+    if remote != NMI_ROUNDS {
+        log::error!("self-test: fp the FP spinner ran on the other CPU during only {} of {} unmaps", remote, NMI_ROUNDS);
+        unsafe { sys_debug_exit(1) };
+    }
+    (second, remote)
+}
+
 // ---- The per-CPU tests: container 1 on `FP_CPU`, root thread with the flag --------------------------------------------------------
 
 /// The root thread of the first FP container, an FP thread on `FP_CPU` holding dom0's FP endpoint in descriptor 0. It runs the
@@ -598,9 +769,13 @@ extern "C" fn fp_root() -> ! {
     wait_checking(1, "the FP root thread while its CPU goes Off and online", || OFFLINE_DONE.load(Ordering::SeqCst));
     STAGE.store(4, Ordering::SeqCst);
 
-    // Threads created without the flag are stopped at their first SSE, AVX or x87 instruction; an FP thread that raises #XM ends.
-    fund(4);
-    for kind in [PROBE_SSE, PROBE_AVX, PROBE_X87] {
+    // Threads created without the flag are stopped at their first SSE, AVX, x87, xsave64 or (where enabled) AVX-512 instruction; an FP
+    // thread that raises #XM ends.
+    fund(6);
+    for kind in [PROBE_SSE, PROBE_AVX, PROBE_X87, PROBE_XSAVE, PROBE_AVX512] {
+        if kind == PROBE_AVX512 && !regs::avx512() {
+            continue;
+        }
         PROBE_KIND.store(kind, Ordering::SeqCst);
         ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(2, entry(probe_worker), fp_stack(2), false) });
         expect_error("a call to a thread without floating point that runs an FP instruction", unsafe { sys_call(2) }, "ErrorIpcCalleeExited");
@@ -629,13 +804,56 @@ extern "C" fn fp_root() -> ! {
     check(1, "the FP root thread after killing two child processes");
     STAGE.store(6, Ordering::SeqCst);
 
+    // Page faults of FP threads, handled by a pager thread of this process with or without floating point, handed to it or queued
+    // while another FP thread runs on this CPU; the worker resumes with its content.
+    fund(1);
+    ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(FAULT_ENDPOINT) });
+    for case in 0..FAULT_CASES {
+        FAULT_CASE.store(case, Ordering::SeqCst);
+        FAULT_WORKER_DONE.store(false, Ordering::SeqCst);
+        FAULT_PAGER_DONE.store(false, Ordering::SeqCst);
+        BYSTANDER_STOP.store(false, Ordering::SeqCst);
+        BYSTANDER_DONE.store(false, Ordering::SeqCst);
+        let pager_fp = case == FAULT_QUEUED_FP || case == FAULT_HANDOFF_FP;
+        if fault_queued(case) {
+            fund(3);
+            ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(fault_bystander), fp_stack(4), true) });
+            ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(FAULT_ENDPOINT, entry(fault_worker), fp_stack(2), true) });
+            // The worker's fault call waits in the endpoint's queue: no pager receives yet.
+            let ret = retry("an FP worker's page-fault call to queue", "ErrorIpcNoPeer", || unsafe { sys_send_empty_no_block(FAULT_ENDPOINT) });
+            expect_error("send_empty_no_block on a queued page-fault call", ret, "ErrorIpcSameDirection");
+            let rounds = BYSTANDER_ROUNDS.load(Ordering::SeqCst);
+            wait_checking(1, "the FP root thread while an FP worker's page fault waits", || BYSTANDER_ROUNDS.load(Ordering::SeqCst) >= rounds + 3);
+            ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(FAULT_ENDPOINT, entry(fault_pager), fp_stack(3), pager_fp) });
+        } else {
+            fund(2);
+            ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(FAULT_ENDPOINT, entry(fault_pager), fp_stack(3), pager_fp) });
+            ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(FAULT_ENDPOINT, entry(fault_worker), fp_stack(2), true) });
+        }
+        wait_checking(1, "the FP root thread during a page fault of an FP worker", || FAULT_WORKER_DONE.load(Ordering::SeqCst) && FAULT_PAGER_DONE.load(Ordering::SeqCst));
+        if fault_queued(case) {
+            BYSTANDER_STOP.store(true, Ordering::SeqCst);
+            wait_checking(1, "the FP root thread while the FP bystander ends", || BYSTANDER_DONE.load(Ordering::SeqCst));
+        }
+    }
+    STAGE.store(7, Ordering::SeqCst);
+
+    // FP threads ended by #MF, #XM, a page fault without a pager, and a pager's usize reply or exit, each serving a call of a thread
+    // without floating point; then FP threads that block on a receive and by a queued page fault next to that thread. This root does
+    // not compete with it: it blocks until that thread is done, so that thread is the first on this CPU after each end or block.
+    fund(1);
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(1, entry(end_caller), fp_stack(2), false) });
+    ok(NR_RECEIVE_EMPTY, unsafe { sys_receive_empty(1) });
+    check(1, "the FP root thread after FP threads ended by faults and blocked");
+    STAGE.store(9, Ordering::SeqCst);
+
     // The kill: a blocked, a scheduled and a running FP thread on this CPU when dom0 kills the container from another CPU.
     KILL_READY.store(0, Ordering::SeqCst);
     fund(3);
     ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(1, entry(kill_blocked), fp_stack(2), true) });
     ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(kill_scheduled), fp_stack(3), true) });
     ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(kill_running), fp_stack(4), true) });
-    STAGE.store(7, Ordering::SeqCst);
+    STAGE.store(10, Ordering::SeqCst);
     // Blocked for good: dom0 never sends on its FP endpoint.
     let ret = unsafe { sys_receive_empty(0) };
     fail("the blocked FP root thread was woken", ret)
@@ -791,9 +1009,259 @@ extern "C" fn simd_fault_worker() -> ! {
 extern "C" fn probe_worker() -> ! {
     let kind = PROBE_KIND.load(Ordering::SeqCst);
     ok(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) });
-    unsafe { regs::probe(kind) };
+    // xsave64's area: a 64-byte aligned buffer larger than any save image (it is not written: the instruction faults first).
+    unsafe { regs::probe(kind, (&raw mut (*slot(5)).dump).cast::<u8>()) };
     log::error!("self-test: fp {} instruction ran in a thread created without floating point", PROBE_NAMES[kind]);
     unsafe { sys_debug_exit(1) }
+}
+
+fn fault_queued(case: usize) -> bool {
+    case != FAULT_HANDOFF_PLAIN && case != FAULT_HANDOFF_FP
+}
+
+/// The word the pager of page-fault case `case` writes at the start of the worker's page.
+fn fault_word(case: usize) -> u64 {
+    0xfa17_0000_0000 ^ case as u64
+}
+
+/// The FP worker of a page-fault case, holding the root's pager endpoint in descriptor 0, which it names as its pager endpoint: loads
+/// a pattern, waits for the pager when the case hands the fault off, and reads its unmapped page. The pager resumes it; it must come
+/// back with its pattern and the pager's word. In a queued case it then calls the pager, which exits while serving the call.
+extern "C" fn fault_worker() -> ! {
+    let case = FAULT_CASE.load(Ordering::SeqCst);
+    fill(2, 40 + case as u64);
+    ok(NR_SET_PAGER, unsafe { sys_set_pager(0) });
+    if !fault_queued(case) {
+        let ret = retry("an FP worker's pager to wait for a call", "ErrorIpcNoPeer", || unsafe { sys_receive_empty_no_block(0) });
+        expect_error("receive_empty_no_block on a waiting pager", ret, "ErrorIpcSameDirection");
+    }
+    check(2, "an FP thread right before its page fault");
+    let va = VA_FP_FAULT + case * 4096;
+    let value = unsafe { (va as *const u64).read_volatile() };
+    check(2, FAULT_CHECKS[case]);
+    expect_eq(FAULT_CHECKS[case], "the faulting read", value, fault_word(case));
+    if fault_queued(case) {
+        expect_error("a call to the pager that exits while serving it", unsafe { sys_call(0) }, "ErrorIpcCalleeExited");
+        check(2, "an FP thread after its call to the pager that handled its page fault ended");
+    }
+    FAULT_WORKER_DONE.store(true, Ordering::SeqCst);
+    exit_thread()
+}
+
+const FAULT_CHECKS: [&str; FAULT_CASES] = [
+    "an FP thread resumed after its page fault, handed to a waiting pager without floating point, was handled",
+    "an FP thread resumed after its page fault, queued while another FP thread ran, was handled by an FP pager",
+    "an FP thread resumed after its page fault, handed to a waiting FP pager, was handled",
+    "an FP thread resumed after its page fault, queued while another FP thread ran, was handled by a pager without floating point",
+];
+
+/// The pager of a page-fault case, holding the root's pager endpoint in descriptor 0, created with floating point (loading its own
+/// pattern) or without: receives the worker's fault (blocking for it when the case hands it off, accepting the queued call otherwise),
+/// checks the message, maps the page and writes its word, and resumes the worker with `reply` (handed-off cases: it keeps the CPU and
+/// yields) or `reply_and_receive` (queued cases: it hands the CPU to the worker and waits for the worker's call, then exits while
+/// serving it). Throughout it checks its own pattern, or, without floating point, that no FP content is left on the CPU.
+extern "C" fn fault_pager() -> ! {
+    let case = FAULT_CASE.load(Ordering::SeqCst);
+    let fp = case == FAULT_QUEUED_FP || case == FAULT_HANDOFF_FP;
+    let mine = |what: &str| if fp { check(3, what) } else { check_clean(what) };
+    if fp {
+        fill(3, 50 + case as u64);
+    }
+    let va = VA_FP_FAULT + case * 4096;
+    let fault = unsafe { syscall1(NR_RECEIVE_CALL, 0) };
+    let error_code = ok(NR_RECEIVE_CALL, fault.rax);
+    mine("a pager after it received the page fault of an FP thread");
+    if error_code & 0b111 != 0b100 || fault.rdx != va {
+        log::error!("self-test: fp page fault message: error code {:#x}, address {:#x}; expected a user read of the absent page {:#x}", error_code, fault.rdx, va);
+        unsafe { sys_debug_exit(1) };
+    }
+    fund(4);
+    ok(NR_MMAP_4K, unsafe { sys_mmap_4k(va, 1) });
+    unsafe { (va as *mut u64).write_volatile(fault_word(case)) };
+    if fault_queued(case) {
+        ok_eq(NR_REPLY_AND_RECEIVE, unsafe { sys_reply_and_receive(0) }, 0);
+        mine("a pager after its reply_and_receive handed the CPU to the FP worker and the worker called it");
+    } else {
+        ok_eq(NR_REPLY, unsafe { sys_reply() }, 0);
+        mine("a pager after its reply scheduled the FP worker");
+        for _ in 0..3 {
+            yield_now();
+            mine("a pager across yields to the FP worker it resumed");
+        }
+    }
+    FAULT_PAGER_DONE.store(true, Ordering::SeqCst);
+    exit_thread()
+}
+
+/// An FP thread with its own pattern that yields and checks it while a queued page fault of the FP worker waits for its pager.
+extern "C" fn fault_bystander() -> ! {
+    fill(4, 60 + FAULT_CASE.load(Ordering::SeqCst) as u64);
+    while !BYSTANDER_STOP.load(Ordering::SeqCst) {
+        yield_now();
+        check(4, "an FP thread running while the page fault of another FP thread waits for its pager");
+        BYSTANDER_ROUNDS.fetch_add(1, Ordering::SeqCst);
+    }
+    BYSTANDER_DONE.store(true, Ordering::SeqCst);
+    exit_thread()
+}
+
+/// The caller of the fault-exit tests, without floating point, holding the root's endpoint 1 in descriptor 0: makes its own endpoint
+/// in descriptor 1 and, for each way, an FP worker holding it, calls it, and is the first thread on this CPU after the worker's fault
+/// ends it: no FP content may be left. Then a new FP thread starts in the initial configuration, the block tests run, and the root is
+/// woken.
+extern "C" fn end_caller() -> ! {
+    fund(2 + END_KINDS);
+    ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(1) });
+    for kind in 0..END_KINDS {
+        END_KIND.store(kind, Ordering::SeqCst);
+        ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(1, entry(end_worker), fp_stack(3), true) });
+        expect_error("a call to an FP thread that a fault ends", unsafe { sys_call(1) }, "ErrorIpcCalleeExited");
+        check_clean(END_CHECKS[kind]);
+    }
+    END_FRESH_DONE.store(false, Ordering::SeqCst);
+    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(end_fresh), fp_stack(3), true) });
+    wait_yield("a new FP thread after FP threads ended by faults", || END_FRESH_DONE.load(Ordering::SeqCst));
+    STAGE.store(8, Ordering::SeqCst);
+    // The block tests: an FP thread blocks, and this thread, the only other one scheduled on the CPU, runs next and checks the CPU after
+    // every yield; then it wakes the FP thread (a send, or as its pager: accepts the queued fault, maps the page and replies), which
+    // must come back with its pattern, and is the first thread again after the FP thread exits.
+    fund(2 + 4);
+    for kind in [BLOCK_RECEIVE, BLOCK_PAGE_FAULT] {
+        BLOCK_KIND.store(kind, Ordering::SeqCst);
+        BLOCK_PARKED.store(false, Ordering::SeqCst);
+        BLOCK_DONE.store(false, Ordering::SeqCst);
+        ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(1, entry(block_worker), fp_stack(3), true) });
+        yield_checking_clean(BLOCK_CHECKS[kind], || BLOCK_PARKED.load(Ordering::SeqCst));
+        if kind == BLOCK_RECEIVE {
+            let ret = retry("an FP thread to block on its receive", "ErrorIpcNoPeer", || unsafe { sys_receive_empty_no_block(1) });
+            expect_error("receive_empty_no_block next to a blocked FP receiver", ret, "ErrorIpcSameDirection");
+            check_clean(BLOCK_CHECKS[kind]);
+            ok(NR_SEND_EMPTY, unsafe { sys_send_empty(1) });
+        } else {
+            let ret = retry("an FP thread's page-fault call to queue", "ErrorIpcNoPeer", || unsafe { sys_send_empty_no_block(1) });
+            expect_error("send_empty_no_block on a queued page-fault call", ret, "ErrorIpcSameDirection");
+            check_clean(BLOCK_CHECKS[kind]);
+            let va = block_fault_va();
+            let fault = unsafe { syscall1(NR_RECEIVE_CALL, 1) };
+            let error_code = ok(NR_RECEIVE_CALL, fault.rax);
+            if error_code & 0b111 != 0b100 || fault.rdx != va {
+                log::error!("self-test: fp page fault message: error code {:#x}, address {:#x}; expected a user read of the absent page {:#x}", error_code, fault.rdx, va);
+                unsafe { sys_debug_exit(1) };
+            }
+            ok(NR_MMAP_4K, unsafe { sys_mmap_4k(va, 1) });
+            unsafe { (va as *mut u64).write_volatile(fault_word(FAULT_CASES)) };
+            ok_eq(NR_REPLY, unsafe { sys_reply() }, 0);
+        }
+        yield_checking_clean("the thread without floating point that runs first after an FP thread it woke exited", || BLOCK_DONE.load(Ordering::SeqCst));
+    }
+    ok(NR_SEND_EMPTY, unsafe { sys_send_empty(0) });
+    exit_thread()
+}
+
+const BLOCK_CHECKS: [&str; 2] = [
+    "the thread without floating point that runs first after an FP thread blocked on a receive",
+    "the thread without floating point that runs first after an FP thread blocked by its page fault",
+];
+
+fn block_fault_va() -> usize {
+    VA_FP_FAULT + (FAULT_CASES + END_KINDS) * 4096
+}
+
+/// Yields until `done` holds, checking after every yield that no FP content is left on the CPU.
+fn yield_checking_clean(what: &str, done: impl Fn() -> bool) {
+    let start = unsafe { core::arch::x86_64::_rdtsc() };
+    loop {
+        yield_now();
+        check_clean(what);
+        if done() {
+            return;
+        }
+        if unsafe { core::arch::x86_64::_rdtsc() } - start > WAIT_LIMIT {
+            log::error!("self-test: timed out waiting for {}", what);
+            unsafe { sys_debug_exit(1) };
+        }
+    }
+}
+
+/// The FP thread of a block test, holding `end_caller`'s endpoint in descriptor 0: loads a pattern and blocks by `BLOCK_KIND`; when
+/// `end_caller` wakes it, it must come back with its pattern (and, after its page fault, read `end_caller`'s word), and exits.
+extern "C" fn block_worker() -> ! {
+    let kind = BLOCK_KIND.load(Ordering::SeqCst);
+    fill(5, 80 + kind as u64);
+    if kind == BLOCK_RECEIVE {
+        BLOCK_PARKED.store(true, Ordering::SeqCst);
+        ok(NR_RECEIVE_EMPTY, unsafe { sys_receive_empty(0) });
+        check(5, "an FP thread woken after it blocked on a receive");
+    } else {
+        ok(NR_SET_PAGER, unsafe { sys_set_pager(0) });
+        BLOCK_PARKED.store(true, Ordering::SeqCst);
+        let value = unsafe { (block_fault_va() as *const u64).read_volatile() };
+        check(5, "an FP thread resumed after its page fault queued for its pager");
+        expect_eq("an FP thread resumed after its page fault queued for its pager", "the faulting read", value, fault_word(FAULT_CASES));
+    }
+    BLOCK_DONE.store(true, Ordering::SeqCst);
+    exit_thread()
+}
+
+const END_CHECKS: [&str; END_KINDS] = [
+    "the thread without floating point that runs first after an FP thread ended by #MF",
+    "the thread without floating point that runs first after an FP thread ended by #XM",
+    "the thread without floating point that runs first after an FP thread ended by a page fault without a pager",
+    "the thread without floating point that runs first after an FP thread ended by a usize reply to its page fault",
+    "the thread without floating point that runs first after an FP thread ended by the exit of the pager holding its page fault",
+];
+
+/// An FP worker of the fault-exit tests, holding the caller's endpoint in descriptor 0: takes the call, loads a pattern, and faults by
+/// `END_KIND`, which must end it while it serves the call. For the two pager kinds it first starts a pager without floating point on
+/// that endpoint and names the endpoint as its pager endpoint; the fault is handed to the pager, which ends it (EndThread when the
+/// worker is switched back in).
+extern "C" fn end_worker() -> ! {
+    let kind = END_KIND.load(Ordering::SeqCst);
+    ok(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) });
+    fill(5, 70 + kind as u64);
+    let va = VA_FP_FAULT + (FAULT_CASES + kind) * 4096;
+    match kind {
+        END_X87 => unsafe { regs::x87_fault() },
+        END_SIMD => unsafe { regs::simd_fault() },
+        END_PAGE_FAULT => {
+            ok(NR_SET_PAGER, unsafe { sys_set_pager(NO_PAGER) });
+            let _ = unsafe { (va as *const u64).read_volatile() };
+        }
+        _ => {
+            fund(1);
+            ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(end_pager), fp_stack(4), false) });
+            let ret = retry("the pager of an FP worker to wait for a call", "ErrorIpcNoPeer", || unsafe { sys_receive_empty_no_block(0) });
+            expect_error("receive_empty_no_block on a waiting pager", ret, "ErrorIpcSameDirection");
+            ok(NR_SET_PAGER, unsafe { sys_set_pager(0) });
+            check(5, "an FP thread right before its page fault");
+            let _ = unsafe { (va as *const u64).read_volatile() };
+        }
+    }
+    log::error!("self-test: fp {} did not end the FP thread", END_NAMES[kind]);
+    unsafe { sys_debug_exit(1) }
+}
+
+/// The pager of the two pager kinds of the fault-exit tests, without floating point: receives the FP worker's page fault, sees no FP
+/// content on the CPU, and ends the worker with a usize reply or by exiting while it holds the fault.
+extern "C" fn end_pager() -> ! {
+    let kind = END_KIND.load(Ordering::SeqCst);
+    ok(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) });
+    check_clean("a pager without floating point handed the page fault of an FP thread");
+    if kind == END_PAGER_USIZE {
+        ok_eq(NR_REPLY_USIZE, unsafe { sys_reply_usize(1) }, 0);
+    }
+    exit_thread()
+}
+
+extern "C" fn end_fresh() -> ! {
+    check_init(5, "a new FP thread after FP threads ended by faults");
+    fill(5, 73);
+    for _ in 0..3 {
+        yield_now();
+        check(5, "an FP thread across yields to a thread without floating point");
+    }
+    END_FRESH_DONE.store(true, Ordering::SeqCst);
+    exit_thread()
 }
 
 /// The first thread of a child process of the first FP container, holding the root's endpoint 1: fills its registers and blocks for
@@ -892,6 +1360,143 @@ extern "C" fn fresh_root() -> ! {
     }
 }
 
+// ---- The zombie: a container on `FP_CPU` whose FP root thread exits while dom0 kills the container -------------------------------
+
+/// The FP root thread of a zombie test container, holding dom0's FP endpoint in descriptor 0. It loads a pattern, makes a child process
+/// whose `ZOMBIE_CHILD_THREADS` threads block for good (the kill walk takes the child process before the root's threads, which keeps
+/// the window after the root's exit open), a thread without floating point and an older FP thread, both yielding. Then it polls
+/// `new_endpoint` into its occupied descriptor 0 without yielding until the kill of its container makes it return ErrorContainerKilled,
+/// and exits with its registers dirty: the kernel refuses the exit and makes it a zombie, unless its killer has already marked it, in
+/// which case `thread_exit` returns and the running-to-idle IPI takes it. While it polls, the run queue of the CPU holds the thread
+/// without floating point and then the older FP thread (each yields once per turn), so after its exit they run in that order.
+extern "C" fn zombie_root() -> ! {
+    check_init(1, "the FP root thread of a zombie test container");
+    fill(1, 30);
+    let (image, pages) = image_range();
+    fund(4 + 3 * pages + 2);
+    let ret = unsafe { syscall8(NR_NEW_PROCESS_WITH_ENDPOINT, image, pages, 0, entry(zombie_child), fp_stack(2), 0, 0, 0, 1) };
+    ok(NR_NEW_PROCESS_WITH_ENDPOINT, ret.rax);
+    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(zombie_plain), fp_stack(4), false) });
+    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(zombie_older), fp_stack(5), true) });
+    wait_checking(1, "the FP root thread of a zombie test container while its threads start", || {
+        ZOMBIE_CHILDREN.load(Ordering::SeqCst) == ZOMBIE_CHILD_THREADS && ZOMBIE_OLDER_RAN.load(Ordering::SeqCst) && ZOMBIE_PLAIN_RAN.load(Ordering::SeqCst)
+    });
+    // The child threads reach their receive within these yields; then only the two yielding threads are scheduled besides this one.
+    for _ in 0..4 {
+        yield_now();
+        check(1, "the FP root thread of a zombie test container across yields");
+    }
+    ZOMBIE_READY.store(true, Ordering::SeqCst);
+    loop {
+        let ret = unsafe { sys_new_endpoint(0) };
+        if error_name(ret) == "ErrorContainerKilled" {
+            break;
+        }
+        if error_name(ret) != "ErrorIpcEndpointTargetInUse" && error_name(ret) != "ErrorThreadKilled" {
+            fail("new_endpoint into an occupied descriptor of a zombie test container", ret);
+        }
+    }
+    check(1, "the FP root thread of a zombie test container right before its exit");
+    ZOMBIE_EXITING.store(true, Ordering::SeqCst);
+    unsafe { syscall0(NR_THREAD_EXIT) };
+    ZOMBIE_EXIT_RETURNED.store(true, Ordering::SeqCst);
+    loop {
+        core::hint::spin_loop();
+    }
+}
+
+/// The first thread of the zombie test container's child process (with floating point), holding dom0's FP endpoint in descriptor 0:
+/// starts the other threads of its process, and all block on that endpoint, on which dom0 never sends.
+extern "C" fn zombie_child() -> ! {
+    fill(2, 31);
+    fund(ZOMBIE_CHILD_THREADS - 1);
+    for stack in [3, 6, 7] {
+        ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(zombie_child_blocked), fp_stack(stack), false) });
+    }
+    zombie_child_blocked()
+}
+
+extern "C" fn zombie_child_blocked() -> ! {
+    ZOMBIE_CHILDREN.fetch_add(1, Ordering::SeqCst);
+    let ret = unsafe { sys_receive_empty(0) };
+    fail("a blocked thread of the zombie test container's child process was woken", ret)
+}
+
+/// The thread without floating point of the zombie test container: yields and checks that no FP content is left on the CPU. Once the
+/// root has reached its exit it counts its check (it runs right after the root's exit) and exits too: once the kill has marked the root
+/// process a yield no longer switches, and this exit (a zombie as well) leaves the CPU to the older FP thread.
+extern "C" fn zombie_plain() -> ! {
+    loop {
+        let after = ZOMBIE_EXITING.load(Ordering::SeqCst);
+        check_clean(if after {
+            "the thread without floating point that runs after an FP thread on its CPU became a zombie"
+        } else {
+            "a thread without floating point switched in after the FP root of a zombie test container"
+        });
+        ZOMBIE_PLAIN_RAN.store(true, Ordering::SeqCst);
+        if after {
+            ZOMBIE_PLAIN_AFTER.fetch_add(1, Ordering::SeqCst);
+            unsafe { syscall0(NR_THREAD_EXIT) };
+            // Marked by its killer: the running-to-idle IPI takes it.
+            loop {
+                core::hint::spin_loop();
+            }
+        }
+        let _ = unsafe { sys_schedule() };
+    }
+}
+
+/// The older FP thread of the zombie test container: loads a pattern, then yields and checks it, and once the root has reached its exit
+/// counts its checks (the first one runs after the exit of the thread without floating point, the first thread after the root's exit).
+extern "C" fn zombie_older() -> ! {
+    fill(3, 32);
+    loop {
+        ZOMBIE_OLDER_RAN.store(true, Ordering::SeqCst);
+        let _ = unsafe { sys_schedule() };
+        let after = ZOMBIE_EXITING.load(Ordering::SeqCst);
+        check(3, if after {
+            "an older FP thread switched in after another FP thread on its CPU became a zombie"
+        } else {
+            "an older FP thread across yields in a zombie test container"
+        });
+        if after {
+            ZOMBIE_OLDER_AFTER.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+}
+
+/// Runs zombie test containers on `FP_CPU` until one shows the zombie and what ran after it: the root reached its exit, `thread_exit`
+/// did not return, the thread without floating point checked the CPU after it and the older FP thread its pattern. Returns the attempts.
+fn test_fp_zombie() -> usize {
+    let (image, pages) = image_range();
+    let funding = CONTAINER_PROCESS_QUOTA + 4 + 3 * pages + 2 + ZOMBIE_CHILD_THREADS + 8;
+    for attempt in 1..=ZOMBIE_ATTEMPTS {
+        for flag in [&ZOMBIE_READY, &ZOMBIE_OLDER_RAN, &ZOMBIE_PLAIN_RAN, &ZOMBIE_EXITING, &ZOMBIE_EXIT_RETURNED] {
+            flag.store(false, Ordering::SeqCst);
+        }
+        for count in [&ZOMBIE_CHILDREN, &ZOMBIE_PLAIN_AFTER, &ZOMBIE_OLDER_AFTER] {
+            count.store(0, Ordering::SeqCst);
+        }
+        prepare_container(funding);
+        let ret = unsafe {
+            sys_new_container_with_endpoint(image, pages, funding, CONTAINER_PROCESS_QUOTA, FP_CPU, FP_ENDPOINT, entry(zombie_root), fp_stack(1), true)
+        };
+        ok(NR_NEW_CONTAINER_WITH_ENDPOINT, ret.rax);
+        ok(NR_CPU_ONLINE_CHILD, unsafe { sys_cpu_online_child(0, FP_CPU) });
+        wait_yield("a zombie test container to get ready", || ZOMBIE_READY.load(Ordering::SeqCst));
+        ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
+        let (exiting, returned) = (ZOMBIE_EXITING.load(Ordering::SeqCst), ZOMBIE_EXIT_RETURNED.load(Ordering::SeqCst));
+        let (plain, older) = (ZOMBIE_PLAIN_AFTER.load(Ordering::SeqCst), ZOMBIE_OLDER_AFTER.load(Ordering::SeqCst));
+        if exiting && !returned && plain > 0 && older > 0 {
+            return attempt;
+        }
+        log::info!("fp: zombie attempt {}: root reached its exit {}, exit returned {}, checks after the exit: {} without floating point, {} of the older FP thread",
+            attempt, exiting, returned, plain, older);
+    }
+    log::error!("self-test: fp no zombie with the CPU checked after it in {} attempts", ZOMBIE_ATTEMPTS);
+    unsafe { sys_debug_exit(1) }
+}
+
 /// Moves `FP_CPU` Off and funds a child container on it with `funding` 4K pages.
 fn prepare_container(funding: usize) {
     let (_, pages) = image_range();
@@ -915,6 +1520,9 @@ pub(crate) fn test_fp() {
     ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(FP_ENDPOINT) });
     test_fp_flag();
     log::info!("self-test: fp_flag ok (new_thread, new_thread_with_endpoint and the four new_process syscalls start an FP thread in the initial configuration that keeps its content; every creation syscall refuses r15 bits other than bit 0)");
+    let (second, remote) = test_fp_nmi();
+    log::info!("self-test: fp_nmi ok (an FP thread spinning in user mode on CPU {} kept its content across {} of {} unmaps of a page of its process on CPU {}, each flushing CPU {}'s TLB with an NMI)",
+        second, remote, NMI_ROUNDS, FP_CPU, second);
 
     let (image, pages) = image_range();
     let funding = FP_FUNDING + 2 * (4 + 3 * pages);
@@ -951,12 +1559,21 @@ pub(crate) fn test_fp() {
     wait_yield("the FP offline test", || STAGE.load(Ordering::SeqCst) >= 4);
     log::info!("self-test: fp_offline ok (CPU {} went Off while it ran one of two yielding FP threads and came back online; both kept their contents)", FP_CPU);
     wait_yield("the FP flag probes", || STAGE.load(Ordering::SeqCst) >= 5);
-    log::info!("self-test: fp_no_flag ok (SSE, AVX and x87 instructions stop a thread created without floating point; an FP thread that raises #XM ends)");
+    log::info!("self-test: fp_no_flag ok (SSE, AVX, x87, xsave64{} instructions stop a thread created without floating point; an FP thread that raises #XM ends)", if avx512 { " and AVX-512" } else { "" });
     wait_yield("the FP kill of a parked thread", || STAGE.load(Ordering::SeqCst) >= 6);
     let (killed, next) = (KILLED_PAGE.load(Ordering::SeqCst), NEXT_PAGE.load(Ordering::SeqCst));
     log::info!("self-test: fp_kill_parked ok (an FP thread blocked in a child process killed; the next new FP thread, on page {:#x} ({} the killed thread's page {:#x}), started in the initial configuration)",
         next, if next == killed { "reusing" } else { "not" }, killed);
-    wait_yield("the FP threads to kill", || STAGE.load(Ordering::SeqCst) >= 7 && KILL_READY.load(Ordering::SeqCst) == 7 && KILL_BEATS.load(Ordering::SeqCst) >= 3);
+    wait_yield("the FP page-fault tests", || STAGE.load(Ordering::SeqCst) >= 7);
+    log::info!("self-test: fp_page_fault ok (page faults of FP threads {}, {}, {} and {}: each faulting thread resumed with its content, the FP pagers and the FP thread that ran while a fault was queued kept theirs, and the pagers without floating point saw no FP content)",
+        FAULT_CASE_NAMES[0], FAULT_CASE_NAMES[1], FAULT_CASE_NAMES[2], FAULT_CASE_NAMES[3]);
+    wait_yield("the FP fault-exit tests", || STAGE.load(Ordering::SeqCst) >= 8);
+    log::info!("self-test: fp_fault_exit ok (FP threads ended by {}, {}, {}, {} and {}; the thread without floating point that ran first after each saw no FP content, and a new FP thread started in the initial configuration)",
+        END_NAMES[0], END_NAMES[1], END_NAMES[2], END_NAMES[3], END_NAMES[4]);
+    wait_yield("the FP block tests", || STAGE.load(Ordering::SeqCst) >= 9);
+    log::info!("self-test: fp_block ok (an FP thread {} and an FP thread {}: the thread without floating point that ran next saw no FP content, and each FP thread, woken by a send or resumed by that thread as its pager, kept its content)",
+        BLOCK_NAMES[0], BLOCK_NAMES[1]);
+    wait_yield("the FP threads to kill", || STAGE.load(Ordering::SeqCst) >= 10 && KILL_READY.load(Ordering::SeqCst) == 7 && KILL_BEATS.load(Ordering::SeqCst) >= 3);
     ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
     let beats = KILL_BEATS.load(Ordering::SeqCst);
     for _ in 0..64 {
@@ -984,4 +1601,18 @@ pub(crate) fn test_fp() {
     ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
     log::info!("self-test: fp_after_kill ok (on CPU {} after the kill SSE stops a thread without floating point and new FP threads start in the initial configuration, the root of new_container with the flag among them; killed FP root's page {:#x}, next roots' pages {:#x} and {:#x})",
         FP_CPU, killed_root, probe_root_page, fresh_root_page);
+
+    let attempts = test_fp_zombie();
+    // After the zombie's container is gone: the first thread on the CPU, without floating point, sees no FP content and is stopped
+    // by SSE, and a new FP thread starts in the initial configuration.
+    PROBE_ROOT_DONE.store(false, Ordering::SeqCst);
+    FRESH_DONE.store(false, Ordering::SeqCst);
+    prepare_container(8);
+    let ret = unsafe { sys_new_container(image, pages, 8, CONTAINER_PROCESS_QUOTA, FP_CPU, entry(probe_root), fp_stack(1), false) };
+    ok(NR_NEW_CONTAINER, ret.rax);
+    ok(NR_CPU_ONLINE_CHILD, unsafe { sys_cpu_online_child(0, FP_CPU) });
+    wait_yield("the tests on the CPU of the zombie FP thread", || PROBE_ROOT_DONE.load(Ordering::SeqCst));
+    ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
+    log::info!("self-test: fp_zombie ok (attempt {}: on CPU {} an FP thread with dirty registers became a zombie while dom0 killed its container; the thread without floating point that ran next saw no FP content, an older FP thread switched in after it kept its content, and after the kill SSE stops a thread without floating point and a new FP thread starts in the initial configuration)",
+        attempts, FP_CPU);
 }

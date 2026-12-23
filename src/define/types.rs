@@ -325,7 +325,9 @@ impl VaRange4k {
         &&& spec_va_4k_valid(self.start)
         &&& self.view().len() == self.len
         &&& self.view().no_duplicates()
-        &&& forall|i: int| #![trigger self.view().spec_index(i)] 0 <= i < self.len ==> spec_va_4k_valid(self.view().spec_index(i))
+        &&& forall|i: int|
+            #![trigger self.view().spec_index(i)]
+            0 <= i < self.len ==> spec_va_4k_valid(self.view().spec_index(i))
         &&& self.view_match_spec()
     }
 
@@ -407,7 +409,9 @@ impl VaRange2m {
         &&& spec_va_2m_valid(self.start)
         &&& self.view().len() == self.len
         &&& self.view().no_duplicates()
-        &&& forall|i: int| #![trigger self.view().spec_index(i)] 0 <= i < self.len ==> spec_va_2m_valid(self.view().spec_index(i))
+        &&& forall|i: int|
+            #![trigger self.view().spec_index(i)]
+            0 <= i < self.len ==> spec_va_2m_valid(self.view().spec_index(i))
         &&& self.view_match_spec()
     }
 
@@ -462,7 +466,9 @@ impl VaRange1g {
         &&& spec_va_1g_valid(self.start)
         &&& self.view().len() == self.len
         &&& self.view().no_duplicates()
-        &&& forall|i: int| #![trigger self.view().spec_index(i)] 0 <= i < self.len ==> spec_va_1g_valid(self.view().spec_index(i))
+        &&& forall|i: int|
+            #![trigger self.view().spec_index(i)]
+            0 <= i < self.len ==> spec_va_1g_valid(self.view().spec_index(i))
         &&& self.view_match_spec()
     }
 

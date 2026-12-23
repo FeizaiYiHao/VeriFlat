@@ -24,7 +24,7 @@ pub(super) proof fn wlock_container_eof(pre: KernelK, post: KernelK, ctn_ptr: Rw
         post.inv(),
         acquired ==> !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
 {
-    assert(acquired ==> !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()) by { reveal(container_process_wf); };
+    assert(acquired ==> !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()) by { reveal(container_objects_wf); };
     assert(container_objects_wf(post.ctn_mp)) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
     assert(container_invariant_fields_unchanged(pre.ctn_mp, post.ctn_mp)) by { container_lock_op_implies_container_invariant_fields_unchanged(pre.ctn_mp, post.ctn_mp, ctn_ptr); };
     assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { reveal(page_object_owner_wf); reveal(container_owned_pages_wf); reveal(page_array_wf); };
@@ -74,7 +74,7 @@ pub(super) proof fn mark_kill_container_eof(pre: KernelK, post: KernelK, pre_lct
         post.inv(),
         marked ==> !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
 {
-    assert(marked ==> !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()) by { reveal(container_process_wf); };
+    assert(marked ==> !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()) by { reveal(container_objects_wf); };
     assert(container_objects_wf(post.ctn_mp)) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
     assert(container_invariant_fields_unchanged(pre.ctn_mp, post.ctn_mp)) by { container_lock_op_implies_container_invariant_fields_unchanged(pre.ctn_mp, post.ctn_mp, ctn_ptr); };
     assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { reveal(page_object_owner_wf); reveal(container_owned_pages_wf); reveal(page_array_wf); };

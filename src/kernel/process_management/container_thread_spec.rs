@@ -9,12 +9,14 @@ pub open spec fn container_thread_wf(ctn_mp: ContainerLockedMap, thrd_mp: Thread
     // Container -> owned threads.
     &&& forall|c: RwLockContainerPtr, t: RwLockThreadPtr|
         #![trigger ctn_mp.spec_index(c).view_ghost().owned_thrds.view().contains(t)]
-        ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view_ghost().owned_thrds.view().contains(t) ==> {
-            &&& thrd_mp.dom().contains(t)
-            &&& thrd_mp.spec_index(t).view().owning_ctn == c
-            &&& thrd_mp.spec_index(t).view().ctn_depth == ctn_mp.spec_index(c).view_rodata().view().depth
-            &&& thrd_mp.spec_index(t).view().upper_ctn_seq == ctn_mp.spec_index(c).view().uppertree_seq
-        }
+        ctn_mp.dom().contains(c)
+            && ctn_mp.spec_index(c).view_ghost().owned_thrds.view().contains(t)
+            ==> {
+                &&& thrd_mp.dom().contains(t)
+                &&& thrd_mp.spec_index(t).view().owning_ctn == c
+                &&& thrd_mp.spec_index(t).view().ctn_depth == ctn_mp.spec_index(c).view_rodata().view().depth
+                &&& thrd_mp.spec_index(t).view().upper_ctn_seq == ctn_mp.spec_index(c).view().uppertree_seq
+            }
     // Thread -> container.
     &&& forall|t: RwLockThreadPtr|
         #![trigger thrd_mp.dom().contains(t)]
@@ -28,18 +30,22 @@ pub open spec fn container_thread_wf(ctn_mp: ContainerLockedMap, thrd_mp: Thread
         #![trigger ctn_mp.spec_index(c).view_ghost().owned_indirect_thrds.view().contains(t)]
         #![trigger ctn_mp.dom().contains(c), thrd_mp.dom().contains(t)]
         #![trigger ctn_mp.spec_index(c), thrd_mp.spec_index(t)]
-        ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view_ghost().owned_indirect_thrds.view().contains(t) ==> {
-            &&& thrd_mp.dom().contains(t)
-            &&& thrd_mp.spec_index(t).view().upper_ctn_seq.view().contains(c)
-        }
+        ctn_mp.dom().contains(c)
+            && ctn_mp.spec_index(c).view_ghost().owned_indirect_thrds.view().contains(t)
+            ==> {
+                &&& thrd_mp.dom().contains(t)
+                &&& thrd_mp.spec_index(t).view().upper_ctn_seq.view().contains(c)
+            }
     &&& forall|c: RwLockContainerPtr, t: RwLockThreadPtr|
         #![trigger thrd_mp.spec_index(t).view().upper_ctn_seq.view().contains(c)]
         #![trigger ctn_mp.dom().contains(c), thrd_mp.dom().contains(t)]
         #![trigger ctn_mp.spec_index(c), thrd_mp.spec_index(t)]
-        thrd_mp.dom().contains(t) && thrd_mp.spec_index(t).view().upper_ctn_seq.view().contains(c) ==> {
-            &&& ctn_mp.dom().contains(c)
-            &&& ctn_mp.spec_index(c).view_ghost().owned_indirect_thrds.view().contains(t)
-        }
+        thrd_mp.dom().contains(t)
+            && thrd_mp.spec_index(t).view().upper_ctn_seq.view().contains(c)
+            ==> {
+                &&& ctn_mp.dom().contains(c)
+                &&& ctn_mp.spec_index(c).view_ghost().owned_indirect_thrds.view().contains(t)
+            }
 }
 
 /// Thread `thrd_ptr` owned by container `ctn_ptr` is in the thread map at `ctn_ptr`'s depth and shares `ctn_ptr`'s upper-tree sequence.

@@ -8,7 +8,8 @@ pub open spec fn page_mappings_iommu_table_wf(ctn_mp: ContainerLockedMap, prc_mp
     // Every `(it, iova)` in a mapped page's IOMMU mappings belongs to a 4K page and is a 4K leaf of table `it` that points at the page.
     &&& forall|p_i: PageIndex|
         #![trigger pg_arr.spec_index(p_i).view().view().iommu_mappings()]
-        index_valid(NUM_PAGES, p_i) && pg_arr.spec_index(p_i).view().view().is_mapped()
+        index_valid(NUM_PAGES, p_i)
+            && pg_arr.spec_index(p_i).view().view().is_mapped()
             ==>
             forall|it: RwLockPageTableRoot, iova: VAddr|
                 #![trigger pg_arr.spec_index(p_i).view().view().iommu_mappings().contains((it, iova))]
@@ -44,7 +45,6 @@ pub open spec fn page_mappings_iommu_table_wf(ctn_mp: ContainerLockedMap, prc_mp
             ==> {
                 let prc_ptr = it_mp.spec_index(it).view().prc_ptr;
                 let page_owner = pg_arr.spec_index(p_i).view().view().owning_ctn;
-                &&& it_mp.dom().contains(it)
                 &&& prc_mp.dom().contains(prc_ptr)
                 &&& ctn_mp.dom().contains(page_owner)
                 &&& {

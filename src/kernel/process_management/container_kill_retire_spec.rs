@@ -12,22 +12,24 @@ pub open spec fn container_kill_retire_wf(
 ) -> bool {
     forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.spec_index(c).view().retire_ready.view()]
-        ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view().retire_ready.view() ==> {
-            let container_lock = ctn_mp.spec_index(c);
-            let ro = container_lock.view_rodata().view();
-            &&& container_lock.being_killed()
-            &&& container_lock.view_ghost().owned_prcs.view() == Set::<RwLockProcessPtr>::empty()
-            &&& container_lock.view_ghost().owned_thrds.view() == Set::<RwLockThreadPtr>::empty()
-            &&& container_lock.view_ghost().owned_indirect_thrds.view() == Set::<RwLockThreadPtr>::empty()
-            &&& container_lock.view().children.view().len() == 0
-            &&& container_lock.view_ghost().subtree_set.view() == Set::<RwLockContainerPtr>::empty()
-            &&& allc_4k_mp.dom().contains(ro.allc_ptr_4k)
-            &&& allc_4k_mp.spec_index(ro.allc_ptr_4k).quota.view().value == 0
-            &&& allc_2m_mp.dom().contains(ro.allc_ptr_2m)
-            &&& allc_2m_mp.spec_index(ro.allc_ptr_2m).quota.view().value == 0
-            &&& allc_1g_mp.dom().contains(ro.allc_ptr_1g)
-            &&& allc_1g_mp.spec_index(ro.allc_ptr_1g).quota.view().value == 0
-        }
+        ctn_mp.dom().contains(c)
+            && ctn_mp.spec_index(c).view().retire_ready.view()
+            ==> {
+                let container_lock = ctn_mp.spec_index(c);
+                let ro = container_lock.view_rodata().view();
+                &&& container_lock.being_killed()
+                &&& container_lock.view_ghost().owned_prcs.view() == Set::<RwLockProcessPtr>::empty()
+                &&& container_lock.view_ghost().owned_thrds.view() == Set::<RwLockThreadPtr>::empty()
+                &&& container_lock.view_ghost().owned_indirect_thrds.view() == Set::<RwLockThreadPtr>::empty()
+                &&& container_lock.view().children.view().len() == 0
+                &&& container_lock.view_ghost().subtree_set.view() == Set::<RwLockContainerPtr>::empty()
+                &&& allc_4k_mp.dom().contains(ro.allc_ptr_4k)
+                &&& allc_4k_mp.spec_index(ro.allc_ptr_4k).quota.view().value == 0
+                &&& allc_2m_mp.dom().contains(ro.allc_ptr_2m)
+                &&& allc_2m_mp.spec_index(ro.allc_ptr_2m).quota.view().value == 0
+                &&& allc_1g_mp.dom().contains(ro.allc_ptr_1g)
+                &&& allc_1g_mp.spec_index(ro.allc_ptr_1g).quota.view().value == 0
+            }
 }
 
 /// The retire-ready container `ctn_ptr` is marked, empty, and holds no quota.

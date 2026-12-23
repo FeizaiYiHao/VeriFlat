@@ -53,7 +53,6 @@ pub open spec fn allocator_cpu_cache_4k_pages_wf(allc_4k_mp: PageAllocatorUnLock
                 let cpu_id = pg_arr.spec_index(p_i).view().view().state->Free4k_state->PerCpuCache_cpu_id;
                 &&& index_valid(NUM_CPUS, cpu_id)
                 &&& allc_4k_mp.dom().contains(allc_ptr)
-                &&& allc_4k_mp.spec_index(allc_ptr).owning_ctn == pg_arr.spec_index(p_i).view().view().owning_ctn
                 &&& allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().contains(page_index2page_ptr(p_i))
                 &&& allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(pg_arr.spec_index(p_i).view().view().free_list_node_storage.addr())
                 &&& allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().spec_index(pg_arr.spec_index(p_i).view().view().free_list_node_storage.addr()) == page_index2page_ptr(p_i)
@@ -150,7 +149,6 @@ pub open spec fn allocator_global_pool_2m_pages_wf(allc_2m_mp: PageAllocatorUnLo
             ==> {
                 let allc_ptr = pg_arr.spec_index(p_i).view().view().state->Free2m_allc_ptr.view();
                 &&& allc_2m_mp.dom().contains(allc_ptr)
-                &&& allc_2m_mp.spec_index(allc_ptr).owning_ctn == pg_arr.spec_index(p_i).view().view().owning_ctn
                 &&& allc_2m_mp.spec_index(allc_ptr).global_pool.view().view().contains(page_index2page_ptr(p_i))
                 &&& allc_2m_mp.spec_index(allc_ptr).global_pool.view().map().dom().contains(pg_arr.spec_index(p_i).view().view().free_list_node_storage.addr())
                 &&& allc_2m_mp.spec_index(allc_ptr).global_pool.view().map().spec_index(pg_arr.spec_index(p_i).view().view().free_list_node_storage.addr()) == page_index2page_ptr(p_i)
@@ -179,7 +177,6 @@ pub open spec fn allocator_cpu_cache_2m_pages_wf(allc_2m_mp: PageAllocatorUnLock
                 let cpu_id = pg_arr.spec_index(p_i).view().view().state->Free2m_state->PerCpuCache_cpu_id;
                 &&& index_valid(NUM_CPUS, cpu_id)
                 &&& allc_2m_mp.dom().contains(allc_ptr)
-                &&& allc_2m_mp.spec_index(allc_ptr).owning_ctn == pg_arr.spec_index(p_i).view().view().owning_ctn
                 &&& allc_2m_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().contains(page_index2page_ptr(p_i))
                 &&& allc_2m_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(pg_arr.spec_index(p_i).view().view().free_list_node_storage.addr())
                 &&& allc_2m_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().spec_index(pg_arr.spec_index(p_i).view().view().free_list_node_storage.addr()) == page_index2page_ptr(p_i)
@@ -234,7 +231,7 @@ pub proof fn allocator_2m_free_lists_wf_at(allc_2m_mp: PageAllocatorUnLockedMap<
                 &&& allc_2m_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().spec_index(page.free_list_node_storage.addr()) == page_index2page_ptr(pg_idx)
             }
         }),
-{ reveal(allocator_2m_free_lists_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_cpu_cache_2m_pages_wf); }
+{ reveal(allocator_2m_free_lists_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_cpu_cache_2m_pages_wf); page_index_roundtrip(); }
 
 /// A page in allocator `allc_ptr`'s 2M global pool is free on that global list and shares the allocator's container.
 pub proof fn allocator_2m_free_lists_wf_global_at(
@@ -276,7 +273,6 @@ pub open spec fn allocator_global_pool_1g_pages_wf(allc_1g_mp: PageAllocatorUnLo
             ==> {
                 let allc_ptr = pg_arr.spec_index(p_i).view().view().state->Free1g_allc_ptr.view();
                 &&& allc_1g_mp.dom().contains(allc_ptr)
-                &&& allc_1g_mp.spec_index(allc_ptr).owning_ctn == pg_arr.spec_index(p_i).view().view().owning_ctn
                 &&& allc_1g_mp.spec_index(allc_ptr).global_pool.view().view().contains(page_index2page_ptr(p_i))
                 &&& allc_1g_mp.spec_index(allc_ptr).global_pool.view().map().dom().contains(pg_arr.spec_index(p_i).view().view().free_list_node_storage.addr())
                 &&& allc_1g_mp.spec_index(allc_ptr).global_pool.view().map().spec_index(pg_arr.spec_index(p_i).view().view().free_list_node_storage.addr()) == page_index2page_ptr(p_i)
@@ -338,8 +334,10 @@ pub proof fn allocator_1g_free_lists_wf_global_at(
 pub open spec fn allocator_1g_cpu_caches_empty_wf(allc_1g_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>) -> bool {
     forall|a: RwLockPageAllocatorPtr, cpu_id: CpuId|
         #![trigger allc_1g_mp.spec_index(a).cpu_caches.spec_index(cpu_id)]
-        allc_1g_mp.dom().contains(a) && index_valid(NUM_CPUS, cpu_id)
-            ==> allc_1g_mp.spec_index(a).cpu_caches.spec_index(cpu_id).view().view().view().len() == 0
+        allc_1g_mp.dom().contains(a)
+            && index_valid(NUM_CPUS, cpu_id)
+            ==>
+            allc_1g_mp.spec_index(a).cpu_caches.spec_index(cpu_id).view().view().view().len() == 0
 }
 
 }

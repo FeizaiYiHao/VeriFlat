@@ -60,8 +60,10 @@ pub proof fn thread_objects_wf_implies_node_slot_addrs(thrd_mp: ThreadLockedMap,
 pub open spec fn thread_killed_only_when_wlocked(thrd_mp: ThreadLockedMap) -> bool {
     forall|t: RwLockThreadPtr|
         #![trigger thrd_mp.spec_index(t).view().state]
-        thrd_mp.dom().contains(t) && thrd_mp.spec_index(t).view().state is KILLED
-            ==> thrd_mp.spec_index(t).locking_thread() is Write
+        thrd_mp.dom().contains(t)
+            && thrd_mp.spec_index(t).view().state is KILLED
+            ==>
+            thrd_mp.spec_index(t).locking_thread() is Write
 }
 
 /// A thread in IPC transit is write-held and unmarked, and its partner is a running thread whose rendezvous names it as its peer.
@@ -69,14 +71,16 @@ pub open spec fn thread_killed_only_when_wlocked(thrd_mp: ThreadLockedMap) -> bo
 pub open spec fn thread_ipc_transit_wf(thrd_mp: ThreadLockedMap) -> bool {
     forall|t: RwLockThreadPtr|
         #![trigger thrd_mp.spec_index(t).view().state]
-        thrd_mp.dom().contains(t) && thrd_mp.spec_index(t).view().state is IPC_TRANSIT ==> {
-            let partner_thrd_ptr = thrd_mp.spec_index(t).view().state->IPC_TRANSIT_partner;
-            &&& thrd_mp.spec_index(t).locking_thread() is Write
-            &&& !thrd_mp.spec_index(t).being_killed()
-            &&& thrd_mp.dom().contains(partner_thrd_ptr)
-            &&& thrd_mp.spec_index(partner_thrd_ptr).view().state is RUNNING
-            &&& progress_peer_of(thrd_mp.spec_index(partner_thrd_ptr).view().syscall_progress.view()) == Some(t)
-        }
+        thrd_mp.dom().contains(t)
+            && thrd_mp.spec_index(t).view().state is IPC_TRANSIT
+            ==> {
+                let partner_thrd_ptr = thrd_mp.spec_index(t).view().state->IPC_TRANSIT_partner;
+                &&& thrd_mp.spec_index(t).locking_thread() is Write
+                &&& !thrd_mp.spec_index(t).being_killed()
+                &&& thrd_mp.dom().contains(partner_thrd_ptr)
+                &&& thrd_mp.spec_index(partner_thrd_ptr).view().state is RUNNING
+                &&& progress_peer_of(thrd_mp.spec_index(partner_thrd_ptr).view().syscall_progress.view()) == Some(t)
+            }
 }
 
 /// Thread `thrd_ptr` in IPC transit is write-held and unmarked, and its running partner's rendezvous names it as its peer.
@@ -100,8 +104,10 @@ pub proof fn thread_ipc_transit_wf_at(thrd_mp: ThreadLockedMap, thrd_ptr: RwLock
 pub open spec fn thread_syscall_progress_only_when_wlocked(thrd_mp: ThreadLockedMap) -> bool {
     forall|t: RwLockThreadPtr|
         #![trigger thrd_mp.spec_index(t).view().syscall_progress]
-        thrd_mp.dom().contains(t) && thrd_mp.spec_index(t).view().syscall_progress.view() is Some
-            ==> thrd_mp.spec_index(t).locking_thread() is Write
+        thrd_mp.dom().contains(t)
+            && thrd_mp.spec_index(t).view().syscall_progress.view() is Some
+            ==>
+            thrd_mp.spec_index(t).locking_thread() is Write
 }
 
 /// An exited thread stays write-held by its exiting syscall until it is destroyed.
@@ -109,8 +115,10 @@ pub open spec fn thread_syscall_progress_only_when_wlocked(thrd_mp: ThreadLocked
 pub open spec fn thread_exited_only_when_wlocked(thrd_mp: ThreadLockedMap) -> bool {
     forall|t: RwLockThreadPtr|
         #![trigger thrd_mp.spec_index(t).view().exited]
-        thrd_mp.dom().contains(t) && thrd_mp.spec_index(t).view().exited.view()
-            ==> thrd_mp.spec_index(t).locking_thread() is Write
+        thrd_mp.dom().contains(t)
+            && thrd_mp.spec_index(t).view().exited.view()
+            ==>
+            thrd_mp.spec_index(t).locking_thread() is Write
 }
 
 /// Killed thread `thrd_ptr` is write-held.

@@ -348,7 +348,10 @@ impl Cpu {
         // An off cpu has no dirty entry for a user PCID.
         &&& (cpu.state is Off ==> forall|pcid: Pcid|
             #![trigger self.tlb_dirty_map().spec_index(pcid)]
-            pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID ==> self.tlb_dirty_map().spec_index(pcid) is None)
+            pcid_valid(pcid)
+                && pcid != KERNEL_DEFAULT_PCID
+                ==>
+                self.tlb_dirty_map().spec_index(pcid) is None)
         &&& cpu.state is Running ==> (cpu.current_prc is Some && cpu.current_thrd is Some)
         &&& (cpu.current_prc is None) == (cpu.current_thrd is None)
         // No current process means the kernel page table.

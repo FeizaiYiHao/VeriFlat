@@ -206,6 +206,7 @@ proof fn kill_container_move_free_page_2m_eof_owned_pages_forward(
         kill_container_move_free_page_2m_eof_transition_framing(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node),
     ensures container_owned_pages_container2page_wf(post.ctn_mp, post.pg_arr),
 {
+    reveal(container_objects_wf);
     reveal(kill_container_move_free_page_2m_eof_transition_framing); broadcast use page_2m_ptr_prefix_member_bounds, kill_container_move_free_page_2m_eof_region_member;
     page_ptr_roundtrip(); page_index_roundtrip(); page_ptr_valid_implies_page_index_valid(); page_index_valid_implies_page_ptr_valid();
     reveal(container_owned_pages_wf); reveal(hugepage_2m_wf);
@@ -308,6 +309,7 @@ pub(super) proof fn kill_container_move_free_page_2m_eof(
         src_allocator != dst_allocator,
         page_ptr_valid(pg_ptr),
         page_index_2m_valid(page_ptr2page_index(pg_ptr)),
+        page_2m_all_ptrs(page_ptr2page_index(pg_ptr)).subset_of(pre.ctn_mp.spec_index(src).view().owned_pgs.view()),
         pre.ctn_mp.dom().contains(src),
         pre.ctn_mp.dom().contains(dst),
         pre.ctn_mp.spec_index(src).view_rodata().view().allc_ptr_2m == src_allocator,
