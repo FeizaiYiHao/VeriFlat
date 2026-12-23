@@ -45,7 +45,6 @@ pub open spec fn page_mappings_iommu_table_wf(ctn_mp: ContainerLockedMap, prc_mp
             ==> {
                 let prc_ptr = it_mp.spec_index(it).view().prc_ptr;
                 let page_owner = pg_arr.spec_index(p_i).view().view().owning_ctn;
-                &&& it_mp.dom().contains(it)
                 &&& prc_mp.dom().contains(prc_ptr)
                 &&& ctn_mp.dom().contains(page_owner)
                 &&& {
