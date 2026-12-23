@@ -2,7 +2,8 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-// Proof dependencies (confirmed): process_thread_wf and container_thread_wf (a zombie's process and container are in their maps).
+// Proof dependencies (confirmed): process_thread_wf and container_thread_wf where a thread becomes a zombie (their point lemmas) and
+// where a container root is published or a process or container is retired.
 /// A zombie thread waits for the killer that reclaims it: its container is being killed when its process is the container's root
 /// process, of depth 0, and its process is being killed otherwise.
 #[verifier::opaque]

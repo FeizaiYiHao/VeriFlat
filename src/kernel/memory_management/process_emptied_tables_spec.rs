@@ -2,6 +2,9 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
+// Proof dependency (confirmed): process_pagetable_wf where a table page is installed (install_staged_4k_page_table_page_eof_process_tables),
+// a PCI entry is updated (update_pci_entry_eof_page_tables) or a process is retired (kill_retire_eof_table_matches).
+/// The page table of a process whose tables were emptied or that is a zombie is in the page-table map.
 /// The IOMMU table, if any, of a process whose tables were emptied or that is a zombie maps no 4K leaf; no user L4 entry of its
 /// page table resolves, its page table holds no user leaf of any size, RAM or IO, and its page table's PCI function array is empty.
 /// Its page table's `mapping_4k` is then empty too (`process_emptied_tables_wf_no_4k_leaf_at`), and no mapped page lists its page
