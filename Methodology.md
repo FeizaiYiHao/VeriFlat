@@ -66,7 +66,9 @@ of container owner, process owner, major, then minor, with owners ordered
 ownerless component. `Dynamic` (only a container's process component) is an
 acquisition policy: the acquirer requests a concrete owner, a shallower live
 holder is reported as a conflict instead of waited for, and the lock records
-the requested owner until unlock. Per-family owners are in `LockId.md`.
+the requested owner until unlock. The dynamic acquisition ends the Acquire
+phase and the dynamic release requires it (see "Words read without their
+lock" below). Per-family owners are in `LockId.md`.
 
 `Release` is a sink within a section. Any `lock; ...; unlock; ...; lock`
 pattern fails to verify because the second `lock` requires `Acquire` and the
@@ -75,6 +77,28 @@ state is now `Release`. Only the step boundary returns the state to `Acquire`.
 Result: every section is statically two-phase. Downstream proofs treat the
 section as one atomic kernel-state transition; invariants only need to hold
 at the section boundary.
+
+### Words read without their lock
+
+A section is serialized at a point between its last acquisition and its first
+release. A cpu that reads a lock word without holding the lock and decides on
+what it reads (rather than only spinning again) is serializable at its read
+only if every write of the bits it decides on happens at the writer's
+serialization point: the write is the last acquisition of its section, or its
+first release, and a section never both sets and clears it. Two words are
+read this way:
+
+- Kill marks (processes, threads, containers, cpu sets): written by a marking
+  acquisition, which ends the Acquire phase (`try_wlock_and_mark_kill`,
+  `try_wlock_dynamic_and_mark_kill`), or by `mark_kill`, which requires
+  Release; never cleared while the object lives.
+- The recorded owner of a container's dynamic write lock, on which a deeper
+  requester refuses (`DepthConflict`): `dynamic_wlock`'s success ends the
+  Acquire phase, and `dynamic_wunlock` requires the Acquire phase, so the
+  release is the first release of its section. A container is therefore never
+  acquired and released in one section, each hold spans a step boundary and
+  is visible in U as `write_owner`, and a refusal is true of the serialized
+  state at the refusing read. A section releases at most one container.
 
 ### Why this is unforgeable
 

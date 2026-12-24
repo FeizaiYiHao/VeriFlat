@@ -38,7 +38,9 @@ The `noninterference/` paths cited below live on branch `proofs`.
   enter step on that pagetable.
 - A thread's `syscall_progress` is `Some` exactly while its running syscall
   holds its write lock. It records the syscall's phase and is the holder
-  credential for every step after the first.
+  credential for every step after the first, except right after the container
+  lock step (R10), where the cpu and its container held by the cpu are the
+  credential.
 
 Notation used below, for a state `u` and the step's `cpu_id`:
 
@@ -93,7 +95,8 @@ stable. When no such chain exists, the pointer is recorded in `prog`.
   its first recorded step, stated over U.
 
 A single-step syscall acquires and releases its locks inside the step, so its
-pre also requires `Unlocked` for every U-visible object it locks.
+pre also requires `Unlocked` for every U-visible object it locks. The calls of
+R9 are never single-step: their first step is the container lock step (R10).
 alloc_quota_4k and schedule are not issued under a syscall progress: their
 pres name `cpu.current_prc` and `cpu.owning_ctn` directly instead of
 `Caller` and `prog is None` (§3, §4).
@@ -155,18 +158,45 @@ classify `CpuIdle` as a block step take that branch only when the cpu is
 Running at entry.
 
 **R9 Dynamic container lock.** A syscall that write-locks the caller's
-container (`P` on the hotplug child variants, `C` elsewhere) requests the
-caller process's depth `r = Some(depth)`; `ContainerU.write_owner` is
-the owner recorded by the live write acquisition, `None` when there is none.
-A killed container reports ContainerKilled first. Otherwise a holder owner
-`h < r` makes the syscall stutter with ContainerLockOrderConflict
-(`ErrorContainerLockOrderConflict`, ABI error index 49) instead of waiting; a
-holder with `h >= r` is waited for. The result specs place this branch right
-after ContainerKilled: alloc_quota_4k/2m, return_quota_4k/2m/1g, cpu_offline_request_child,
-cpu_online_child, new_endpoint, unmap_4k, iommu_unmap_4k, new_container and
-its endpoint variant, and kill_container. A killer marking a
-deeper container requests `Min`; a published child container is write-held
-with owner `Some(0)`.
+container (`C`; on the hotplug child variants the caller's container is the
+parent `P` of the target's container) requests the caller process's depth
+`r = Some(depth)`; `ContainerU.write_owner` is the owner recorded by the live
+write acquisition, `None` when there is none. A killed container reports
+ContainerKilled first. Otherwise a holder owner `h < r` makes the syscall
+stutter with ContainerLockOrderConflict (`ErrorContainerLockOrderConflict`,
+ABI error index 49) instead of waiting; a holder with `h >= r` is waited for.
+Other cpus read the owner in the lock word without the lock, so both writes of
+it are commit points of their sections: a successful acquisition ends the
+section's Acquire phase (`dynamic_wlock_ensures`), and the release
+(`dynamic_wunlock`) must be the first release of its section. Hence every
+hold of a container spans a step boundary and is visible in U: the call's
+first section write-locks the cpu and `C` and ends with the container lock
+step (R10), and every later section that releases `C` releases it first. The
+result specs place the conflict branch right after ContainerKilled and read
+it, like the checks before it, from the state at entry; the checks the call
+makes after the container lock step read the state its second section starts
+from (`second_section_state`). The calls: alloc_quota_4k/2m/1g,
+return_quota_4k/2m/1g, cpu_offline_request_child, cpu_online_child,
+new_endpoint, iommu_unmap_4k, new_container and its endpoint variant,
+kill_container, and thread_exit of a root process (which requests `Some(0)`,
+its own depth). A killer marking a deeper container requests `Min` and marks
+it in the same acquisition; a published child container is write-held with
+owner `Some(0)`.
+
+**R10 Container lock step.** The first recorded step of every call in R9 is
+`container_lock_step`: from `container_lock_step_pre` (the cpu Running,
+unmarked, running a process, the cpu and its container unlocked, the
+container unmarked) it write-locks the cpu, which enters its kernel step, and
+the container with `write_owner == Some(Some(depth of the running
+process))`, and changes nothing else. Until the call releases them the cpu
+and `C` are held by the cpu (`cpu_and_container_held`); the call's next step
+is recognised by this holder, not by a syscall progress, so the quota calls
+need no thread lock. A rejection after the container lock step (a zombie
+container, a killed process or thread, an argument or quota check) records
+`container_release_step`, which unlocks the cpu and `C` (`write_owner` back to
+`None`) and changes nothing else. A rejection before it (argument checks made
+before locking, CpuIdle, ContainerKilled, ContainerLockOrderConflict) records
+no step.
 
 **Batch 2 validation.** R9 and the cpu_offline_check Hold/Release protocol
 (§4b) are covered by the Batch 2 final runs: cold split workspace run #34945
@@ -174,32 +204,39 @@ with owner `Some(0)`.
 0 errors: 265 noninterference + 1 u_facts), and monolith run #34946 (3189
 verified, 0 errors). Earlier run numbers in this document predate Batch 2.
 
-## 3. alloc_quota_4k, alloc_quota_2m, alloc_quota_1g — one step each
+## 3. alloc_quota_4k, alloc_quota_2m, alloc_quota_1g — lock, quota (or release)
 
-Status: conforms, including R9 (Batch 2 validation, §2).
+Status: conforms, including R9 and R10.
 
-- Arguments: `amount`. A zero amount succeeds with no step.
-- U locks acquired and released in the step: `cpu`, container `cpu.owning_ctn`,
-  process `cpu.current_prc`. Non-U: the container's 4K allocator quota.
-- alloc_quota_2m is the same step over `quota_2m`
-  (`kernel_u_container2process_quota_2m_moved`) with the same locks and stutters.
-- alloc_quota_1g (syscall 51, `syscall_alloc_quota_1g.rs`) is the same step over
-  `quota_1g` with the same locks and stutters. The root container's `quota_1g` is
-  the number of free 1G blocks found at boot (0 without CPUID pdpe1gb).
+- Arguments: `amount`.
+- Steps: the container lock step (R10), then the quota step, or the release
+  step when a check after the lock fails or `amount` is zero.
+- U locks: `cpu` and container `cpu.owning_ctn` from the lock step to the
+  last step; process `cpu.current_prc` inside the last step. Non-U: the
+  container's 4K allocator quota.
+- alloc_quota_2m is the same over `quota_2m`
+  (`kernel_u_container2process_quota_2m_moved`) with the same locks and steps.
+- alloc_quota_1g (syscall 51, `syscall_alloc_quota_1g.rs`) is the same over
+  `quota_1g`. The root container's `quota_1g` is the number of free 1G blocks
+  found at boot (0 without CPUID pdpe1gb).
 
-**Step**
+**Quota step**
 
-- Pre: `index_valid`, `cpu.state is Running`, `cpu.current_prc is Some`,
-  both objects present; `!being_killed` for the container and process; `!zombie`
-  for the container; `Unlocked`
-  for `cpu`, the container, and the process; `container.quota_4k >= amount`;
-  `process.quota_4k + amount <= usize::MAX`; `amount > 0`.
-- Effect: the container's `quota_4k` decreases by `amount` and the process's
-  increases by it (`kernel_u_container2process_quota_4k_moved`).
+- Pre: `cpu_and_container_held`, `cpu.state is Running`; `!being_killed` and
+  `!zombie` for the container; the process `Unlocked` and `!being_killed`;
+  `container.quota_4k >= amount`; `process.quota_4k + amount <= usize::MAX`;
+  `amount > 0`.
+- Effect: the cpu and the container are released (`cpu_and_container_unlocked`),
+  the container's `quota_4k` decreases by `amount` and the process's increases
+  by it (`kernel_u_container2process_quota_4k_moved`).
 
-Stutters: CpuIdle (cpu not Running or killed), ContainerKilled, ContainerLockOrderConflict (R9),
-ContainerZombie, ProcessKilled, ContainerQuotaInsufficient. The process quota cannot overflow:
-`container_process_quota_sums_bounded` bounds the container's allocator quota plus the process quota by `usize::MAX`.
+Result (`alloc_quota_4k_syscall_result(pre, mid, ..)`): CpuIdle (cpu not
+Running or killed), ContainerKilled, ContainerLockOrderConflict (R9) on the
+state at entry, no step; ContainerZombie, ProcessKilled,
+ContainerQuotaInsufficient on `mid`, the state the second section starts
+from, with the lock and release steps. The process quota cannot overflow:
+`container_process_quota_sums_bounded` bounds the container's allocator quota
+plus the process quota by `usize::MAX`.
 
 ## 3a. alloc_thread_quota_4k, alloc_thread_quota_2m, alloc_thread_quota_1g — one step each
 
@@ -230,34 +267,35 @@ Stutters: CpuIdle (cpu not Running or killed), ProcessKilled, ThreadKilled, NoQu
 thread quota cannot overflow: `container_process_thread_quota_sums_bounded` bounds the container's allocator quota
 plus the process and thread quotas by `usize::MAX`.
 
-## 3b. return_quota_4k, return_quota_2m, return_quota_1g — one step each
+## 3b. return_quota_4k, return_quota_2m, return_quota_1g — lock, quota (or release)
 
-Status: conforms (workspace run #42444, monolith run #42445).
+Status: conforms, including R9 and R10.
 
 The inverse of alloc_quota: the process running on the cpu gives quota of one page size back to its container's
 pool, the container's allocator quota (syscalls 75, 76, 77; `syscall_return_quota.rs`, `syscall_return_quota_1g.rs`).
 
-- Arguments: `amount`. A zero amount succeeds with no step after the same checks.
-- U locks acquired and released in the step: `cpu`, container `cpu.owning_ctn`,
-  process `cpu.current_prc`. Non-U: the container's 4K allocator quota, taken after the process quota check.
-- return_quota_2m and return_quota_1g are the same step over `quota_2m` and `quota_1g`
-  (`kernel_u_process2container_quota_2m_moved`, `kernel_u_process2container_quota_1g_moved`) with the same locks and
-  stutters.
+- Arguments: `amount`.
+- Steps: the container lock step (R10), then the quota step, or the release
+  step when a check after the lock fails or `amount` is zero.
+- U locks: `cpu` and container `cpu.owning_ctn` from the lock step to the last step; process `cpu.current_prc`
+  inside the last step. Non-U: the container's 4K allocator quota, taken after the process quota check.
+- return_quota_2m and return_quota_1g are the same over `quota_2m` and `quota_1g`
+  (`kernel_u_process2container_quota_2m_moved`, `kernel_u_process2container_quota_1g_moved`).
 
-**Step**
+**Quota step**
 
-- Pre: `index_valid`, `cpu.state is Running`, `cpu.current_prc is Some`,
-  both objects present; `!being_killed` for the container and process; `!zombie`
-  for the container; `Unlocked` for `cpu`, the container, and the process;
+- Pre: `cpu_and_container_held`, `cpu.state is Running`; `!being_killed` and
+  `!zombie` for the container; the process `Unlocked` and `!being_killed`;
   `container.quota_4k + amount <= usize::MAX`; `process.quota_4k >= amount`; `amount > 0`.
-- Effect: the process's `quota_4k` decreases by `amount` and the container's
-  increases by it (`kernel_u_process2container_quota_4k_moved`).
+- Effect: the cpu and the container are released, the process's `quota_4k`
+  decreases by `amount` and the container's increases by it
+  (`kernel_u_process2container_quota_4k_moved`).
 
-Stutters: CpuIdle (cpu not Running or killed), ContainerKilled, ContainerLockOrderConflict (R9),
-ContainerZombie, ProcessKilled, NoQuota (`process.quota_4k < amount`). The container quota cannot overflow:
-`container_process_quota_sums_bounded` bounds the container's allocator quota plus the process quota by `usize::MAX`.
-The container stays write-locked with `!being_killed`, so a retiring container (whose allocator quota must be 0) never
-receives quota.
+Result: CpuIdle, ContainerKilled, ContainerLockOrderConflict (R9) on the state at entry, no step; ContainerZombie,
+ProcessKilled, NoQuota (`process.quota_4k < amount`) on `mid`, with the lock and release steps. The container quota
+cannot overflow: `container_process_quota_sums_bounded` bounds the container's allocator quota plus the process quota
+by `usize::MAX`. The container stays write-locked with `!being_killed`, so a retiring container (whose allocator quota
+must be 0) never receives quota.
 
 ## 3c. return_thread_quota_4k, return_thread_quota_2m, return_thread_quota_1g — one step each
 
@@ -739,21 +777,24 @@ NoQuota, a kernel-range VA (Error), and VaInUse found by the read section.
 
 ## 7. unmap_4k — enter, leaf/flush/flushed/refund steps, exit
 
-Status: conforms, including R9 (Batch 2 validation, §2).
+Status: conforms. unmap_4k does not lock the container (R9 does not apply).
 
 - Arguments: `va`, `range`; `R` as for mmap.
-- U locks retained from enter to exit: `cpu`, `C`, `P`, `PT(P)`, `T`. Non-U:
-  PCID needflush and TLB state, and the allocator quota of `C` and its
-  ancestors.
+- U locks retained from enter to exit: `cpu`, `T`, `PT(P)` read-held, and the
+  existing 2M windows of `R` write-held. Non-U: PCID needflush and TLB state,
+  and the allocator quota of `C` and its ancestors.
 - Progress: `Unmap4k { range: R, unmapped, flushed }`.
-- `unmap_4k_locked(u, cpu_id)`: `W` for `cpu`, `T`, `P`, `PT(P)`, and `C`.
+- `unmap_4k_locked(u, cpu_id)`: `W` for `cpu` and `T`, `PT(P)` read-held, the
+  windows of `R` held.
 
 **Enter**
 
-- Pre: `Caller`, `prog is None`; `!being_killed` for `T`, `P`, and `C`; `!C.zombie`;
-  `Unlocked` for `cpu`, `C`, `P`, `PT(P)`, and `T`; `R.wf()`, `R.len > 0`, `UserVa(u, R)`;
-  every VA of `R` is in `PT(P).mapping_4k`.
-- Effect: write-locks the five objects; `prog = Unmap4k { R, 0, false }`.
+- Pre: `cpu_runs_live_thread_at_entry`; `Unlocked` for `cpu` and `T`; `PT(P)`
+  not write-locked; every 2M window of `R` exists and is unlocked; `C` exists;
+  `R.wf()`, `R.len > 0`, `UserVa(u, R)`; every VA of `R` is in
+  `PT(P).mapping_4k` and maps RAM.
+- Effect: write-locks `cpu` and `T`, read-locks `PT(P)`, write-locks the
+  windows of `R`; `prog = Unmap4k { R, 0, false }`.
 
 **Leaf** (parameter `va`, the kernel's choice; R1)
 
@@ -807,9 +848,8 @@ Status: conforms, including R9 (Batch 2 validation, §2).
 
 Trace: `range + 3 <= len <= range + NUM_CPUS + MAX_CONTAINER_TREE_DEPTH + 4`.
 
-Stutters: argument errors, CpuIdle (cpu not Running or killed), ContainerKilled,
-ContainerLockOrderConflict (R9), ContainerZombie, ProcessKilled, ThreadKilled, and an unmapped or
-kernel-range VA.
+Stutters: argument errors, CpuIdle (cpu not Running or killed), ThreadKilled, and an unmapped,
+IO-mapped or kernel-range VA.
 
 ## 7c. mmap_1g, unmap_1g — 1 GiB pages
 
