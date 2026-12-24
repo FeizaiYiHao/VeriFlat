@@ -624,7 +624,7 @@ impl KernelSteps {
             lctx.lock_phase() is Release,
             lctx.pcid_allocator_lock_map().dom().is_empty(),
             lctx.pcid_counter_lock_map().dom().is_empty(),
-            kernel_thread_exit_fields(&old(self).snapshot_k(), krnl, cpu_id, thrd_ptr, flushed_default_pcid),
+            kernel_thread_exit_fields(&old(self).snapshot_k(), krnl, cpu_id, thrd_ptr, flushed_default_pcid, false),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
             final(self).view() == old(self).view().push(KernelStep { old_u: old(self).snapshot_u(), new_u: kernel_k_to_kernel_u(*krnl) }),
