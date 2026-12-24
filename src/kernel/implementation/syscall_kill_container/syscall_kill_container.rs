@@ -126,9 +126,7 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_lock_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
-            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-            steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
+            steps.end_kernel_step_restored_locks_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr, Some(prc_ptr), None);
             kill_container_result_pre_from_k(&*old(krnl), &mid, cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr);
             kill_container_trace_release(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl),
                 cpu_id, child_idx, RetValueType::ErrorProcessKilled);
@@ -142,9 +140,7 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_lock_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
-            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-            steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
+            steps.end_kernel_step_restored_locks_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr, Some(prc_ptr), Some(thrd_ptr));
             kill_container_result_pre_from_k(&*old(krnl), &mid, cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr);
             kill_container_trace_release(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl),
                 cpu_id, child_idx, RetValueType::ErrorThreadKilled);
@@ -160,9 +156,7 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_lock_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
-            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-            steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
+            steps.end_kernel_step_restored_locks_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr, Some(prc_ptr), Some(thrd_ptr));
             kill_container_result_pre_from_k(&*old(krnl), &mid, cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr);
             kill_container_trace_release(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl),
                 cpu_id, child_idx, RetValueType::ErrorInvalidChild);
@@ -192,20 +186,12 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
     }
     let child_res = krnl.try_wlock_container_and_mark_kill(child_ptr, Ghost(killer_info), Tracked(&mut *lctx));
     if child_res.is_none() {
-        proof {
-            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&locked_k, &*krnl) && kernel_container_nonlock_fields_and_quotas_unchanged(&locked_k, &*krnl)) by {
-                reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_process_nonlock_fields_unchanged);
-                reveal(kernel_thread_nonlock_fields_unchanged); reveal(kernel_pagetable_nonlock_fields_unchanged); reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
-            };
-        }
         krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_lock_perm));
         krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_lock_perm));
         krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_lock_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
-            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-            steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
+            steps.end_kernel_step_restored_locks_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr, Some(prc_ptr), Some(thrd_ptr));
             kill_container_result_pre_from_k(&*old(krnl), &mid, cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr);
             kill_container_trace_release(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl),
                 cpu_id, child_idx, RetValueType::ErrorContainerKilled);
