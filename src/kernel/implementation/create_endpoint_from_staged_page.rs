@@ -71,6 +71,8 @@ pub fn create_endpoint_from_staged_page(
         final(krnl).ctn_mp.spec_index(ctn_ptr).being_killed() == old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed(),
         final(krnl).ctn_mp.spec_index(ctn_ptr).killer_info() == old(krnl).ctn_mp.spec_index(ctn_ptr).killer_info(),
         final(krnl).ctn_mp.spec_index(ctn_ptr).view() == old(krnl).ctn_mp.spec_index(ctn_ptr).view(),
+        final(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread() == old(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread(),
+        final(krnl).ctn_mp.spec_index(ctn_ptr).control() == old(krnl).ctn_mp.spec_index(ctn_ptr).control(),
         final(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost() == (ContainerGhost {
             owned_edps: Ghost(old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_edps.view().insert(pg_ptr)), ..old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost()
         }),

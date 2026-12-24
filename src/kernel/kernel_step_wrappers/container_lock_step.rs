@@ -117,10 +117,40 @@ pub proof fn kernel_cpu_and_container_released_implies_u_unlocked(pre: &KernelK,
     kernel_cpu_projection_at(pre, cpu_id); kernel_container_projection_at(pre, ctn_ptr); kernel_process_projection_at(pre, prc_ptr);
 }
 
+/// Releasing the cpu and its container, both write-held by the cpu, the container under a recorded owner, with the cpu leaving
+/// its kernel step and nothing else changed, is the container release step.
+pub proof fn kernel_cpu_and_container_released_implies_container_release_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr)
+    requires
+        index_valid(NUM_CPUS, cpu_id),
+        pre.ctn_mp.dom().contains(ctn_ptr),
+        thread_cpu_wf(pre.thrd_mp, pre.cpu_arr),
+        pre.cpu_op.view().view().len() == NUM_CPUS,
+        *post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, ctn_mp: post.ctn_mp, ..*pre }),
+        post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, cpu_op_after_step(pre.cpu_arr.spec_index(cpu_id).value.view().view().state)),
+        pre.cpu_op.view().view()[cpu_id as int] is InStep || pre.cpu_op.view().view()[cpu_id as int] is Idle,
+        post.cpu_arr.entries_unchanged_except(&pre.cpu_arr, cpu_id),
+        kernel_cpu_nonlock_fields_unchanged(pre.cpu_arr, post.cpu_arr),
+        pre.cpu_arr.spec_index(cpu_id).value.wlocked_by_thread(cpu_id),
+        post.cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
+        post.ctn_mp.unchanged_except(&pre.ctn_mp, ctn_ptr),
+        pre.ctn_mp.spec_index(ctn_ptr).wlocked_by_thread(cpu_id),
+        post.ctn_mp.spec_index(ctn_ptr).locking_thread() is None,
+        kernel_container_nonlock_fields_and_quotas_unchanged(pre, post),
+        pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn == ctn_ptr,
+        pre.ctn_mp.spec_index(ctn_ptr).write_owner_u() is Some,
+    ensures
+        container_release_step_pre(kernel_k_to_kernel_u(*pre), cpu_id),
+        container_release_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id),
+{
+    kernel_cpu_and_container_lock_modes_changed_implies_u_step(pre, post, cpu_id, ctn_ptr, LockStateU::Unlocked);
+    kernel_cpu_projection_at(pre, cpu_id); kernel_container_projection_at(pre, ctn_ptr);
+    reveal(container_release_step_pre); reveal(container_release_step);
+}
+
 impl KernelSteps {
     /// Ends the section that released cpu `cpu_id` and its container `ctn_ptr`, both write-held by the cpu since the previous
-    /// step, with every other user-visible lock mode and every non-lock field as at the section's start: the container release
-    /// step.
+    /// step (the cpu possibly gone Idle), with every other user-visible lock mode and every non-lock field as at the section's
+    /// start: the container release step.
     pub proof fn end_kernel_step_container_released(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr)
         requires
             krnl.inv(),
@@ -138,7 +168,7 @@ impl KernelSteps {
             krnl.cpu_tlb.view() == old(self).snapshot_k().cpu_tlb.view(),
             krnl.iommu_tlb.view() == old(self).snapshot_k().iommu_tlb.view(),
             krnl.cpu_op.view().view() == old(self).snapshot_k().cpu_op.view().view().update(cpu_id as int, cpu_op_after_step(old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().state)),
-            old(self).snapshot_k().cpu_op.view().view()[cpu_id as int] is InStep,
+            old(self).snapshot_k().cpu_op.view().view()[cpu_id as int] is InStep || old(self).snapshot_k().cpu_op.view().view()[cpu_id as int] is Idle,
             krnl.cpu_arr.entries_unchanged_except(&old(self).snapshot_k().cpu_arr, cpu_id),
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.wlocked_by_thread(cpu_id),
             krnl.cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
@@ -149,14 +179,8 @@ impl KernelSteps {
             krnl.ctn_mp.spec_index(ctn_ptr).being_killed() == old(self).snapshot_k().ctn_mp.spec_index(ctn_ptr).being_killed(),
             old(self).snapshot_k().ctn_mp.spec_index(ctn_ptr).wlocked_by_thread(cpu_id),
             krnl.ctn_mp.spec_index(ctn_ptr).locking_thread() is None,
-            ({
-                let snap = old(self).snapshot_k();
-                let cpu = snap.cpu_arr.spec_index(cpu_id).value.view().view();
-                &&& cpu.owning_ctn == ctn_ptr
-                &&& cpu.current_prc is Some
-                &&& snap.prc_mp.dom().contains(cpu.current_prc->Some_0)
-                &&& snap.ctn_mp.spec_index(ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(snap.prc_mp.spec_index(cpu.current_prc->Some_0).view_rodata().view().depth))
-            }),
+            old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn == ctn_ptr,
+            old(self).snapshot_k().ctn_mp.spec_index(ctn_ptr).write_owner_u() is Some,
             forall|p: RwLockProcessPtr| #![trigger krnl.prc_mp.spec_index(p)]
                 krnl.prc_mp.dom().contains(p) && old(self).snapshot_k().prc_mp.dom().contains(p) ==> krnl.prc_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().prc_mp.spec_index(p).lock_state_u(),
             forall|p: RwLockPageTableRoot| #![trigger krnl.pt_mp.spec_index(p)]
@@ -186,13 +210,12 @@ impl KernelSteps {
         assert(kernel_cpu_nonlock_fields_unchanged(snap.cpu_arr, mid.cpu_arr) && kernel_container_nonlock_fields_and_quotas_unchanged(&snap, &mid)) by {
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
         };
-        kernel_cpu_and_container_released_implies_u_unlocked(&snap, &mid, cpu_id, ctn_ptr);
+        kernel_cpu_and_container_released_implies_container_release_step(&snap, &mid, cpu_id, ctn_ptr);
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, krnl) && kernel_container_nonlock_fields_and_quotas_unchanged(&mid, krnl)) by {
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
         };
         kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&mid, krnl);
         kernel_cpu_projection_at(&snap, cpu_id); kernel_cpu_projection_at(krnl, cpu_id);
-        reveal(container_release_step_pre); reveal(container_release_step);
         self.end_kernel_step_raw(krnl, lctx);
     }
 }
