@@ -276,8 +276,18 @@ pub proof fn iommu_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l
         StepLabel::IommuMap4kEnter { va_range, iova_range } => {
             reveal(iommu_map_4k_enter_step_pre); reveal(iommu_map_4k_enter_step);
             table_enter_implies_locks_consistent_kept(u, u2, d, p0, va_range, false);
+            let pt = u.prc_mp[p0].pt->Some_0;
+            let it = u.prc_mp[p0].it->Some_0;
+            assert(u2.prc_mp[p0].pt->Some_0.mapping_4k == pt.mapping_4k && u2.prc_mp[p0].it->Some_0.mapping_4k == it.mapping_4k);
+            assert forall|k: int| #![trigger va_range.view()[k]] 0 <= k < va_range.len
+                implies pt.mapping_4k.dom().contains(va_range.view()[k]) && !pt.mapping_4k[va_range.view()[k]].is_io
+                    && !it.mapping_4k.dom().contains(iova_range.view()[k]) by {
+                assert(pt.mapping_4k.dom().contains(va_range.view()[k]));
+                assert(!it.mapping_4k.dom().contains(iova_range.view()[k]));
+            };
+            assert(table_op(u2, d) ==> table_op_vas(u2, d));
         },
-        StepLabel::IommuMap4kDirectory => { reveal(iommu_map_4k_directory_step_pre); reveal(iommu_map_4k_directory_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
+        StepLabel::IommuMap4kDirectory => { reveal(iommu_map_4k_directory_step_pre); reveal(iommu_map_4k_directory_step); table_views_same_implies_locks_consistent_kept(u, u2, d); assert(table_op(u2, d) ==> table_op_vas(u2, d)); },
         StepLabel::IommuMap4kLeaf => {
             reveal(iommu_map_4k_leaf_step_pre); reveal(iommu_map_4k_leaf_step);
             let prog = table_progress(u, d);
@@ -291,21 +301,21 @@ pub proof fn iommu_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l
             assert(table_op_vas(u2, d));
             table_views_same_implies_locks_consistent_kept(u, u2, d);
         },
-        StepLabel::IommuMap4kExit => { reveal(iommu_map_4k_exit_step_pre); reveal(iommu_map_4k_exit_step); table_exit_implies_locks_consistent_kept(u, u2, d, p0); },
+        StepLabel::IommuMap4kExit => { reveal(iommu_map_4k_exit_step_pre); reveal(iommu_map_4k_exit_step); table_exit_implies_locks_consistent_kept(u, u2, d, p0); assert(table_op(u2, d) ==> table_op_vas(u2, d)); },
         StepLabel::IommuUnmap4kEnter { iova_range } => {
             reveal(iommu_unmap_4k_enter_step_pre); reveal(iommu_unmap_4k_enter_step);
             table_views_same_implies_locks_consistent_kept(u, u2, d);
             assert(table_op(u2, d) ==> table_op_vas(u2, d));
         },
-        StepLabel::IommuUnmap4kLeaf => { reveal(iommu_unmap_4k_leaf_step_pre); reveal(iommu_unmap_4k_leaf_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
-        StepLabel::IommuUnmap4kFlush => { reveal(iommu_unmap_4k_flush_step_pre); reveal(iommu_unmap_4k_flush_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
+        StepLabel::IommuUnmap4kLeaf => { reveal(iommu_unmap_4k_leaf_step_pre); reveal(iommu_unmap_4k_leaf_step); table_views_same_implies_locks_consistent_kept(u, u2, d); assert(table_op(u2, d) ==> table_op_vas(u2, d)); },
+        StepLabel::IommuUnmap4kFlush => { reveal(iommu_unmap_4k_flush_step_pre); reveal(iommu_unmap_4k_flush_step); table_views_same_implies_locks_consistent_kept(u, u2, d); assert(table_op(u2, d) ==> table_op_vas(u2, d)); },
         StepLabel::IommuUnmap4kRefund => {
             reveal(iommu_unmap_4k_refund_step_pre); reveal(iommu_unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
             table_views_same_implies_locks_consistent_kept(u, u2, d);
             assert(cur_thread(u2, d).syscall_progress == cur_thread(u, d).syscall_progress);
             assert(!table_op(u2, d));
         },
-        StepLabel::IommuUnmap4kExit => { reveal(iommu_unmap_4k_exit_step_pre); reveal(iommu_unmap_4k_exit_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
+        StepLabel::IommuUnmap4kExit => { reveal(iommu_unmap_4k_exit_step_pre); reveal(iommu_unmap_4k_exit_step); table_views_same_implies_locks_consistent_kept(u, u2, d); assert(table_op(u2, d) ==> table_op_vas(u2, d)); },
         _ => {},
     }
     assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)

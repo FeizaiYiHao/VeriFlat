@@ -86,7 +86,7 @@ pub open spec fn kill_own_post(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     &&& cpu_outside(u2, d) ==> !(u2.cpu_arr[d as int].op is InStep)
     &&& !cpu_outside(u2, d) ==> in_kill(u2, d)
     &&& op_in_step_kept(u, u2, d)
-    &&& cpu_outside(u, d) || in_kill(u, d)
+    &&& cpu_outside(u, d) || in_kill(u, d) || held_idle(u, d)
 }
 
 /// A kill step that changes only the tables of the empty target `tp`, which no cpu maps or unmaps in.

@@ -26,7 +26,7 @@ use crate::family_offline::*;
 use crate::family_ipc::*;
 use crate::reclaim::*;
 use crate::kill_own::kill_reclaim_label_implies_reclaim_step;
-use crate::exit_own::exit_reclaim_label_implies_reclaim_step;
+use crate::exit_own::{exit_reclaim_label_implies_reclaim_step, exit_finish_root_implies_held};
 use veriflat_map_4k::*;
 use veriflat_map_4k::map_4k::share_mapping_4k_spec::*;
 use veriflat_syscall_mmap_4k::syscall_mmap_4k::syscall_mmap_4k_spec::*;
@@ -782,6 +782,7 @@ proof fn new_container_step_implies_sched_frame(u: KernelU, u2: KernelU, l: Step
     match l {
         StepLabel::NewContainerEnter { .. } => { reveal(new_container_enter_step_pre); reveal(new_container_enter_step); },
         StepLabel::NewContainerPublish => { reveal(new_container_publish_step_pre); reveal(new_container_publish_step); reveal(kernel_u_container_root_created); },
+        StepLabel::NewContainerChildRelease => { reveal(new_container_child_release_step_pre); reveal(new_container_child_release_step); },
         _ => {},
     }
 }
@@ -866,7 +867,10 @@ proof fn thread_exit_quota_to_zombie_steps_implies_sched_frame(u: KernelU, u2: K
     match l {
         StepLabel::ThreadExitQuota => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_return_quota_step_pre); reveal(thread_exit_return_quota_step); },
         StepLabel::ThreadExitUnlockTable => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_unlock_table_step_pre); reveal(thread_exit_unlock_table_step); },
-        StepLabel::ThreadExitFinish => { reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed); },
+        StepLabel::ThreadExitFinish => {
+            reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed);
+            if u.prc_mp[u.cpu_arr[d as int].current_prc->Some_0].depth == 0 { exit_finish_root_implies_held(u, u2, d); }
+        },
         StepLabel::ThreadExitZombie => { reveal(thread_exit_zombify_step_pre); reveal(thread_exit_zombify_step); },
         _ => {},
     }

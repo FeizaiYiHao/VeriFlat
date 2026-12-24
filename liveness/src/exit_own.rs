@@ -31,9 +31,9 @@ pub open spec fn exit_own_post(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     &&& threads_wf(u2)
     &&& processes_wf(u2)
     &&& cpu_outside(u2, d) ==> !(u2.cpu_arr[d as int].op is InStep)
-    &&& !cpu_outside(u2, d) ==> in_exit(u2, d)
+    &&& !cpu_outside(u2, d) ==> in_exit(u2, d) || held_idle(u2, d) && u2.cpu_arr[d as int].current_thrd is None
     &&& op_in_step_kept(u, u2, d)
-    &&& cpu_outside(u, d) || in_exit(u, d)
+    &&& cpu_outside(u, d) || in_exit(u, d) || held_idle(u, d)
     &&& exit_table_post(u, u2, d)
 }
 
@@ -77,7 +77,8 @@ proof fn exit_enter_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     let t = u.thrd_mp[td];
     let pd = cpu.current_prc->Some_0;
     assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
-    assert(cpu_outside(u, d) && !in_kill(u, d));
+    assert(cpu_outside(u, d) || held_idle(u, d));
+    assert(!in_kill(u, d));
     not_killer_implies_no_killed_held(u, d);
     if t.caller is Some { assert(t.caller->Some_0 != td); }
     assert(u2.prc_mp.dom() =~= u.prc_mp.dom());
@@ -319,6 +320,50 @@ proof fn exit_unlock_table_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     assert(kill_target_table_step(u, u2, d, pd));
 }
 
+/// The finish step of a container's root process ends with the cpu, still in its kernel step, and the container write-held
+/// by the cpu, and with no running thread: what the two releases leave (`cpu_and_container_unlocked`) is the state the exit
+/// reaches, and the step's end state differs from it only in those two lock modes and the container's owner.
+pub proof fn exit_finish_root_implies_held(u: KernelU, u2: KernelU, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(StepLabel::ThreadExitFinish, u, u2, d), u.prc_mp[u.cpu_arr[d as int].current_prc->Some_0].depth == 0,
+    ensures
+        held_idle(u2, d), u2.cpu_arr[d as int].current_thrd is None, u2.cpu_arr[d as int].current_prc is None, u2.cpu_arr[d as int].op is InStep,
+        u2.ctn_mp[u2.cpu_arr[d as int].owning_ctn].write_owner is Some,
+        ({
+            let ex = cpu_and_container_unlocked(u2, d);
+            &&& u2 == (KernelU { cpu_arr: u2.cpu_arr, ctn_mp: u2.ctn_mp, ..ex })
+            &&& u2.cpu_arr.len() == ex.cpu_arr.len()
+            &&& forall|x: int| #![trigger u2.cpu_arr[x]] 0 <= x < u2.cpu_arr.len() && x != d ==> u2.cpu_arr[x] == ex.cpu_arr[x]
+            &&& u2.cpu_arr[d as int] == (CpuU { lock_state: u2.cpu_arr[d as int].lock_state, op: u2.cpu_arr[d as int].op, ..ex.cpu_arr[d as int] })
+            &&& u2.ctn_mp.dom() == ex.ctn_mp.dom()
+            &&& forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u2.ctn_mp.dom().contains(c) && c != u2.cpu_arr[d as int].owning_ctn ==> u2.ctn_mp[c] == ex.ctn_mp[c]
+            &&& u2.ctn_mp[u2.cpu_arr[d as int].owning_ctn] == (ContainerU {
+                lock_state: u2.ctn_mp[u2.cpu_arr[d as int].owning_ctn].lock_state, write_owner: u2.ctn_mp[u2.cpu_arr[d as int].owning_ctn].write_owner,
+                ..ex.ctn_mp[u2.cpu_arr[d as int].owning_ctn]
+            })
+        }),
+{
+    reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(container_release_step_pre); reveal(kernel_u_thread_exit_changed);
+    reveal(kernel_u_cpu_ownership_wf);
+    let cpu = u.cpu_arr[d as int];
+    let ctn_ptr = cpu.owning_ctn;
+    let prc_ptr = cpu.current_prc->Some_0;
+    let container = u.ctn_mp[ctn_ptr];
+    let released = ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..container };
+    let unlocked = KernelU {
+        cpu_arr: u.cpu_arr.update(d as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu }),
+        ctn_mp: u.ctn_mp.insert(ctn_ptr, released),
+        prc_mp: u.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..u.prc_mp[prc_ptr] }),
+        ..u
+    };
+    let ex = cpu_and_container_unlocked(u2, d);
+    assert(u.cpu_arr.len() == NUM_CPUS && unlocked.cpu_arr.len() == NUM_CPUS);
+    assert(kernel_u_thread_exit_changed(unlocked, ex, d, cpu.current_thrd->Some_0, false) || kernel_u_thread_exit_changed(unlocked, ex, d, cpu.current_thrd->Some_0, true));
+    assert(ex.cpu_arr[d as int].current_thrd is None && ex.cpu_arr[d as int].current_prc is None);
+    assert(u2.cpu_arr.len() == NUM_CPUS);
+    assert(ex.cpu_arr[d as int] == CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(u2.cpu_arr[d as int].state), ..u2.cpu_arr[d as int] });
+    assert(u2.cpu_arr[d as int].current_thrd is None);
+}
+
 proof fn exit_finish_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), labeled_step(StepLabel::ThreadExitFinish, u, u2, d),
     ensures exit_own_post(u, u2, d),
@@ -334,7 +379,13 @@ proof fn exit_finish_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     no_dup_remove_value_implies_removed(pr.owned_thrds, td);
     assert(u2.prc_mp.dom() =~= u.prc_mp.dom() && u2.thrd_mp.dom() =~= u.thrd_mp.dom().remove(td));
     assert(!pr.being_killed);
-    assert(cpu_outside(u2, d) && !(u2.cpu_arr[d as int].op is InStep) && !in_exit(u2, d));
+    if pr.depth == 0 {
+        // a root process keeps its cpu and container for the release step
+        exit_finish_root_implies_held(u, u2, d);
+        assert(held_idle(u2, d) && u2.cpu_arr[d as int].current_thrd is None && !in_exit(u2, d));
+    } else {
+        assert(cpu_outside(u2, d) && !(u2.cpu_arr[d as int].op is InStep) && !in_exit(u2, d));
+    }
     assert forall|t2: RwLockThreadPtr| #![trigger u2.thrd_mp[t2]] u2.thrd_mp.dom().contains(t2) implies thread_wf_at(u2.thrd_mp[t2]) by {
         assert(thread_wf_at(u.thrd_mp[t2]));
     };
