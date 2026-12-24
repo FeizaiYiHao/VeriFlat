@@ -1055,16 +1055,13 @@ pub(super) fn create_new_container_root_thread_and_finish(
         krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
         assert(released_lctx.container_lock_map().dom().contains(parent_ctn_ptr) && released_lctx.cpu_lock_map().dom().contains(caller_cpu_id));
     }
-    let ghost release_k = *krnl;
-    proof { process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, caller_cpu_id); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, parent_prc_ptr); }
-    krnl.wunlock_container(parent_ctn_ptr, Tracked(&mut *lctx), parent_container_lock_perm);
-    krnl.wunlock_own_cpu(caller_cpu_id, Tracked(&mut *lctx), caller_cpu_lock_perm);
     proof {
-        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&release_k, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-        assert(kernel_container_nonlock_fields_and_quotas_unchanged(&release_k, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(release_k.edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
-        steps.end_kernel_step_container_released(&*krnl, &*lctx, caller_cpu_id, parent_ctn_ptr);
+        process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, caller_cpu_id); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, parent_prc_ptr);
+        assert(krnl.cpu_arr.spec_index(caller_cpu_id).value.wlocked_by_thread(caller_cpu_id)) by { reveal(LockedArray::typed_lock_map_aligned); };
+        krnl.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), parent_ctn_ptr);
     }
+    release_container_and_cpu_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), caller_cpu_id, parent_ctn_ptr, parent_container_lock_perm, caller_cpu_lock_perm,
+        Ghost(None));
     new_thrd_ptr
 }
 
