@@ -8,9 +8,11 @@ use super::syscall_thread_exit_zombie::thread_exit_running_to_zombie;
 
 verus! {
 /// Lock phase of the entry of thread exit: write-locks cpu `cpu_id`, for its container's root process (`root`, of depth 0) the
-/// container, the process, and the running thread. An idle or killed cpu is rejected with no step; a refused exit (the killed container
-/// of a root process, or the killed process of any other) makes the thread a zombie, or leaves it running when its killer has already
-/// marked it; every lock is released.
+/// container, which ends the first section with the container lock step, then the process and the running thread. An idle or killed
+/// cpu is rejected with no step; a refused exit (the killed container of a root process, or the killed process of any other) makes the
+/// thread a zombie, or leaves it running when its killer has already marked it; every lock is released. On success the facts are
+/// stated from the snapshot the enter section starts from: the entry state, or for a root process the state after the boundary of
+/// its container lock step.
 pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId)
     -> (ret: Result<ThreadExitEntered, RetValueType>)
     requires
@@ -45,12 +47,28 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
             let e = ret->Ok_0;
             let cpu = final(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
             let thread = final(krnl).thrd_mp.spec_index(e.thrd_ptr).view();
-            &&& *final(steps) == *old(steps)
+            let pk = final(steps).snapshot_k();
+            &&& !e.root ==> *final(steps) == *old(steps)
+            &&& e.root ==> {
+                &&& final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: final(steps).view().last().new_u })
+                &&& container_lock_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id)
+                &&& container_lock_step(kernel_k_to_kernel_u(*old(krnl)), final(steps).view().last().new_u, cpu_id)
+                &&& pk.inv()
+                &&& pk.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(cpu_id) && pk.cpu_op.view().view()[cpu_id as int] is InStep
+                &&& pk.ctn_mp.spec_index(e.ctn_ptr).wlocked_by_thread(cpu_id)
+                &&& pk.ctn_mp.spec_index(e.ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(0))
+                &&& final(krnl).ctn_mp.spec_index(e.ctn_ptr).control() == LockControl::WriteOwner(LockOwnerId::Some(0))
+            }
+            &&& forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view())
+            &&& thread_exit_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id) == RetValueType::CpuIdle
             &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()
+            &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(e.prc_ptr)
+            &&& old(krnl).prc_mp.dom().contains(e.prc_ptr)
             &&& final(lctx).lock_phase() is Acquire
             &&& e.root == (old(krnl).prc_mp.spec_index(e.prc_ptr).view_rodata().view().depth == 0)
-            &&& old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() is None && (e.root ==> old(krnl).ctn_mp.spec_index(e.ctn_ptr).locking_thread() is None)
-            &&& old(krnl).prc_mp.spec_index(e.prc_ptr).locking_thread() is None && old(krnl).thrd_mp.spec_index(e.thrd_ptr).locking_thread() is None
+            &&& e.root == (pk.prc_mp.spec_index(e.prc_ptr).view_rodata().view().depth == 0)
+            &&& !e.root ==> pk.cpu_arr.spec_index(cpu_id).view().locking_thread() is None
+            &&& pk.prc_mp.spec_index(e.prc_ptr).locking_thread() is None && pk.thrd_mp.spec_index(e.thrd_ptr).locking_thread() is None
             &&& final(lctx).cpu_lock_map().dom() =~= set![cpu_id]
             &&& final(lctx).container_lock_map().dom() =~= if e.root { set![e.ctn_ptr] } else { Set::empty() }
             &&& final(lctx).process_lock_map().dom() =~= set![e.prc_ptr]
@@ -94,30 +112,28 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
             &&& thread.state == (ThreadState::RUNNING { cpu_id }) && thread.owning_prc == e.prc_ptr && thread.owning_ctn == e.ctn_ptr
             &&& thread.temp_alloc_empty() && thread.reserved_pcid.view() is None && thread.free_quota_pending_empty() && thread.syscall_progress.view() is None
             &&& !final(krnl).thrd_mp.spec_index(e.thrd_ptr).view().exited.view()
-            &&& *final(krnl) == (KernelK { cpu_arr: final(krnl).cpu_arr, cpu_op: final(krnl).cpu_op, ctn_mp: final(krnl).ctn_mp, prc_mp: final(krnl).prc_mp, thrd_mp: final(krnl).thrd_mp, ..*old(krnl) })
-            &&& final(krnl).cpu_op.view().view() == old(krnl).cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep)
-            &&& final(krnl).cpu_arr.entries_unchanged_except(&old(krnl).cpu_arr, cpu_id)
-            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view()
-            &&& final(krnl).ctn_mp.unchanged_except(&old(krnl).ctn_mp, e.ctn_ptr)
-            &&& !e.root ==> final(krnl).ctn_mp == old(krnl).ctn_mp
-            &&& final(krnl).prc_mp.unchanged_except(&old(krnl).prc_mp, e.prc_ptr)
-            &&& final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, e.thrd_ptr)
-            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()
-            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().killer_info() == old(krnl).cpu_arr.spec_index(cpu_id).view().killer_info()
-            &&& final(krnl).ctn_mp.spec_index(e.ctn_ptr).view() == old(krnl).ctn_mp.spec_index(e.ctn_ptr).view()
-            &&& final(krnl).ctn_mp.spec_index(e.ctn_ptr).view_rodata() == old(krnl).ctn_mp.spec_index(e.ctn_ptr).view_rodata()
-            &&& final(krnl).ctn_mp.spec_index(e.ctn_ptr).view_ghost() == old(krnl).ctn_mp.spec_index(e.ctn_ptr).view_ghost()
-            &&& e.root ==> !old(krnl).ctn_mp.spec_index(e.ctn_ptr).being_killed()
-            &&& e.root ==> final(krnl).ctn_mp.spec_index(e.ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(old(krnl).prc_mp.spec_index(e.prc_ptr).view_rodata().view().depth))
-            &&& final(krnl).prc_mp.spec_index(e.prc_ptr).view() == old(krnl).prc_mp.spec_index(e.prc_ptr).view()
-            &&& final(krnl).prc_mp.spec_index(e.prc_ptr).view_rodata() == old(krnl).prc_mp.spec_index(e.prc_ptr).view_rodata()
-            &&& final(krnl).prc_mp.spec_index(e.prc_ptr).view_ghost() == old(krnl).prc_mp.spec_index(e.prc_ptr).view_ghost()
-            &&& !final(krnl).prc_mp.spec_index(e.prc_ptr).being_killed() && !old(krnl).prc_mp.spec_index(e.prc_ptr).being_killed()
-            &&& final(krnl).thrd_mp.spec_index(e.thrd_ptr).view() == old(krnl).thrd_mp.spec_index(e.thrd_ptr).view()
-            &&& !final(krnl).thrd_mp.spec_index(e.thrd_ptr).being_killed() && !old(krnl).thrd_mp.spec_index(e.thrd_ptr).being_killed()
-            &&& kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl))
-            &&& kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl))
-            &&& kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp)
+            &&& *final(krnl) == (KernelK { cpu_arr: final(krnl).cpu_arr, cpu_op: final(krnl).cpu_op, ctn_mp: final(krnl).ctn_mp, prc_mp: final(krnl).prc_mp, thrd_mp: final(krnl).thrd_mp, ..pk })
+            &&& final(krnl).cpu_op.view().view() == pk.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep)
+            &&& !(pk.cpu_op.view().view()[cpu_id as int] is User)
+            &&& final(krnl).cpu_arr.entries_unchanged_except(&pk.cpu_arr, cpu_id)
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == pk.cpu_arr.spec_index(cpu_id).view().view().view()
+            &&& final(krnl).ctn_mp == pk.ctn_mp
+            &&& final(krnl).prc_mp.unchanged_except(&pk.prc_mp, e.prc_ptr)
+            &&& final(krnl).thrd_mp.unchanged_except(&pk.thrd_mp, e.thrd_ptr)
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == pk.cpu_arr.spec_index(cpu_id).view().being_killed()
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().killer_info() == pk.cpu_arr.spec_index(cpu_id).view().killer_info()
+            &&& pk.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !pk.cpu_arr.spec_index(cpu_id).view().being_killed()
+            &&& e.root ==> !pk.ctn_mp.spec_index(e.ctn_ptr).being_killed()
+            &&& e.root ==> final(krnl).ctn_mp.spec_index(e.ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(pk.prc_mp.spec_index(e.prc_ptr).view_rodata().view().depth))
+            &&& final(krnl).prc_mp.spec_index(e.prc_ptr).view() == pk.prc_mp.spec_index(e.prc_ptr).view()
+            &&& final(krnl).prc_mp.spec_index(e.prc_ptr).view_rodata() == pk.prc_mp.spec_index(e.prc_ptr).view_rodata()
+            &&& final(krnl).prc_mp.spec_index(e.prc_ptr).view_ghost() == pk.prc_mp.spec_index(e.prc_ptr).view_ghost()
+            &&& !final(krnl).prc_mp.spec_index(e.prc_ptr).being_killed() && !pk.prc_mp.spec_index(e.prc_ptr).being_killed()
+            &&& final(krnl).thrd_mp.spec_index(e.thrd_ptr).view() == pk.thrd_mp.spec_index(e.thrd_ptr).view()
+            &&& !final(krnl).thrd_mp.spec_index(e.thrd_ptr).being_killed() && !pk.thrd_mp.spec_index(e.thrd_ptr).being_killed()
+            &&& kernel_cpu_process_thread_nonlock_fields_unchanged(&pk, final(krnl))
+            &&& kernel_container_nonlock_fields_and_quotas_unchanged(&pk, final(krnl))
+            &&& kernel_endpoint_nonlock_fields_unchanged(pk.edp_mp, final(krnl).edp_mp)
         }),
 {
     hide(Set::is_empty);
@@ -162,7 +178,7 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
     let root = cpu.process_depth() == 0;
     let tracked mut container_lock_perm: Option<LockPerm> = None;
     if root {
-        let container_res = krnl.wlock_container_unless_killed(ctn_ptr, LockOwnerId::Some(0), Tracked(&mut *lctx));
+        let container_res = wlock_own_container_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, LockOwnerId::Some(0));
         match container_res {
             DynamicWLockResult::Acquired(perm) => {
                 let Tracked(perm) = perm;
@@ -183,6 +199,36 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
             },
         }
     }
+    let ghost pk = steps.snapshot_k();
+    proof {
+        if root {
+            // the enter section starts at the boundary of the container lock step; the cpu and the container stay held across it
+            assert(krnl.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(cpu_id)) by { reveal(LockedArray::typed_lock_map_aligned); };
+            krnl.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), ctn_ptr);
+        }
+    }
+    assert({
+        let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view();
+        &&& krnl.prc_mp.dom().contains(prc_ptr)
+        &&& krnl.thrd_mp.dom().contains(thrd_ptr)
+        &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr
+        &&& krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(prc_ptr)
+        &&& krnl.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr
+        &&& krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr
+        &&& krnl.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id })
+        &&& krnl.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() != 0
+        &&& !krnl.prc_mp.spec_index(prc_ptr).view().zombie
+        &&& krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth == cpu.view().ctn_depth
+        &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().ctn_depth == cpu.view().ctn_depth
+        &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == cpu.view().prc_depth
+        &&& krnl.thrd_mp.spec_index(thrd_ptr).view().ctn_depth == cpu.view().ctn_depth
+        &&& krnl.thrd_mp.spec_index(thrd_ptr).view().prc_depth == cpu.view().prc_depth
+    }) by {
+        thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
+        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
+        process_thread_wf_ctn_depth_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);
+        container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
+    };
     let process_res = krnl.wlock_process_unless_killed(prc_ptr, Ghost(cpu_id), Tracked(&mut *lctx));
     if process_res.is_none() {
         proof {
@@ -208,9 +254,16 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
     }
     let Tracked(thread_lock_perm) = thread_res.unwrap();
     proof {
-        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-        assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
+        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&pk, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+        assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pk, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(pk.edp_mp, krnl.edp_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
+        assert(thread_exit_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id) == RetValueType::CpuIdle) by {
+            thread_exit_syscall_result_from_k(&*old(krnl), cpu_id, RetValueType::CpuIdle);
+        };
+        assert(krnl.cpu_op.view().view() =~= pk.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep));
+        assert(krnl.cpu_hw_cr3_pcid[cpu_id as int].view() == (krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid)) by {
+            cpu_hw_cr3_pcid_needflush_wf_at(krnl.cpu_hw_cr3_pcid, krnl.cpu_arr, krnl.pcid_needflush, krnl.cpu_op.view().view(), cpu_id); reveal(LockedArray2D::typed_lock_map_aligned);
+        };
     }
     Ok(ThreadExitEntered {
         ctn_ptr, prc_ptr, thrd_ptr, root, cpu_lock_perm: Tracked(cpu_lock_perm), ctn_lock_perm: Tracked(container_lock_perm),
@@ -218,11 +271,11 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
     })
 }
 
-/// Enter step of thread exit with cpu `cpu_id`, for the container's root process (`root`) the container, the process, and the running
-/// thread write-locked since `pre`: write-locks the caller the thread serves, which no killer has marked, wakes it with
-/// `callee_exited_result` of its state (EndThread for a caller blocked by the page-fault entry, else ErrorIpcCalleeExited) or frees the
-/// dead thread of a killed caller, and records the thread's progress and the enter step on `pre`, after the dead caller's lock step
-/// when freeing it drained the 4K cache first.
+/// Enter step of thread exit with cpu `cpu_id`, the process, and the running thread write-locked since `pre`, which for the
+/// container's root process (`root`) already holds the cpu and the container since the container lock step: write-locks the
+/// caller the thread serves, which no killer has marked, wakes it with `callee_exited_result` of its state (EndThread for a caller
+/// blocked by the page-fault entry, else ErrorIpcCalleeExited) or frees the dead thread of a killed caller, and records the
+/// thread's progress and the enter step on `pre`, after the dead caller's lock step when freeing it drained the 4K cache first.
 pub(super) fn thread_exit_enter_with_caller(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr,
     prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, Tracked(thread_lock_perm): Tracked<&LockPerm>, Ghost(pre): Ghost<KernelK>, Ghost(root): Ghost<bool>,
@@ -280,8 +333,7 @@ pub(super) fn thread_exit_enter_with_caller(
         !(pre.cpu_op.view().view()[cpu_id as int] is User),
         old(krnl).cpu_arr.entries_unchanged_except(&pre.cpu_arr, cpu_id),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == pre.cpu_arr.spec_index(cpu_id).view().view().view(),
-        old(krnl).ctn_mp.unchanged_except(&pre.ctn_mp, ctn_ptr),
-        !root ==> old(krnl).ctn_mp == pre.ctn_mp,
+        old(krnl).ctn_mp == pre.ctn_mp,
         old(krnl).prc_mp.unchanged_except(&pre.prc_mp, prc_ptr),
         old(krnl).thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view() == pre.thrd_mp.spec_index(thrd_ptr).view(),
@@ -289,7 +341,10 @@ pub(super) fn thread_exit_enter_with_caller(
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, old(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, old(krnl).edp_mp),
         pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !pre.cpu_arr.spec_index(cpu_id).view().being_killed(),
-        pre.cpu_arr.spec_index(cpu_id).view().locking_thread() is None && (root ==> pre.ctn_mp.spec_index(ctn_ptr).locking_thread() is None),
+        if root {
+            &&& pre.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(cpu_id) && pre.cpu_op.view().view()[cpu_id as int] is InStep
+            &&& pre.ctn_mp.spec_index(ctn_ptr).wlocked_by_thread(cpu_id) && pre.ctn_mp.spec_index(ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(0))
+        } else { pre.cpu_arr.spec_index(cpu_id).view().locking_thread() is None },
         pre.prc_mp.spec_index(prc_ptr).locking_thread() is None && pre.thrd_mp.spec_index(thrd_ptr).locking_thread() is None,
         root ==> !pre.ctn_mp.spec_index(ctn_ptr).being_killed(),
         !pre.prc_mp.spec_index(prc_ptr).being_killed() && !pre.thrd_mp.spec_index(thrd_ptr).being_killed(),

@@ -298,6 +298,7 @@ verus! {
             !old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
+            final(lctx).lock_phase() is Release,
             final(krnl).inv(),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             final(lctx).no_locks_held(),
