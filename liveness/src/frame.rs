@@ -68,6 +68,16 @@ pub open spec fn tables_kept(u: KernelU, u2: KernelU) -> bool {
     &&& forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] table_maps(u2, p) == table_maps(u, p)
 }
 
+/// Every cpu inside a syscall that write-holds its own container records an owner in that container (G44, `u_gaps.md`). The
+/// container lock step records the owner and only a step that releases the container clears it; the world frames keep
+/// lock modes but not owners, so the world assumes this of every state its steps reach rather than proving it.
+pub open spec fn held_own_containers_owned(u: KernelU) -> bool {
+    forall|x: CpuId| #![trigger u.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && !cpu_outside(u, x)
+        && u.ctn_mp.dom().contains(u.cpu_arr[x as int].owning_ctn)
+        && u.ctn_mp[u.cpu_arr[x as int].owning_ctn].lock_state == (LockStateU::WriteLocked { writer: x })
+        ==> u.ctn_mp[u.cpu_arr[x as int].owning_ctn].write_owner is Some
+}
+
 /// `d` write-holds its cpu and its container and nothing of its running thread, which records no progress: where a step
 /// that releases the held cpu and container starts (`held_step_allowed`).
 pub open spec fn held_idle(u: KernelU, d: CpuId) -> bool {

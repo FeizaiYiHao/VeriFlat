@@ -99,31 +99,35 @@ pub proof fn kill_container_ctn_stage_middle_step_is_own_step(step: KernelStep, 
     ensures kill_container_middle_step_pre(step.old_u, c), !kill_process_middle_step(step, c),
 { reveal(kill_process_middle_step_pre); }
 
-/// Per-call count of `syscall_kill_container`: the trace splits into the kernel's table steps, other process-stage steps and
-/// own-stage steps, and the free page moves.
+/// Per-call count of `syscall_kill_container`: after its container lock step, the trace from entering splits into the
+/// kernel's table steps, other process-stage steps and own-stage steps, and the free page moves.
 pub proof fn kill_container_syscall_trace_implies_len_bounded(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, c: CpuId, child_index: usize)
-    requires kill_container_syscall_trace(trace, pre, post, c, child_index, true),
+    requires kill_container_syscall_trace(trace, pre, post, c, child_index, RetValueType::Success),
     ensures
-        trace.len() == 2 + kill_container_table_count(trace.drop_last(), c) + kill_container_other_count(trace.drop_last(), c)
-            + kill_container_own_count(trace.drop_last(), c) + kill_container_page_move_count(trace.drop_last(), c),
+        trace.len() == 3 + kill_container_table_count(trace.subrange(1, trace.len() - 1), c) + kill_container_other_count(trace.subrange(1, trace.len() - 1), c)
+            + kill_container_own_count(trace.subrange(1, trace.len() - 1), c) + kill_container_page_move_count(trace.subrange(1, trace.len() - 1), c),
 {
-    reveal(kill_container_syscall_trace); reveal(kill_container_partial_trace);
-    kill_container_len_implies_phase_counts(trace.drop_last(), c);
+    reveal(kill_container_syscall_trace); reveal(kill_container_entered_trace); reveal(kill_container_partial_trace);
+    let entered = trace.subrange(1, trace.len() as int);
+    assert(entered.drop_last() =~= trace.subrange(1, trace.len() - 1));
+    kill_container_len_implies_phase_counts(trace.subrange(1, trace.len() - 1), c);
 }
 
-/// With the count clauses of `kill_container_syscall_trace` (G39), the container kill's length is bounded per retired
-/// process, per retired container, per thread taken from a process, and per killed-thread reclaim step; only the last term
-/// is a count of a class of steps.
+/// With the count clauses of `kill_container_entered_trace` (G39), the container kill's length is bounded per retired
+/// process, per retired container, per thread taken from a process, and per killed-thread reclaim step, plus its container
+/// lock step; only the last term is a count of a class of steps.
 pub proof fn kill_container_syscall_trace_table_clause_implies_len_bounded(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, c: CpuId, child_index: usize)
-    requires kill_container_syscall_trace(trace, pre, post, c, child_index, true),
+    requires kill_container_syscall_trace(trace, pre, post, c, child_index, RetValueType::Success),
     ensures
-        trace.len() <= 2 + (3 * process_tables_step_bound() + 2) * kill_container_retire_count(trace.drop_last(), c)
-            + (NUM_CPUS + 6 + 3 * NUM_PAGES) * kill_container_ctn_retire_count(trace.drop_last(), c) + 35 * kill_container_thread_count(trace.drop_last(), c)
-            + kill_container_reclaim_count(trace.drop_last(), c),
+        trace.len() <= 3 + (3 * process_tables_step_bound() + 2) * kill_container_retire_count(trace.subrange(1, trace.len() - 1), c)
+            + (NUM_CPUS + 6 + 3 * NUM_PAGES) * kill_container_ctn_retire_count(trace.subrange(1, trace.len() - 1), c)
+            + 35 * kill_container_thread_count(trace.subrange(1, trace.len() - 1), c) + kill_container_reclaim_count(trace.subrange(1, trace.len() - 1), c),
 {
-    kill_container_syscall_trace_implies_len_bounded(trace, pre, post, c, child_index); reveal(kill_container_syscall_trace);
-    let r = kill_container_retire_count(trace.drop_last(), c);
-    let q = kill_container_ctn_retire_count(trace.drop_last(), c);
+    kill_container_syscall_trace_implies_len_bounded(trace, pre, post, c, child_index); reveal(kill_container_syscall_trace); reveal(kill_container_entered_trace);
+    let entered = trace.subrange(1, trace.len() as int);
+    assert(entered.drop_last() =~= trace.subrange(1, trace.len() - 1));
+    let r = kill_container_retire_count(trace.subrange(1, trace.len() - 1), c);
+    let q = kill_container_ctn_retire_count(trace.subrange(1, trace.len() - 1), c);
     assert((3 * process_tables_step_bound() + 2) * r == 3 * process_tables_step_bound() * r + 2 * r) by (nonlinear_arith);
     assert((NUM_CPUS + 6 + 3 * NUM_PAGES) * q == (NUM_CPUS + 6) * q + 3 * NUM_PAGES * q) by (nonlinear_arith);
 }

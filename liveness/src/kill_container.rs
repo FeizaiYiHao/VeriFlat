@@ -207,6 +207,8 @@ proof fn kc_enter_implies_post(u: KernelU, u2: KernelU, d: CpuId, child_index: u
     assert(ch != oc);
     assert(u2.prc_mp.dom() =~= u.prc_mp.dom() && u2.thrd_mp.dom() =~= u.thrd_mp.dom());
     assert(!in_kill(u, d));
+    // the enter step starts from the cpu and the container held since the container lock step
+    assert(held_idle(u, d));
     assert(in_kill(u2, d) && kill_ctn(u2, d) && kc_target(u2, d) == ch && kc_stage(u2, d) == ContainerKillStage::Walk);
     assert(kill_own_ctn(u2, d) == oc && kill_own(u2, d) == pp);
     reveal_with_fuel(kc_chain, 2);

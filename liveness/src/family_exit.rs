@@ -323,8 +323,9 @@ pub proof fn sole_reference_not_waiting_implies_queue_empty(u: KernelU, e: RwLoc
     }
 }
 
-/// The state after `c` finishes its exit, without flushing the default PCID; the container is released only for its root process.
-pub open spec fn exit_finish_witness(u: KernelU, c: CpuId) -> KernelU {
+/// The state after `c` finishes its exit, without flushing the default PCID, with the cpu and, for its root process, the
+/// container released.
+pub open spec fn exit_finish_unlocked_witness(u: KernelU, c: CpuId) -> KernelU {
     let cpu = u.cpu_arr[c as int];
     let ctn_ptr = cpu.owning_ctn;
     let prc_ptr = cpu.current_prc->Some_0;
@@ -363,14 +364,41 @@ pub open spec fn exit_finish_witness(u: KernelU, c: CpuId) -> KernelU {
     }
 }
 
-/// Finishing is enabled once its precondition holds.
+/// The state after `c` finishes its exit: for its root process the cpu, still in its kernel step, and the container,
+/// under its recorded owner, stay write-held for the release step.
+pub open spec fn exit_finish_witness(u: KernelU, c: CpuId) -> KernelU {
+    let e = exit_finish_unlocked_witness(u, c);
+    let cpu = u.cpu_arr[c as int];
+    let ctn_ptr = cpu.owning_ctn;
+    if u.prc_mp[cpu.current_prc->Some_0].depth == 0 {
+        KernelU {
+            cpu_arr: e.cpu_arr.update(c as int, CpuU { lock_state: LockStateU::WriteLocked { writer: c }, op: CpuOpState::InStep, ..e.cpu_arr[c as int] }),
+            ctn_mp: e.ctn_mp.insert(ctn_ptr, ContainerU { lock_state: LockStateU::WriteLocked { writer: c }, write_owner: u.ctn_mp[ctn_ptr].write_owner, ..e.ctn_mp[ctn_ptr] }),
+            ..e
+        }
+    } else { e }
+}
+
+/// Finishing is enabled once its precondition holds; for a root process the container's recorded owner (G44) lets the
+/// step keep the container for its release step.
 proof fn exit_finish_pre_implies_enabled(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), thread_exit_exit_step_pre(u, c),
+    requires kernel_u_ownership_wf(u), thread_exit_exit_step_pre(u, c), exit_holds(u, c), held_own_containers_owned(u),
     ensures exit_enabled(u, c),
 {
     reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed); reveal(kernel_u_cpu_ownership_wf); reveal(thread_exit_exit_step_pre);
     let u2 = exit_finish_witness(u, c);
+    let e = exit_finish_unlocked_witness(u, c);
+    let cpu = u.cpu_arr[c as int];
     assert(u.cpu_arr[c as int] == u.cpu_arr[c as int]);
+    if u.prc_mp[cpu.current_prc->Some_0].depth == 0 {
+        reveal(container_release_step_pre);
+        assert(u.ctn_mp[cpu.owning_ctn].write_owner is Some);
+        assert(e.ctn_mp.dom().contains(cpu.owning_ctn) && e.cpu_arr[c as int].owning_ctn == cpu.owning_ctn && e.cpu_arr[c as int].state is Idle);
+        assert(cpu_and_container_unlocked(u2, c).cpu_arr =~= e.cpu_arr);
+        assert(cpu_and_container_unlocked(u2, c).ctn_mp =~= e.ctn_mp);
+        assert(cpu_and_container_unlocked(u2, c) == e);
+        assert(container_release_step_pre(u2, c));
+    }
     assert(labeled_step(StepLabel::ThreadExitFinish, u, u2, c));
 }
 
@@ -406,7 +434,7 @@ pub open spec fn exit_quota_witness(u: KernelU, c: CpuId) -> KernelU {
 proof fn exit_descriptors_implies_enabled(u: KernelU, c: CpuId)
     requires
         kernel_u_ownership_wf(u), threads_wf(u), processes_wf(u), in_exit(u, c), exit_holds(u, c), exit_wanted_free(u, c),
-        cur_thread(u, c).syscall_progress->Some_0 is ThreadExit,
+        cur_thread(u, c).syscall_progress->Some_0 is ThreadExit, held_own_containers_owned(u),
     ensures exit_enabled(u, c),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
@@ -476,6 +504,7 @@ proof fn exit_descriptors_implies_enabled(u: KernelU, c: CpuId)
 proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
     requires
         kernel_u_ownership_wf(u), in_exit(u, c), exit_holds(u, c), exit_wanted_free(u, c), !(cur_thread(u, c).syscall_progress->Some_0 is ThreadExit),
+        held_own_containers_owned(u),
     ensures exit_enabled(u, c),
 {
     reveal(kernel_u_process_pci_functions_released); reveal(kernel_u_process_iommu_leaf_removed);
@@ -575,7 +604,7 @@ proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
 /// Property (a) for `thread_exit`, never blocked on free objects: an exiting cpu that holds what its stage needs and whose
 /// wanted objects are free has an enabled exit step.
 pub proof fn exit_holds_wanted_free_implies_enabled(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), threads_wf(u), processes_wf(u), in_exit(u, c), exit_holds(u, c), exit_wanted_free(u, c),
+    requires kernel_u_ownership_wf(u), threads_wf(u), processes_wf(u), in_exit(u, c), exit_holds(u, c), exit_wanted_free(u, c), held_own_containers_owned(u),
     ensures exit_enabled(u, c),
 {
     if cur_thread(u, c).syscall_progress->Some_0 is ThreadExit { exit_descriptors_implies_enabled(u, c); } else { exit_reclaim_implies_enabled(u, c); }

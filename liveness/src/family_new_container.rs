@@ -35,7 +35,9 @@ use veriflat_syscall_new_container::syscall_new_container::syscall_new_container
 verus! {
 /// The labels of `new_container` itself; its share steps are the `Share4kLeaf` and `Share4kDirectory` labels of a cpu
 /// whose recorded origin is `NewContainer`.
-pub open spec fn new_container_label(l: StepLabel) -> bool { l is NewContainerEnter || l is NewContainerPublish || l is NewContainerFinish }
+pub open spec fn new_container_label(l: StepLabel) -> bool {
+    l is NewContainerEnter || l is NewContainerPublish || l is NewContainerFinish || l is NewContainerChildRelease
+}
 
 /// `c` is inside container creation: its cpu is write-locked and its running thread records the creation or a share into
 /// the child container.
@@ -62,6 +64,7 @@ pub open spec fn new_container_holds_at(u: KernelU, c: CpuId) -> bool {
     let ctn = t.owning_ctn;
     let cc = rec.child_ctn->Some_0;
     let root = u.ctn_mp[cc].root_prc;
+    &&& u.cpu_arr[c as int].lock_state == (LockStateU::WriteLocked { writer: c })
     &&& t.lock_state == (LockStateU::WriteLocked { writer: c })
     &&& u.ctn_mp.dom().contains(ctn) && u.ctn_mp[ctn].lock_state == (LockStateU::WriteLocked { writer: c })
     &&& u.prc_mp.dom().contains(t.owning_prc) && u.prc_mp[t.owning_prc].lock_state == (LockStateU::WriteLocked { writer: c })
@@ -133,10 +136,11 @@ pub open spec fn new_container_step(u: KernelU, l: StepLabel, d: CpuId) -> bool 
 /// A container-creation step of `d` keeps every other cpu that is write-locked before or after; `d` is outside or inside
 /// container creation before and after.
 pub proof fn new_container_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d), held_step_allowed(u, l, d),
     ensures
         others_kept(u, u2, d), others_slices_same(u, u2, d), op_in_step_kept(u, u2, d),
-        cpu_outside(u, d) || in_new_container(u, d), cpu_outside(u2, d) || in_new_container(u2, d), !(cpu_outside(u, d) && cpu_outside(u2, d)),
+        cpu_outside(u, d) || in_new_container(u, d) || held_idle(u, d), cpu_outside(u2, d) || in_new_container(u2, d) || held_idle(u2, d),
+        !(cpu_outside(u, d) && cpu_outside(u2, d)),
         !table_op(u, d), !table_op(u2, d), !table_killer(u, d), !table_killer(u2, d), !sharer_downgrades(u, d), !sharer_downgrades(u2, d),
         !in_new_endpoint(u2, d), !in_new_thread(u2, d), !in_new_process(u2, d), !in_exit(u2, d), !in_kill(u, d), !in_kill(u2, d),
 {
@@ -153,6 +157,23 @@ pub proof fn new_container_step_implies_others_kept(u: KernelU, u2: KernelU, l: 
         StepLabel::NewContainerFinish => {
             reveal(new_container_exit_step_pre); reveal(new_container_exit_step); reveal(kernel_u_new_thread_changed);
             assert(table_sharer(u, d) && new_container_holds(u, d));
+            assert(u2.cpu_arr[d as int].lock_state == (LockStateU::WriteLocked { writer: d }));
+            assert(u2.ctn_mp.dom().contains(u2.cpu_arr[d as int].owning_ctn));
+            assert(u2.ctn_mp[u2.cpu_arr[d as int].owning_ctn].lock_state == (LockStateU::WriteLocked { writer: d }));
+            assert(cur_thread(u2, d).lock_state != (LockStateU::WriteLocked { writer: d }));
+            assert(cur_thread(u2, d).syscall_progress is None);
+            assert(held_idle(u2, d));
+        },
+        StepLabel::NewContainerChildRelease => {
+            reveal(new_container_child_release_step_pre); reveal(new_container_child_release_step); reveal(kernel_u_container_tree_wf);
+            reveal(kernel_u_container_depth_wf);
+            let oc = u.cpu_arr[d as int].owning_ctn;
+            let ch = u.ctn_mp[oc].children.last();
+            assert(u.ctn_mp[oc].children.contains(ch));
+            assert(u.ctn_mp[ch].parent == Some(oc) && u.ctn_mp[ch].uppertree_seq.contains(oc));
+            assert(ch != oc);
+            assert(held_idle(u, d));
+            assert(held_idle(u2, d));
         },
         StepLabel::Share4kDirectory => {
             reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at);
@@ -173,7 +194,7 @@ pub proof fn new_container_step_implies_others_kept(u: KernelU, u2: KernelU, l: 
 
 /// A container-creation step of `d` gives up no foreign hold, and after it `d` holds what it needs inside.
 pub proof fn new_container_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d), held_step_allowed(u, l, d),
     ensures foreign_holds_kept(u, u2, d), in_new_container(u2, d) ==> new_container_holds_at(u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
@@ -190,6 +211,7 @@ pub proof fn new_container_step_implies_frame(u: KernelU, u2: KernelU, l: StepLa
             reveal(new_container_exit_step_pre); reveal(new_container_exit_step); reveal(kernel_u_new_thread_changed);
             assert(table_sharer(u, d) && new_container_holds(u, d));
         },
+        StepLabel::NewContainerChildRelease => { reveal(new_container_child_release_step_pre); reveal(new_container_child_release_step); },
         StepLabel::Share4kDirectory => {
             reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at);
             assert(table_sharer(u, d) && new_container_holds(u, d));
@@ -249,7 +271,7 @@ pub proof fn frame_implies_new_container_locks_held_kept(u: KernelU, u2: KernelU
 /// A container-creation step of `d` keeps the kill frame: it changes its own process and thread, creates the root process
 /// write-held by it, and gives that process its first thread; no container disappears.
 pub proof fn new_container_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d), held_step_allowed(u, l, d),
     ensures kill_frame(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_process_ownership_wf);
@@ -293,6 +315,7 @@ pub proof fn new_container_step_implies_kill_frame(u: KernelU, u2: KernelU, l: S
             reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at);
             assert(table_sharer(u, d) && new_container_holds(u, d));
         },
+        StepLabel::NewContainerChildRelease => { reveal(new_container_child_release_step_pre); reveal(new_container_child_release_step); },
         _ => {},
     }
     assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {
@@ -311,7 +334,8 @@ pub proof fn new_container_step_implies_kill_frame(u: KernelU, u2: KernelU, l: S
         ==> cpu_outside(u, x) && u.cpu_arr[x as int].op is InStep);
     assert(!cpu_outside(u2, d) && u2.cpu_arr[d as int].current_thrd is Some ==> cur_thread(u2, d).lock_state == (LockStateU::WriteLocked { writer: d })
         || !cpu_outside(u, d) && u2.cpu_arr[d as int].current_thrd == u.cpu_arr[d as int].current_thrd && cur_thread(u2, d).lock_state == cur_thread(u, d).lock_state
-            && cur_thread(u, d).lock_state == (LockStateU::WriteLocked { writer: d }));
+            && cur_thread(u, d).lock_state == (LockStateU::WriteLocked { writer: d })
+        || cur_thread(u2, d).syscall_progress is None);
     assert(u.prc_mp.dom().subset_of(u2.prc_mp.dom()) && u.thrd_mp.dom().subset_of(u2.thrd_mp.dom()) && u2.kernel_l4_end == u.kernel_l4_end);
     assert(containers_kept(u, u2, d));
 }
@@ -320,7 +344,7 @@ pub proof fn new_container_step_implies_kill_frame(u: KernelU, u2: KernelU, l: S
 pub proof fn new_container_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), new_container_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u),
-        fill_quota(u), fill_quota_2m(u), new_container_step(u, l, d), labeled_step(l, u, u2, d), kill_frame(u, u2, d),
+        fill_quota(u), fill_quota_2m(u), new_container_step(u, l, d), labeled_step(l, u, u2, d), held_step_allowed(u, l, d), kill_frame(u, u2, d),
     ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
@@ -333,6 +357,13 @@ pub proof fn new_container_step_implies_table_invariants_kept(u: KernelU, u2: Ke
             reveal(new_container_enter_step_pre); reveal(new_container_enter_step);
             sharer_enter_implies_locks_consistent_kept(u, u2, d, pd, range);
             assert(sharer_vas(u2, d));
+            table_mappings_same_implies_vas_kept(u, u2, d);
+            windows_grown_implies_fill_quota_kept(u, u2, d);
+            windows_grown_implies_fill_quota_2m_kept(u, u2, d);
+        },
+        StepLabel::NewContainerChildRelease => {
+            reveal(new_container_child_release_step_pre); reveal(new_container_child_release_step);
+            table_views_same_implies_locks_consistent_kept(u, u2, d);
             table_mappings_same_implies_vas_kept(u, u2, d);
             windows_grown_implies_fill_quota_kept(u, u2, d);
             windows_grown_implies_fill_quota_2m_kept(u, u2, d);
@@ -408,8 +439,9 @@ pub open spec fn new_container_call_trace_ok(call: NewContainerCall, t: Seq<Kern
         || new_container_commit_trace(t, t[0].old_u, c, spec_va_range_4k(call.va, call.len), call.funding, call.process_quota, call.transfer_cpu, call.regs, call.uses_fp, call.ep_idx)
 }
 
-/// Enter, publish, one leaf and up to three directories per page, and finish.
-pub open spec fn new_container_call_bound(call: NewContainerCall) -> nat { 4 * call.len as nat + 3 }
+/// The container lock step, enter, publish, one leaf and up to three directories per page, finish, the child release step,
+/// and the container release step.
+pub open spec fn new_container_call_bound(call: NewContainerCall) -> nat { 4 * call.len as nat + 6 }
 
 pub proof fn new_container_call_trace_ok_implies_len_bounded(call: NewContainerCall, t: Seq<KernelStep>, c: CpuId)
     requires new_container_call_trace_ok(call, t, c),

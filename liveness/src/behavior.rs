@@ -21,6 +21,7 @@ pub open spec fn pilot_label(l: StepLabel) -> bool {
 pub open spec fn held_step_label(l: StepLabel) -> bool {
     ||| l is ContainerLock || l is ContainerRelease || l is AllocQuota4k || l is AllocQuota2m || l is AllocQuota1g
     ||| l is ReturnQuota4k || l is ReturnQuota2m || l is ReturnQuota1g || l is CpuOfflineRequestChild || l is CpuOnlineChild
+    ||| l is NewContainerChildRelease
 }
 
 /// The running thread of `d`, if any, records no syscall progress and is not write-held by `d`.
