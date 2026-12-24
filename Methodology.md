@@ -555,6 +555,24 @@ Batch 3 (workspace run #34166, noninterference run #34165, monolith run
   modelled: the trap layer (trusted) makes them 0 at every return to ring 3
   but an NMI's return, and the bases 0 from boot
   ([TrustedBase.md](TrustedBase.md) §6.3; `src/proc/trap_frame_def.rs`).
+- The running thread's lock could be covered by its cpu's lock. Today every
+  syscall entry write-locks its own cpu first ([SystemCalls.md](SystemCalls.md)
+  §2 R8), and most then lock the running thread (not, for example,
+  `cpu_offline_request`, `cpu_online`, `pci_claim`): on the IPC call path
+  `syscall_call` (`syscall_ipc_call.rs`) enters `ipc_lock_entry`, whose
+  `ipc_lock_entry_thread` (`syscall_ipc_dispatch.rs`) calls
+  `wlock_cpu_if_running` and then `wlock_current_running_thread_unless_killed`.
+  A RUNNING thread is in no run queue and no endpoint queue (`thread_scheduler_wf`
+  and the endpoint-queue clause in `thread_endpoint_spec.rs`); of the thread lock
+  functions (`locker_unlocker_thread.rs`) only that one, which requires the
+  thread's cpu held, and `wlock_kill_victim_thread` take a RUNNING thread, so
+  other cpus reach it only to kill it. If the cpu lock stood for the running
+  thread's lock and a killer took the victim's cpu lock instead, a call round
+  trip would take 6 locks instead of 8; in an unverified research copy this
+  measured about -14 cycles per call round trip and about -30 of about 1300
+  per IPC round trip. Not done: it changes the lock design (the thread-lock
+  ownership rule, the kill protocol, the lock order) and the proofs that rest
+  on it.
 - [TrustedBase.md](TrustedBase.md) lists every trusted item, boot assumption,
   and theorem hypothesis; [README.md](README.md#known-limitations) lists the
   known limitations.
