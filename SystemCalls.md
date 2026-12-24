@@ -3151,12 +3151,14 @@ Differences:
    leaf of any size, RAM or IO, no resolving user root entry, no IOMMU 4K
    leaf, and an empty PCI function array.)
 
-## 19. kill_container — enter, walk, process, cpus, pages, retire steps, finish
+## 19. kill_container — lock, enter, walk, process, cpus, pages, retire steps, finish
 
 Status: implemented, including the container walk, the process kill of each
 emptied container (the §18 middle steps in a container scope), the root
 retire, and the Cpus, Pages, and Retire stages. No `TODO` remains in
-`syscall_kill_container/`. Verified, including R9 (Batch 2 validation, §2).
+`syscall_kill_container/`. Verified, including R9 and R10: the first step is the container lock step, the killer's
+container is released first in the finish section, and a rejection after the lock step records the lock and release
+steps.
 The pre-Batch-2 noninterference run #33949 covered its own steps but not the
 reused §18 process kill steps (below); this document does not record separate
 noninterference coverage of those reused steps.
@@ -3225,14 +3227,14 @@ noninterference coverage of those reused steps.
 
 **Enter** (`kill_container_enter_step_pre`, `kill_container_enter_step`)
 
-- Pre: `index_valid(cpu_id)`, `cpu.state is Running`, `prog is None`,
+- Pre: `cpu_and_container_held` (R10), `index_valid(cpu_id)`, `cpu.state is Running`, `prog is None`,
   `thr.owning_prc == P`, `thr.state == RUNNING { cpu_id }`, `!C.being_killed`,
-  `!P.being_killed`, `!thr.being_killed`; `Unlocked` for `cpu`, `C`, `P`, and `T`;
+  `!P.being_killed`, `!thr.being_killed`; `Unlocked` for `P` and `T`;
   `child_index < C.children.len()`, `D` present, and `!D.being_killed`. `C.zombie`
   is not checked.
-- Effect: write-locks `cpu`, `C`, `P`, and `T`; marks `D` (`being_killed`) and
-  write-locks it; `prog = KillContainer { D, Walk }`. In K, `C` is taken with
-  `wlock_container_unless_killed`, and `D` with
+- Effect: write-locks `P` and `T`; marks `D` (`being_killed`) and
+  write-locks it; `prog = KillContainer { D, Walk }`. In K, `C` was taken in the
+  first section with `wlock_own_container_and_end_step`, and `D` is taken with
   `try_wlock_container_and_mark_kill`, whose id sinks once it is marked; a
   live container always owns a root process.
 
@@ -3358,16 +3360,16 @@ noninterference coverage of those reused steps.
 - Effect: clears `prog` and unlocks `T`, `P`, `C`, and `cpu`. Nothing else
   changes.
 
-Trace (`kill_container_syscall_trace`): enter, the middle steps, then finish;
-`2 <= len`, with no numeric upper bound. A stutter leaves an empty trace,
-`post == pre`, and no lock held. The partial trace is
+Trace (`kill_container_syscall_trace`): the container lock step, enter, the middle steps, then finish;
+`3 <= len`, with no numeric upper bound on `main`. A rejection at the cpu or at `C` leaves an empty trace and
+`post == pre`; a rejection after the lock step records the lock and release steps. The partial trace is
 `kill_partial_trace` with `KillCall::Container { child_idx }`.
 
-Stutters (in this order): CpuIdle (cpu not Running or killed),
-ContainerKilled (`C`), ContainerLockOrderConflict (`C`, R9), ProcessKilled
+Result (in this order, `kill_container_syscall_result(pre, mid, ..)`): CpuIdle (cpu not Running or killed),
+ContainerKilled (`C`), ContainerLockOrderConflict (`C`, R9) on the state at entry; ProcessKilled
 (`P`), ThreadKilled, InvalidChild
-(`child_index >= C.children.len()`), ContainerKilled (`D` marked in the entry
-state).
+(`child_index >= C.children.len()`), ContainerKilled (`D` marked) on `mid`, the state the second section starts
+from.
 
 Invariants the kill relies on: `container_kill_mark_wf`,
 `process_kill_mark_wf` (root branch), and `cpu_set_kill_mark_wf` for the
