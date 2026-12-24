@@ -985,7 +985,7 @@ PciNoIommuTable, NoQuota (`thr.quota_4k < 3 * range`: one 4K quota per IOMMU
 directory level that may be missing), a kernel-range VA (Error),
 IommuVaNotMapped, IommuIovaAlreadyMapped.
 
-## 7b. iommu_unmap_4k — enter, leaf/flush/refund steps, exit
+## 7b. iommu_unmap_4k — lock, enter, leaf/flush/refund steps, exit
 
 Status: implemented (crate `veriflat_syscall_iommu_unmap_4k`;
 `syscall_iommu_unmap_4k.rs`, `_check.rs`, `_lock.rs`, `_range.rs`); verified,
@@ -996,7 +996,11 @@ migration (§15) changed the flush step (Batch 3, workspace run #34166, noninter
 `IommuUnmap4kExit` (`ni_iommu_unmap_4k.rs`, run #34648).
 
 - Arguments: `iova`, `range`; `IR = iommu_unmap_4k_iova_range(iova, range)`.
-- U locks retained from enter to exit: `cpu`, `C`, `P`, `T`, `IT(P)`.
+- Steps: the container lock step (R10), enter, leaf / flush / refund steps,
+  exit; a rejection after the lock step records the lock and release steps
+  only (`iommu_unmap_4k_rejected_trace`).
+- U locks: `cpu` and `C` from the lock step to exit; `P`, `T`, `IT(P)` from
+  enter to exit.
   Non-U: per removed page the page, cache, and pool locks as in §17 reclaim,
   and the allocator quota of `C` and its ancestors. The IOTLB flush takes no
   further kernel lock; it runs under `W(IT(P))`.
@@ -1007,11 +1011,11 @@ migration (§15) changed the flush step (Batch 3, workspace run #34166, noninter
 
 **Enter** (`iommu_unmap_4k_enter_step_pre`, `iommu_unmap_4k_enter_step`)
 
-- Pre: `Caller`, `prog is None`; `!being_killed` for `T`, `P`, and `C`; `!C.zombie`;
-  `P.it is Some`; `Unlocked` for `cpu`, `C`, `P`, `T`, and `IT(P)`;
+- Pre: `cpu_and_container_held`, `Caller`, `prog is None`; `!being_killed` for `T`, `P`, and `C`; `!C.zombie`;
+  `P.it is Some`; `Unlocked` for `P`, `T`, and `IT(P)`;
   `IR.wf()`, `IR.len > 0`, `UserVa(u, IR)`; every IOVA of `IR` is in
   `IT(P).mapping_4k`.
-- Effect: write-locks the five objects; `prog = IommuUnmap4k { IR, 0, false }`.
+- Effect: write-locks `P`, `T`, and `IT(P)`; `prog = IommuUnmap4k { IR, 0, false }`.
 
 **Leaf** (`iommu_unmap_4k_leaf_step_pre`, `iommu_unmap_4k_leaf_step`)
 
@@ -1046,15 +1050,16 @@ migration (§15) changed the flush step (Batch 3, workspace run #34166, noninter
 
 - Pre: `iommu_unmap_4k_table_locked`, `prog is IommuUnmap4k`,
   `unmapped == IR.len`, `flushed`.
-- Effect: unlocks the five objects; clears `prog`.
+- Effect: unlocks the five objects, `C` first (R9); clears `prog`.
 
 Trace (`iommu_unmap_4k_syscall_trace`):
-`range + 3 <= len <= range + MAX_CONTAINER_TREE_DEPTH + 4`.
+`range + 4 <= len <= range + MAX_CONTAINER_TREE_DEPTH + 5` (the upper bound on branch `proofs`).
 
-Stutters (in this order, `iommu_unmap_4k_syscall_result`): argument errors
+Result (in this order, `iommu_unmap_4k_syscall_result(pre, mid, ..)`): argument errors
 (Error), CpuIdle (cpu not Running or killed), ContainerKilled,
-ContainerLockOrderConflict (R9), ContainerZombie, ProcessKilled, ThreadKilled,
-PciNoIommuTable, and a kernel-range or unmapped IOVA (IommuIovaNotMapped).
+ContainerLockOrderConflict (R9) on the state at entry, no step; ContainerZombie, ProcessKilled, ThreadKilled,
+PciNoIommuTable, and a kernel-range or unmapped IOVA (IommuIovaNotMapped) on `mid`, the state the second section
+starts from, with the lock and release steps.
 
 ## 7d. unmap_2m — refund
 
