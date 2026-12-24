@@ -378,17 +378,48 @@ pub open spec fn kill_container_exit_step(old_u: KernelU, new_u: KernelU, cpu_id
     })
 }
 
-/// The partial trace of a container kill before finishing: the container lock step from `pre`, the enter step, and middle
-/// steps, each a step of a process kill it runs inside a marked container or a step of its own.
+/// The partial trace of a container kill before finishing: one enter step from `pre` followed by middle steps, each a
+/// step of a process kill it runs inside a marked container or a step of its own.
 #[verifier::opaque]
 pub open spec fn kill_container_partial_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, child_idx: usize) -> bool {
-    &&& 2 <= trace.len()
+    &&& 1 <= trace.len()
     &&& trace.spec_index(0).old_u == pre
-    &&& container_lock_step_pre(pre, cpu_id)
-    &&& container_lock_step(pre, trace.spec_index(0).new_u, cpu_id)
-    &&& kill_container_enter_step_pre(trace.spec_index(1).old_u, cpu_id, child_idx)
-    &&& kill_container_enter_step(trace.spec_index(1).old_u, trace.spec_index(1).new_u, cpu_id, child_idx)
-    &&& forall|j: int| #![trigger trace.spec_index(j)] 1 < j < trace.len() ==> kill_container_middle_step(trace.spec_index(j), cpu_id)
+    &&& kill_container_enter_step_pre(pre, cpu_id, child_idx)
+    &&& kill_container_enter_step(pre, trace.spec_index(0).new_u, cpu_id, child_idx)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() ==> kill_container_middle_step(trace.spec_index(j), cpu_id)
+}
+
+/// The trace of a container kill from its enter step on: the partial trace from `pre`, the state the call's second section
+/// starts from, followed by the exit step. Each retired process accounts for at most `3 * process_tables_step_bound()` steps that
+/// work on tables. The factor is 3 because the
+/// container scope records one credit step per page-table leaf, one hide step and at most one credit step per IOMMU leaf,
+/// and one step per table page, where a process kill records one step per IOMMU leaf alone. The steps at the container's
+/// own stages (walking containers, moving cpus and free pages, retiring containers) stay outside this bound. Those own-stage
+/// steps, free page moves aside, number at most `NUM_CPUS + 6` per retired container: one step descends into it, at most one
+/// marks its root process, one marks its cpu set, one moves each of the at most `NUM_CPUS` cpus it owns once its cpu set is
+/// marked (no cpu joins it then), one moves to its free pages, one starts and one ends its retirement. The other steps at
+/// its processes number at most 2 per retired process (descending into it, and locking its table or retiring it as a
+/// zombie), 35 (`MAX_NUM_ENDPOINT_DESCRIPTORS + 3`) per thread taken from a process (a marked thread: taking it, killing it, unlinking it;
+/// a thread waiting for a reply: one step per descriptor it holds, at most one step locking its dead caller, and the cut), and one
+/// per killed-thread reclaim step. The bounds are per retired or taken object rather than fixed at entry because a
+/// descendant not yet marked can still create containers, processes and threads, and receive cpus, until the kill reaches
+/// it. Free page moves number at most `3 * NUM_PAGES` per retired container: one move per page in each of its 4K, 2M and
+/// 1G allocators' global pools, which hold at most `NUM_PAGES` pages each and which the kill write-holds, with the
+/// container's processes retired and its cpus gone, from the length it reads to the last move. Killed-thread reclaim steps
+/// stay a count.
+#[verifier::opaque]
+pub open spec fn kill_container_entered_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize) -> bool {
+    let last = trace.last();
+    &&& 2 <= trace.len()
+    &&& kill_container_partial_trace(trace.drop_last(), pre, cpu_id, child_idx)
+    &&& last.new_u == post
+    &&& kill_container_exit_step_pre(last.old_u, cpu_id)
+    &&& kill_container_exit_step(last.old_u, post, cpu_id)
+    &&& kill_container_table_count(trace.drop_last(), cpu_id) <= 3 * process_tables_step_bound() * kill_container_retire_count(trace.drop_last(), cpu_id)
+    &&& kill_container_own_count(trace.drop_last(), cpu_id) <= (NUM_CPUS + 6) * kill_container_ctn_retire_count(trace.drop_last(), cpu_id)
+    &&& kill_container_page_move_count(trace.drop_last(), cpu_id) <= 3 * NUM_PAGES * kill_container_ctn_retire_count(trace.drop_last(), cpu_id)
+    &&& kill_container_other_count(trace.drop_last(), cpu_id)
+        <= 2 * kill_container_retire_count(trace.drop_last(), cpu_id) + 35 * kill_container_thread_count(trace.drop_last(), cpu_id) + kill_container_reclaim_count(trace.drop_last(), cpu_id)
 }
 
 /// The number of steps after the first in `trace` that start while the container kill works on the tables of the process
@@ -525,24 +556,8 @@ pub open spec fn kill_container_reclaim_count(trace: Seq<KernelStep>, cpu_id: Cp
 }
 
 /// Complete trace of the call: a rejection at the cpu or the container lock records no step and leaves the state
-/// unchanged; a kill is the partial trace followed by the exit step; a later rejection is the container lock step followed
-/// by the release step. On a kill each retired process accounts for at most `3 * process_tables_step_bound()` steps that
-/// work on tables. The factor is 3 because the
-/// container scope records one credit step per page-table leaf, one hide step and at most one credit step per IOMMU leaf,
-/// and one step per table page, where a process kill records one step per IOMMU leaf alone. The steps at the container's
-/// own stages (walking containers, moving cpus and free pages, retiring containers) stay outside this bound. Those own-stage
-/// steps, free page moves aside, number at most `NUM_CPUS + 6` per retired container: one step descends into it, at most one
-/// marks its root process, one marks its cpu set, one moves each of the at most `NUM_CPUS` cpus it owns once its cpu set is
-/// marked (no cpu joins it then), one moves to its free pages, one starts and one ends its retirement. The other steps at
-/// its processes number at most 2 per retired process (descending into it, and locking its table or retiring it as a
-/// zombie), 35 (`MAX_NUM_ENDPOINT_DESCRIPTORS + 3`) per thread taken from a process (a marked thread: taking it, killing it, unlinking it;
-/// a thread waiting for a reply: one step per descriptor it holds, at most one step locking its dead caller, and the cut), and one
-/// per killed-thread reclaim step. The bounds are per retired or taken object rather than fixed at entry because a
-/// descendant not yet marked can still create containers, processes and threads, and receive cpus, until the kill reaches
-/// it. Free page moves number at most `3 * NUM_PAGES` per retired container: one move per page in each of its 4K, 2M and
-/// 1G allocators' global pools, which hold at most `NUM_PAGES` pages each and which the kill write-holds, with the
-/// container's processes retired and its cpus gone, from the length it reads to the last move. Killed-thread reclaim steps
-/// stay a count.
+/// unchanged; a kill is the container lock step followed by the trace from entering; a later rejection is the container lock
+/// step followed by the release step.
 #[verifier::opaque]
 pub open spec fn kill_container_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize, ret: RetValueType) -> bool {
     let container = pre.ctn_mp.spec_index(pre.cpu_arr.spec_index(cpu_id as int).owning_ctn);
@@ -550,18 +565,12 @@ pub open spec fn kill_container_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
         &&& trace.len() == 0
         &&& post == pre
     } else if ret is Success {
-        // lock + enter + middle steps + finish
-        let last = trace.last();
+        // the container lock step, then enter + middle steps + finish from the state the second section starts from
         &&& 3 <= trace.len()
-        &&& kill_container_partial_trace(trace.drop_last(), pre, cpu_id, child_idx)
-        &&& last.new_u == post
-        &&& kill_container_exit_step_pre(last.old_u, cpu_id)
-        &&& kill_container_exit_step(last.old_u, post, cpu_id)
-        &&& kill_container_table_count(trace.drop_last(), cpu_id) <= 3 * process_tables_step_bound() * kill_container_retire_count(trace.drop_last(), cpu_id)
-        &&& kill_container_own_count(trace.drop_last(), cpu_id) <= (NUM_CPUS + 6) * kill_container_ctn_retire_count(trace.drop_last(), cpu_id)
-        &&& kill_container_page_move_count(trace.drop_last(), cpu_id) <= 3 * NUM_PAGES * kill_container_ctn_retire_count(trace.drop_last(), cpu_id)
-        &&& kill_container_other_count(trace.drop_last(), cpu_id)
-            <= 2 * kill_container_retire_count(trace.drop_last(), cpu_id) + 35 * kill_container_thread_count(trace.drop_last(), cpu_id) + kill_container_reclaim_count(trace.drop_last(), cpu_id)
+        &&& trace.spec_index(0).old_u == pre
+        &&& container_lock_step_pre(pre, cpu_id)
+        &&& container_lock_step(pre, trace.spec_index(0).new_u, cpu_id)
+        &&& kill_container_entered_trace(trace.subrange(1, trace.len() as int), trace.spec_index(1).old_u, post, cpu_id, child_idx)
     } else {
         let last = trace.spec_index(1);
         &&& trace.len() == 2

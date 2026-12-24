@@ -203,7 +203,7 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
     let ghost marked_k = *krnl;
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(kill_container_progress(child_ptr, ContainerKillStage::Walk)), Tracked(&*lctx), Tracked(&thread_lock_perm));
     let ghost entered_k = *krnl;
-    let ghost start = old(steps).view().len() as int;
+    let ghost n = old(steps).view().len() as int;
     let ghost pre = kernel_k_to_kernel_u(*old(krnl));
     let ghost mid_u = kernel_k_to_kernel_u(mid);
     proof {
@@ -225,8 +225,10 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
     assert(kill_container_walk_state(*krnl, *lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, killer_info, seq![child_ptr], cpu_lock_perm, process_lock_perm, thread_lock_perm,
         container_lock_perm, chain_perms));
     kill_container_walk_and_finish(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, child_ptr, Ghost(killer_info), Tracked(cpu_lock_perm),
-        Tracked(process_lock_perm), Tracked(thread_lock_perm), Tracked(container_lock_perm), Tracked(chain_perms), Ghost(start), Ghost(pre), Ghost(child_idx));
-    proof { kill_container_trace_second_section(entered_steps, steps.view(), start, pre, mid_u); }
+        Tracked(process_lock_perm), Tracked(thread_lock_perm), Tracked(container_lock_perm), Tracked(chain_perms), Ghost(n + 1), Ghost(mid_u), Ghost(child_idx));
+    proof {
+        kill_container_trace_from_entered(entered_steps, steps.view(), n, pre, locked_steps.last().new_u, mid_u, kernel_k_to_kernel_u(*krnl), cpu_id, child_idx);
+    }
     RetValueType::Success
 }
 } // verus!

@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
-use super::syscall_thread_exit_destroy_eof::thread_exit_destroy_eof_fields;
+use super::syscall_thread_exit_destroy_eof::{thread_exit_destroy_eof_fields, kernel_thread_exit_fields_implies_container_kept_and_u_changed};
 use super::syscall_thread_exit_destroy_helpers::thread_exit_destroy_remove_thread;
 
 verus! {
@@ -217,8 +217,8 @@ pub(super) fn thread_exit_destroy(
     krnl.wunlock_page(pg_idx, Tracked(&mut *lctx), Tracked(page_lock_perm));
     krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_lock_perm));
     let ghost exited = *krnl;
-    proof {
-        if root {
+    if root {
+        proof {
             // the exit step ends here, with the cpu and the container still held
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&unlocked_k, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &KernelK { pcid_allc_mp: mid.pcid_allc_mp, ..*krnl })) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
@@ -227,12 +227,10 @@ pub(super) fn thread_exit_destroy(
             assert(krnl.cpu_op.view().view() =~= mid.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep));
             thread_exit_destroy_eof_fields(start, *old(krnl), mid, *krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr, true);
             let exit_lctx = *lctx;
-            assert(krnl.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn == ctn_ptr) by { reveal(kernel_thread_exit_fields); };
+            kernel_thread_exit_fields_implies_container_kept_and_u_changed(&start, &*krnl, cpu_id, thrd_ptr, old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush,
+                true, ctn_ptr);
             assert(krnl.cpu_arr.spec_index(cpu_id).value.wlocked_by_thread(cpu_id)) by { reveal(LockedArray::typed_lock_map_aligned); };
             krnl.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), ctn_ptr);
-            assert(kernel_k_to_kernel_u(steps.snapshot_k()) != kernel_k_to_kernel_u(*krnl)) by {
-                reveal(kernel_thread_exit_fields); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&start); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&*krnl);
-            };
             krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
             // the release section: the container first, then the cpu
             kernel_step_boundary_framing_implies_held_lock_ids_unchanged(exited, *krnl, exit_lctx);
@@ -243,19 +241,11 @@ pub(super) fn thread_exit_destroy(
             container_process_wf_root_at(krnl.ctn_mp, krnl.prc_mp, ctn_ptr);
             container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.ctn_mp.spec_index(ctn_ptr).view().root_prc);
         }
-    }
-    let ghost release_k = *krnl;
-    if root {
         let tracked container_lock_perm = container_lock_perm.tracked_unwrap();
-        krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_lock_perm));
-    }
-    krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
-    proof {
-        if root {
-            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&release_k, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&release_k, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-            steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
-        } else {
+        release_container_and_cpu_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, Tracked(container_lock_perm), Tracked(cpu_lock_perm), Ghost(None));
+    } else {
+        krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
+        proof {
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&unlocked_k, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &KernelK { pcid_allc_mp: mid.pcid_allc_mp, ..*krnl })) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             container_pcid_allocator_wf_container_at(old(krnl).ctn_mp, old(krnl).pcid_allc_mp, ctn_ptr);
