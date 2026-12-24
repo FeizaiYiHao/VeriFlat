@@ -1,4 +1,5 @@
-//! Liveness pilot over the kernel's user-visible step specifications.
+//! Liveness theorems over the kernel's user-visible step specifications. Round 1 below was a pilot; `world` (round 5 on)
+//! is the closed world of every covered syscall.
 //!
 //! A behaviour is an infinite sequence of `Snap`s: the user state at each index with the label and cpu of the step taken
 //! from it, consecutive states related by `labeled_step` of the noninterference crate, every state satisfying

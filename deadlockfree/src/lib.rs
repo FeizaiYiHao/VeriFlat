@@ -139,10 +139,9 @@
 //! Where the guard is in the waiting function's own `requires`:
 //! - table write: `reclaim_nonempty_{4k,2m,1g}_page`, `kill_reclaim_nonempty_{4k,2m,1g}_page_scoped`;
 //! - table read plus the leaf's window write: `reclaim_unmapped_4k_page_in_window`,
-//!   `reclaim_unmapped_2m_page_in_window`, `map_shared_page_into_iommu_4k` (its window clause is on `main` from commit
+//!   `reclaim_unmapped_2m_page_in_window`, `map_shared_page_into_iommu_4k` (its window clause came with commit
 //!   95333998), and, when the source table is read-held, `share_mapping_4k_source_owner_check_at` and
-//!   `share_one_mapping_4k_copy_leaf` (their window clauses are on `main` from commit 44fabad4); these three clauses
-//!   reach this branch at the next merge of `main`;
+//!   `share_one_mapping_4k_copy_leaf` (their window clauses came with commit 44fabad4);
 //! - IOMMU table write: `reclaim_unmapped_iommu_4k_page`, `reclaim_detached_iommu_4k_page`,
 //!   `kill_reclaim_unmapped_iommu_4k_page_scoped`.
 //!

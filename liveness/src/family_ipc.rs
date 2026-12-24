@@ -4,8 +4,9 @@
 //! endpoint, so it has no inside and is never blocked, and a call records at most one step (`ipc_ordinary_syscall_trace`).
 //! A rendezvous with a PCI payload moves a PCI function between the two processes, whose page tables are unlocked; the
 //! head's process may be held by a killer, so `proc_kept` allows that change (`proc_pci_moved`) for a process that has
-//! threads. `family_call_reply` adds the call acceptance and the reply to a live caller; the call and reply handoffs, the
-//! endpoint transfer, and the pages transfer are other paths not yet in the world.
+//! threads. `family_call_reply` adds the call acceptance and the reply to a live caller; the call and reply handoffs
+//! (`family_call_reply`), the endpoint transfer (`family_ipc_endpoint`), and the pages transfer (`family_ipc_pages`)
+//! joined the world later.
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
