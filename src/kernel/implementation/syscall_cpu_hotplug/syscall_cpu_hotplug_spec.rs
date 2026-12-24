@@ -131,8 +131,8 @@ pub open spec fn cpu_offline_request_child_pending(u: KernelU, target_cpu_id: Cp
     u.ctn_mp.spec_index(u.cpu_arr.spec_index(target_cpu_id as int).owning_ctn).cpu_offline_requests.spec_index(target_cpu_id as int)
 }
 
-/// The cpu and the caller's container are held by the cpu since the container lock step; the caller's container is alive and
-/// not a zombie, the cpu-set lock of `target_cpu_id`'s container, a direct child of the caller's, is unlocked, and
+/// The cpu and the caller's container are held by the cpu since the container lock step, and not the thread it runs; the
+/// caller's container is alive and not a zombie, the cpu-set lock of `target_cpu_id`'s container, a direct child of the caller's, is unlocked, and
 /// `target_cpu_id` is a non-Off cpu with no pending request.
 #[verifier::opaque]
 pub open spec fn cpu_offline_request_child_step_pre(old_u: KernelU, cpu_id: CpuId, target_cpu_id: CpuId) -> bool {
@@ -141,6 +141,7 @@ pub open spec fn cpu_offline_request_child_step_pre(old_u: KernelU, cpu_id: CpuI
     let caller_container = old_u.ctn_mp.spec_index(cpu.owning_ctn);
     let child_container = old_u.ctn_mp.spec_index(child_ctn_ptr);
     &&& cpu_and_container_held(old_u, cpu_id)
+    &&& cpu_thread_not_held(old_u, cpu_id)
     &&& cpu.state is Running
     &&& !caller_container.being_killed
     &&& !caller_container.zombie
@@ -202,8 +203,8 @@ pub open spec fn cpu_online_child_syscall_result(pre: KernelU, mid: KernelU, cpu
     else { RetValueType::Success }
 }
 
-/// The cpu and the caller's container are held by the cpu since the container lock step; the caller's container is alive and
-/// not a zombie, the cpu-set lock of `target_cpu_id`'s container, a direct child of the caller's, and `target_cpu_id` are
+/// The cpu and the caller's container are held by the cpu since the container lock step, and not the thread it runs; the
+/// caller's container is alive and not a zombie, the cpu-set lock of `target_cpu_id`'s container, a direct child of the caller's, and `target_cpu_id` are
 /// unlocked, and `target_cpu_id` is Off.
 #[verifier::opaque]
 pub open spec fn cpu_online_child_step_pre(old_u: KernelU, cpu_id: CpuId, target_cpu_id: CpuId) -> bool {
@@ -212,6 +213,7 @@ pub open spec fn cpu_online_child_step_pre(old_u: KernelU, cpu_id: CpuId, target
     let child_ctn_ptr = target_cpu.owning_ctn;
     let caller_container = old_u.ctn_mp.spec_index(cpu.owning_ctn);
     &&& cpu_and_container_held(old_u, cpu_id)
+    &&& cpu_thread_not_held(old_u, cpu_id)
     &&& cpu.state is Running
     &&& !caller_container.being_killed
     &&& !caller_container.zombie

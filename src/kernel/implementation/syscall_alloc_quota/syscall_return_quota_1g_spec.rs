@@ -21,8 +21,8 @@ pub open spec fn return_quota_1g_syscall_result(pre: KernelU, mid: KernelU, cpu_
     else { RetValueType::Success }
 }
 
-/// The cpu and its container are held by the cpu since the container lock step; the container is alive, the running
-/// process is unlocked and alive, and `return_amount` 1G quota can move from the process back to the container without
+/// The cpu and its container are held by the cpu since the container lock step, and not the thread it runs; the container is
+/// alive, the running process is unlocked and alive, and `return_amount` 1G quota can move from the process back to the container without
 /// overflow.
 #[verifier::opaque]
 pub open spec fn return_quota_1g_step_pre(old_u: KernelU, cpu_id: CpuId, return_amount: usize) -> bool {
@@ -30,6 +30,7 @@ pub open spec fn return_quota_1g_step_pre(old_u: KernelU, cpu_id: CpuId, return_
     let prc_ptr = cpu.current_prc->Some_0;
     let ctn_ptr = cpu.owning_ctn;
     &&& cpu_and_container_held(old_u, cpu_id)
+    &&& cpu_thread_not_held(old_u, cpu_id)
     &&& cpu.state is Running
     &&& !old_u.ctn_mp.spec_index(ctn_ptr).being_killed
     &&& !old_u.ctn_mp.spec_index(ctn_ptr).zombie

@@ -117,6 +117,39 @@ pub proof fn kernel_cpu_and_container_released_implies_u_unlocked(pre: &KernelK,
     kernel_cpu_projection_at(pre, cpu_id); kernel_container_projection_at(pre, ctn_ptr); kernel_process_projection_at(pre, prc_ptr);
 }
 
+/// The thread cpu `cpu_id` runs on `k`, if any, is not write-locked by the cpu.
+pub open spec fn kernel_cpu_thread_not_wlocked(k: &KernelK, cpu_id: CpuId) -> bool {
+    let t = k.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd;
+    t is Some && k.thrd_mp.dom().contains(t->Some_0) ==> k.thrd_mp.spec_index(t->Some_0).lock_state_u() != (LockStateU::WriteLocked { writer: cpu_id })
+}
+
+/// A local context that holds no thread lock on `k` leaves its cpu's running thread not write-locked by the cpu.
+pub proof fn lctx_no_thread_locks_implies_cpu_thread_not_wlocked(k: &KernelK, lctx: &LocalContext)
+    requires
+        typed_lock_maps_aligned(k, lctx),
+        lctx.thread_lock_map().dom().is_empty(),
+    ensures kernel_cpu_thread_not_wlocked(k, lctx.cpu_id()),
+{
+    let t = k.cpu_arr.spec_index(lctx.cpu_id()).value.view().view().current_thrd;
+    if t is Some && k.thrd_mp.dom().contains(t->Some_0) {
+        k.thrd_mp.typed_lock_map_aligned_locked_at(lctx.thread_lock_map(), lctx.thread_id(), t->Some_0);
+        assert(!lctx.thread_lock_map().dom().contains(t->Some_0));
+    }
+}
+
+/// K->U: the running thread of cpu `cpu_id`, if not write-locked by the cpu on `k`, is not in the user view either.
+pub proof fn kernel_cpu_thread_not_wlocked_implies_u(k: &KernelK, cpu_id: CpuId)
+    requires
+        index_valid(NUM_CPUS, cpu_id),
+        kernel_cpu_thread_not_wlocked(k, cpu_id),
+    ensures cpu_thread_not_held(kernel_k_to_kernel_u(*k), cpu_id),
+{
+    let t = k.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd;
+    kernel_cpu_projection_at(k, cpu_id);
+    if t is Some && k.thrd_mp.dom().contains(t->Some_0) { kernel_thread_projection_at(k, t->Some_0); }
+    else if t is Some { kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(k); }
+}
+
 /// Releasing the cpu and its container, both write-held by the cpu, the container under a recorded owner, with the cpu leaving
 /// its kernel step and nothing else changed, is the container release step.
 pub proof fn kernel_cpu_and_container_released_implies_container_release_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr)
@@ -138,23 +171,28 @@ pub proof fn kernel_cpu_and_container_released_implies_container_release_step(pr
         kernel_container_nonlock_fields_and_quotas_unchanged(pre, post),
         pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn == ctn_ptr,
         pre.ctn_mp.spec_index(ctn_ptr).write_owner_u() is Some,
+        kernel_cpu_thread_not_wlocked(pre, cpu_id),
     ensures
         container_release_step_pre(kernel_k_to_kernel_u(*pre), cpu_id),
         container_release_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id),
 {
     kernel_cpu_and_container_lock_modes_changed_implies_u_step(pre, post, cpu_id, ctn_ptr, LockStateU::Unlocked);
     kernel_cpu_projection_at(pre, cpu_id); kernel_container_projection_at(pre, ctn_ptr);
+    kernel_cpu_thread_not_wlocked_implies_u(pre, cpu_id);
     reveal(container_release_step_pre); reveal(container_release_step);
 }
 
 impl KernelSteps {
     /// Ends the section that released cpu `cpu_id` and its container `ctn_ptr`, both write-held by the cpu since the previous
     /// step (the cpu possibly gone Idle), with every other user-visible lock mode and every non-lock field as at the section's
-    /// start: the container release step.
+    /// start, and no thread lock left: the container release step.
     pub proof fn end_kernel_step_container_released(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr)
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.cpu_id() == cpu_id,
+            typed_lock_maps_aligned(krnl, lctx),
+            lctx.thread_lock_map().dom().is_empty(),
             lctx.pcid_allocator_lock_map().dom().is_empty(),
             lctx.pcid_counter_lock_map().dom().is_empty(),
             old(self).snapshot_k().inv(),
@@ -209,6 +247,12 @@ impl KernelSteps {
         let mid = KernelK { cpu_arr: krnl.cpu_arr, cpu_op: krnl.cpu_op, ctn_mp: krnl.ctn_mp, ..snap };
         assert(kernel_cpu_nonlock_fields_unchanged(snap.cpu_arr, mid.cpu_arr) && kernel_container_nonlock_fields_and_quotas_unchanged(&snap, &mid)) by {
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
+        };
+        assert(kernel_cpu_thread_not_wlocked(&snap, cpu_id)) by {
+            lctx_no_thread_locks_implies_cpu_thread_not_wlocked(krnl, lctx);
+            reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged);
+            let t = snap.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd;
+            if t is Some && snap.thrd_mp.dom().contains(t->Some_0) { assert(krnl.thrd_mp.dom().contains(t->Some_0)); }
         };
         kernel_cpu_and_container_released_implies_container_release_step(&snap, &mid, cpu_id, ctn_ptr);
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, krnl) && kernel_container_nonlock_fields_and_quotas_unchanged(&mid, krnl)) by {

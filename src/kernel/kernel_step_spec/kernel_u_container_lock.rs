@@ -59,8 +59,17 @@ pub open spec fn cpu_and_container_unlocked(u: KernelU, cpu_id: CpuId) -> Kernel
     }
 }
 
-/// Releasing runs while the cpu and its container are write-locked by the cpu, the container under a recorded owner; the cpu
-/// may have gone Idle (the exit of a container's root process).
+/// The thread cpu `cpu_id` runs, if any, is not write-locked by the cpu: the cpu is not inside a call that has write-locked its
+/// running thread, as kill_container, new_container, new_endpoint, and thread_exit do from their enter step to their last one.
+pub open spec fn cpu_thread_not_held(u: KernelU, cpu_id: CpuId) -> bool {
+    let cpu = u.cpu_arr.spec_index(cpu_id as int);
+    cpu.current_thrd is Some && u.thrd_mp.dom().contains(cpu.current_thrd->Some_0)
+        ==> u.thrd_mp.spec_index(cpu.current_thrd->Some_0).lock_state != (LockStateU::WriteLocked { writer: cpu_id })
+}
+
+/// Releasing runs while the cpu and its container are write-locked by the cpu, the container under a recorded owner, and the
+/// thread the cpu runs, if any, is not write-locked by the cpu; the cpu may have gone Idle (the exit of a container's root
+/// process).
 #[verifier::opaque]
 pub open spec fn container_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
@@ -71,6 +80,7 @@ pub open spec fn container_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
     &&& old_u.ctn_mp.dom().contains(cpu.owning_ctn)
     &&& container.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& container.write_owner is Some
+    &&& cpu_thread_not_held(old_u, cpu_id)
 }
 
 /// Releasing unlocks the cpu and its container, returns the cpu from its kernel step, and changes nothing else, when the
