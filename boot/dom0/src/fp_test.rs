@@ -53,6 +53,12 @@ const VA_FP_NMI: usize = 0xce_0000_0000;
 const VA_FP_FAULT: usize = 0xcd_0000_0000;
 /// map / unmap rounds of the remote-flush test while an FP thread spins on another CPU.
 const NMI_ROUNDS: usize = 64;
+/// The 4K quota the NMI test container's root thread needs: one for the spinner's thread page; two for the L2 and L1 pages that the
+/// first `mmap_4k` of `VA_FP_NMI` installs and that stay (the L3 page of L4 index 1 exists already: dom0's image, which every child
+/// process maps, lies in the same 512 GiB); and the four that `mmap_4k` requires for one page, of which it spends one, the page, which
+/// the `unmap_4k` of every round refunds to the thread. So the thread holds 7, 6, 3 after the first map, 4 after each unmap, and
+/// every map finds the four it checks for.
+const NMI_ROOT_QUOTA: usize = 7;
 /// The FP root's descriptor for the pager endpoint of its page-fault tests.
 const FAULT_ENDPOINT: usize = 3;
 /// The page-fault cases: the fault of an FP worker handed to a waiting pager or queued until one accepts it, while another FP thread
@@ -665,8 +671,7 @@ fn wait_spinning(what: &str, done: impl Fn() -> bool) {
 /// `NMI_ROUNDS` times; the spinner's CPU holds the process's page table, so every unmap flushes that CPU's TLB with an NMI, and after
 /// each the root waits for one more round of the spinner's checks. Counts the rounds in `NMI_REMOTE`.
 extern "C" fn nmi_root() -> ! {
-    // The spinner's page, three page-table pages, and one page per round.
-    fund(1 + 3 + NMI_ROUNDS);
+    fund(NMI_ROOT_QUOTA);
     let cpu = ok(NR_RECEIVE_CPU, unsafe { sys_receive_cpu(0) });
     if cpu != NMI_SECOND_CPU.load(Ordering::SeqCst) {
         log::error!("self-test: fp receive_cpu returned CPU {}, expected {}", cpu, NMI_SECOND_CPU.load(Ordering::SeqCst));
@@ -702,7 +707,9 @@ fn test_fp_nmi() -> (usize, usize) {
     let (image, pages) = image_range();
     let second = if current_cpu() == 2 { 1 } else { 2 };
     NMI_SECOND_CPU.store(second, Ordering::SeqCst);
-    let funding = CONTAINER_PROCESS_QUOTA + 4 + NMI_ROUNDS + 4;
+    // The root process's own quota, and the pool from which the root thread takes its `NMI_ROOT_QUOTA` (nothing else in the
+    // container draws 4K quota).
+    let funding = CONTAINER_PROCESS_QUOTA + NMI_ROOT_QUOTA;
     prepare_container(funding);
     wait_off(second);
     let ret = unsafe { sys_new_container_with_endpoint(image, pages, funding, CONTAINER_PROCESS_QUOTA, FP_CPU, FP_ENDPOINT, entry(nmi_root), fp_stack(1), false) };
