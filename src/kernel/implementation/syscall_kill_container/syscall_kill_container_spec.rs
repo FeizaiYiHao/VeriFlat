@@ -391,26 +391,26 @@ pub open spec fn kill_container_partial_trace(trace: Seq<KernelStep>, pre: Kerne
     &&& forall|j: int| #![trigger trace.spec_index(j)] 1 < j < trace.len() ==> kill_container_middle_step(trace.spec_index(j), cpu_id)
 }
 
-/// The number of steps after the first two in `trace` (the container lock step and the enter step) that start while the container kill works on the tables of the process
+/// The number of steps after the first in `trace` that start while the container kill works on the tables of the process
 /// it kills: at a process of its target, with that process kill reclaiming, returning quota, making a zombie, or retiring.
 #[verifier::opaque]
 pub open spec fn kill_container_table_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
     decreases trace.len(),
 {
-    if trace.len() <= 2 { 0 }
+    if trace.len() <= 1 { 0 }
     else {
         kill_container_table_count(trace.drop_last(), cpu_id)
             + if kill_container_stage(trace.last().old_u, cpu_id) is Process && kill_process_table_phase_step(trace.last(), cpu_id) { 1nat } else { 0nat }
     }
 }
 
-/// The number of steps after the first two in `trace` (the container lock step and the enter step) that retire a process of the target: a process with a parent, or the
+/// The number of steps after the first in `trace` that retire a process of the target: a process with a parent, or the
 /// target's root process.
 #[verifier::opaque]
 pub open spec fn kill_container_retire_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
     decreases trace.len(),
 {
-    if trace.len() <= 2 { 0 }
+    if trace.len() <= 1 { 0 }
     else {
         let step = trace.last();
         kill_container_retire_count(trace.drop_last(), cpu_id)
@@ -433,48 +433,48 @@ pub open spec fn kill_container_page_move_step(step: KernelStep, cpu_id: CpuId) 
     ||| kill_container_move_page_step(step.old_u, step.new_u, cpu_id, PageSize::SZ1g)
 }
 
-/// The number of steps after the first two in `trace` (the container lock step and the enter step) at the container kill's own stages, free page moves left out:
+/// The number of steps after the first in `trace` at the container kill's own stages, free page moves left out:
 /// descending into a child container, marking a root process, moving to cpus, moving one cpu, moving to free pages,
 /// starting to retire, and retiring.
 #[verifier::opaque]
 pub open spec fn kill_container_own_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
     decreases trace.len(),
 {
-    if trace.len() <= 2 { 0 }
+    if trace.len() <= 1 { 0 }
     else {
         kill_container_own_count(trace.drop_last(), cpu_id)
             + if kill_container_own_stage_step(trace.last(), cpu_id) && !kill_container_page_move_step(trace.last(), cpu_id) { 1nat } else { 0nat }
     }
 }
 
-/// The number of steps after the first two in `trace` (the container lock step and the enter step) that move one free page of the target to the killer's container.
+/// The number of steps after the first in `trace` that move one free page of the target to the killer's container.
 #[verifier::opaque]
 pub open spec fn kill_container_page_move_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
     decreases trace.len(),
 {
-    if trace.len() <= 2 { 0 }
+    if trace.len() <= 1 { 0 }
     else {
         kill_container_page_move_count(trace.drop_last(), cpu_id)
             + if kill_container_own_stage_step(trace.last(), cpu_id) && kill_container_page_move_step(trace.last(), cpu_id) { 1nat } else { 0nat }
     }
 }
 
-/// The number of steps after the first two in `trace` (the container lock step and the enter step) that retire a target container.
+/// The number of steps after the first in `trace` that retire a target container.
 #[verifier::opaque]
 pub open spec fn kill_container_ctn_retire_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
     decreases trace.len(),
 {
-    if trace.len() <= 2 { 0 }
+    if trace.len() <= 1 { 0 }
     else { kill_container_ctn_retire_count(trace.drop_last(), cpu_id) + if kill_container_retire_step(trace.last().old_u, trace.last().new_u, cpu_id) { 1nat } else { 0nat } }
 }
 
-/// The number of steps after the first two in `trace` (the container lock step and the enter step) at a process of the target outside its table phase: walking, marking,
+/// The number of steps after the first in `trace` at a process of the target outside its table phase: walking, marking,
 /// locking a table or retiring a zombie straight away, and the thread stage.
 #[verifier::opaque]
 pub open spec fn kill_container_other_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
     decreases trace.len(),
 {
-    if trace.len() <= 2 { 0 }
+    if trace.len() <= 1 { 0 }
     else {
         kill_container_other_count(trace.drop_last(), cpu_id)
             + if !kill_container_own_stage_step(trace.last(), cpu_id)
@@ -502,12 +502,12 @@ pub open spec fn kill_container_thread_taken_step(step: KernelStep, cpu_id: CpuI
     ||| kill_container_stage(step.old_u, cpu_id) is Process && kill_process_mark_thread_step(step.old_u, step.new_u, cpu_id)
 }
 
-/// The number of steps after the first two in `trace` (the container lock step and the enter step) that take a thread from a process of the target (`kill_container_thread_taken_step`).
+/// The number of steps after the first in `trace` that take a thread from a process of the target (`kill_container_thread_taken_step`).
 #[verifier::opaque]
 pub open spec fn kill_container_thread_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
     decreases trace.len(),
 {
-    if trace.len() <= 2 { 0 }
+    if trace.len() <= 1 { 0 }
     else {
         let step = trace.last();
         kill_container_thread_count(trace.drop_last(), cpu_id)
@@ -515,12 +515,12 @@ pub open spec fn kill_container_thread_count(trace: Seq<KernelStep>, cpu_id: Cpu
     }
 }
 
-/// The number of steps after the first two in `trace` (the container lock step and the enter step) that reclaim a killed thread.
+/// The number of steps after the first in `trace` that reclaim a killed thread.
 #[verifier::opaque]
 pub open spec fn kill_container_reclaim_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
     decreases trace.len(),
 {
-    if trace.len() <= 2 { 0 }
+    if trace.len() <= 1 { 0 }
     else { kill_container_reclaim_count(trace.drop_last(), cpu_id) + if kernel_u_killed_thread_reclaim_step(trace.last().old_u, trace.last().new_u, cpu_id) { 1nat } else { 0nat } }
 }
 
