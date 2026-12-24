@@ -657,26 +657,33 @@ Status: conforms (focused run #27397).
 
 Stutters: CpuIdle (cpu not Running or killed), ProcessKilled, ThreadKilled, NoQuota, a missing endpoint descriptor.
 
-## 5a. new_endpoint — enter, finish
+## 5a. new_endpoint — lock, enter, finish, release
 
-Status: conforms, including R9 (Batch 2 validation, §2).
+Status: conforms, including R9 and R10.
 
 - Arguments: `endpoint_index`.
-- U locks retained from enter to finish: `cpu`, `C`, `P`, and `T`. Non-U: the
-  new page. The new endpoint is created write-locked and unlocked inside finish.
+- Steps: the container lock step (R10), enter, finish, and the release step;
+  a rejection after the lock step records the lock and release steps only.
+- U locks: `cpu` and `C` from the lock step to the release step; `P` and `T`
+  from enter to finish. Non-U: the new page. The new endpoint is created
+  write-locked and unlocked inside finish.
 - Progress: `NewEndpoint { edp_idx }` between enter and finish.
-- Derivation: enter and finish read `C` as `cpu.owning_ctn`, `P` as
+- Derivation: every step reads `C` as `cpu.owning_ctn`, `P` as
   `cpu.current_prc->Some_0`, and `T` as `cpu.current_thrd->Some_0`;
-  `W(cpu)` keeps them stable until finish.
+  `W(cpu)` keeps them stable until the release step.
+- Why a separate release step: finish rekeys the new endpoint's page
+  (`update_lock_id`), which needs the Release phase, while the container must
+  be released first in its section (R9); so the container and the cpu are
+  released in a section of their own.
 
 **Enter**
 
-- Pre: `Caller`, `prog is None`, `cpu.current_prc == Some(P)`,
-  `thr.owning_prc == P`, `thr.owning_ctn == C`,
-  `thr.state == RUNNING { cpu_id }`, `!C.being_killed`, `!C.zombie`, `!P.being_killed`, `!thr.being_killed`,
-  `edp_idx_valid(endpoint_index)`, `thr.edp_descriptors[endpoint_index] is None`,
-  `thr.quota_4k >= 1`; `Unlocked` for `cpu`, `C`, `P`, and `T`.
-- Effect: write-locks those objects and records `NewEndpoint { edp_idx: endpoint_index }`.
+- Pre: `cpu_and_container_held`, `cpu_runs_live_thread_at_entry` (`prog is None`),
+  `thr.owning_ctn == C`, `!C.being_killed`, `!C.zombie`, `!P.being_killed`,
+  `!thr.being_killed`, `edp_idx_valid(endpoint_index)`,
+  `thr.edp_descriptors[endpoint_index] is None`, `thr.quota_4k >= 1`;
+  `Unlocked` for `P` and `T`.
+- Effect: write-locks `P` and `T` and records `NewEndpoint { edp_idx: endpoint_index }`.
 
 **Finish**
 
@@ -684,10 +691,12 @@ Status: conforms, including R9 (Batch 2 validation, §2).
 - Effect: `kernel_u_new_endpoint_changed`: one 4K quota of `T` funds a fresh,
   unlocked endpoint `E` of `C` with an empty queue in state `RECEIVE`, held
   only at `(T, slot)`; `T.edp_descriptors[slot] = Some(E)` and `E` joins
-  `C.owned_edps`. The step unlocks `cpu`, `C`, `P`, and `T` and clears `prog`.
+  `C.owned_edps`. The step unlocks `P` and `T` and clears `prog`; `cpu` and
+  `C` stay held.
 
-Stutters: CpuIdle (cpu not Running or killed), ContainerKilled, ContainerLockOrderConflict (R9),
-ContainerZombie, ProcessKilled, ThreadKilled, an occupied descriptor (IpcEndpointTargetInUse), NoQuota.
+Result (`new_endpoint_syscall_result(pre, mid, ..)`): CpuIdle (cpu not Running or killed), ContainerKilled,
+ContainerLockOrderConflict (R9) on the state at entry, no step; ContainerZombie, ProcessKilled, ThreadKilled, an
+occupied descriptor (IpcEndpointTargetInUse), NoQuota on `mid`, with the lock and release steps.
 
 ## 6. mmap_4k — enter (or hold, enter), directory/downgrade/leaf steps, exit
 
