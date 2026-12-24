@@ -10,10 +10,11 @@ use super::syscall_iommu_unmap_4k_trace::*;
 #[cfg(verus_keep_ghost)]
 use crate::refund_unmap_4k_quota_trace::refund_unmap_4k_steps_from_k;
 verus! {
-/// Unmap the 4K pages `iova..iova + len * 4K` from the running process's IOMMU table. Success records an entering step that
-/// write-locks the cpu, container, process, thread, and IOMMU table; one step per hidden leaf; one IOTLB flush step; one step
-/// per quota refund to the thread or its container chain; and an exiting step that releases all five. Failure records no step.
-/// The result is `iommu_unmap_4k_syscall_result` of the state at entry.
+/// Unmap the 4K pages `iova..iova + len * 4K` from the running process's IOMMU table. Success records the container lock step
+/// that write-locks the cpu and the container; an entering step that write-locks the process, thread, and IOMMU table; one step
+/// per hidden leaf; one IOTLB flush step; one step per quota refund to the thread or its container chain; and an exiting step
+/// that releases all five. A failure before the container lock records no step; one after it records the lock step and the
+/// release step. The result is `iommu_unmap_4k_syscall_result` of the state at entry and the second section's start.
 #[verifier::spinoff_prover]
 pub fn syscall_iommu_unmap_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, iova: VAddr, len: usize) -> (ret: RetValueType)
     requires
