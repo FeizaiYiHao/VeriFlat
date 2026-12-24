@@ -205,8 +205,8 @@ pub(crate) proof fn kill_container_enter_step_from_u(
     }));
 }
 
-/// The container lock step from `pre` to `locked` and the enter step from `mid` to `post`, pushed since `before`, are the
-/// partial trace of the container kill after entering.
+/// The container lock step from `pre` to `locked` and the enter step from `mid` to `post`, pushed since `before`: the enter
+/// step alone is the partial trace of the container kill after entering, from `mid`.
 pub(crate) proof fn kill_container_trace_enter_step(
     steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, locked: KernelU, mid: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize,
 )
@@ -217,7 +217,8 @@ pub(crate) proof fn kill_container_trace_enter_step(
         kill_container_enter_step_pre(mid, cpu_id, child_idx),
         kill_container_enter_step(mid, post, cpu_id, child_idx),
     ensures
-        kill_partial_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, KillCall::Container { child_idx }),
+        kill_partial_trace(steps.view().subrange(before.len() + 1int, steps.view().len() as int), mid, cpu_id, KillCall::Container { child_idx }),
+        steps.view()[before.len() as int] == (KernelStep { old_u: pre, new_u: locked }),
         steps.view()[before.len() + 1int].old_u == mid,
 { reveal(kill_partial_trace); reveal(kill_container_partial_trace); }
 
@@ -239,19 +240,33 @@ pub(crate) proof fn kill_container_trace_release(
         second_section_state(steps.view().subrange(before.len() as int, steps.view().len() as int), pre) == mid,
 { reveal(kill_container_syscall_trace); }
 
-/// Steps recorded after the enter step, whose old state is `mid`, keep `mid` as the start of the call's second section.
-pub(crate) proof fn kill_container_trace_second_section(entered: Seq<KernelStep>, steps: Seq<KernelStep>, start: int, pre: KernelU, mid: KernelU)
+/// The container lock step from `pre` to `locked` at index `n` of `entered` and the trace from entering that starts at
+/// `n + 1` of `steps`, an extension of `entered`, from `mid`, are the complete trace of a container kill; its second section starts
+/// from `mid`.
+pub(crate) proof fn kill_container_trace_from_entered(
+    entered: Seq<KernelStep>, steps: Seq<KernelStep>, n: int, pre: KernelU, locked: KernelU, mid: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize,
+)
     requires
-        0 <= start,
-        start + 2 <= entered.len(),
-        entered[start + 1].old_u == mid,
+        0 <= n,
+        n + 2 <= entered.len(),
+        entered[n] == (KernelStep { old_u: pre, new_u: locked }),
+        entered[n + 1].old_u == mid,
+        container_lock_step_pre(pre, cpu_id),
+        container_lock_step(pre, locked, cpu_id),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, entered) ==> #[trigger] kernel_steps_prefix_unchanged(base, steps),
-    ensures second_section_state(steps.subrange(start, steps.len() as int), pre) == mid,
+        kill_container_entered_trace(steps.subrange(n + 1, steps.len() as int), mid, post, cpu_id, child_idx),
+    ensures
+        kill_container_syscall_trace(steps.subrange(n, steps.len() as int), pre, post, cpu_id, child_idx, RetValueType::Success),
+        second_section_state(steps.subrange(n, steps.len() as int), pre) == mid,
 {
     assert(kernel_steps_prefix_unchanged(entered, entered)) by { reveal(kernel_steps_prefix_unchanged); assert(entered.subrange(0, entered.len() as int) =~= entered); };
     assert(kernel_steps_prefix_unchanged(entered, steps));
     reveal(kernel_steps_prefix_unchanged);
-    assert(steps.subrange(0, entered.len() as int)[start + 1] == entered[start + 1]);
+    assert(steps.subrange(0, entered.len() as int)[n] == entered[n]);
+    assert(steps.subrange(0, entered.len() as int)[n + 1] == entered[n + 1]);
+    reveal(kill_container_syscall_trace); reveal(kill_container_entered_trace);
+    let trace = steps.subrange(n, steps.len() as int);
+    assert(trace.subrange(1, trace.len() as int) =~= steps.subrange(n + 1, steps.len() as int));
 }
 
 /// The unlocked and unmarked container `child_ptr` on `krnl` is an unlocked and unmarked container on the projection.
@@ -412,7 +427,7 @@ pub(crate) proof fn kill_container_exit_step_from_u(
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..pre.thrd_mp[thrd_ptr] }));
 }
 
-/// The exit step pushed after the partial trace of the container kill that starts at `start` completes its trace.
+/// The exit step pushed after the partial trace of the container kill that starts at `start` completes its trace from entering.
 pub(crate) proof fn kill_container_trace_exit_step(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize,
 )
@@ -422,9 +437,9 @@ pub(crate) proof fn kill_container_trace_exit_step(
         steps.view() == before.push(KernelStep { old_u: finish_pre, new_u: post }),
         kill_container_exit_step_pre(finish_pre, cpu_id),
         kill_container_exit_step(finish_pre, post, cpu_id),
-    ensures kill_container_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, child_idx, RetValueType::Success),
+    ensures kill_container_entered_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, child_idx),
 {
-    reveal(kill_partial_trace); reveal(kill_container_partial_trace); reveal(kill_container_syscall_trace);
+    reveal(kill_partial_trace); reveal(kill_container_partial_trace); reveal(kill_container_entered_trace);
     assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int).push(KernelStep { old_u: finish_pre, new_u: post }));
 }
 

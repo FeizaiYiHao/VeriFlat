@@ -374,22 +374,32 @@ pub open spec fn kill_container_exit_step(old_u: KernelU, new_u: KernelU, cpu_id
     })
 }
 
-/// The partial trace of a container kill before finishing: the container lock step from `pre`, the enter step, and middle
-/// steps, each a step of a process kill it runs inside a marked container or a step of its own.
+/// The partial trace of a container kill before finishing: one enter step from `pre` followed by middle steps, each a
+/// step of a process kill it runs inside a marked container or a step of its own.
 #[verifier::opaque]
 pub open spec fn kill_container_partial_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, child_idx: usize) -> bool {
-    &&& 2 <= trace.len()
+    &&& 1 <= trace.len()
     &&& trace.spec_index(0).old_u == pre
-    &&& container_lock_step_pre(pre, cpu_id)
-    &&& container_lock_step(pre, trace.spec_index(0).new_u, cpu_id)
-    &&& kill_container_enter_step_pre(trace.spec_index(1).old_u, cpu_id, child_idx)
-    &&& kill_container_enter_step(trace.spec_index(1).old_u, trace.spec_index(1).new_u, cpu_id, child_idx)
-    &&& forall|j: int| #![trigger trace.spec_index(j)] 1 < j < trace.len() ==> kill_container_middle_step(trace.spec_index(j), cpu_id)
+    &&& kill_container_enter_step_pre(pre, cpu_id, child_idx)
+    &&& kill_container_enter_step(pre, trace.spec_index(0).new_u, cpu_id, child_idx)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() ==> kill_container_middle_step(trace.spec_index(j), cpu_id)
+}
+
+/// The trace of a container kill from its enter step on: the partial trace from `pre`, the state the call's second section
+/// starts from, followed by the exit step.
+#[verifier::opaque]
+pub open spec fn kill_container_entered_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize) -> bool {
+    let last = trace.last();
+    &&& 2 <= trace.len()
+    &&& kill_container_partial_trace(trace.drop_last(), pre, cpu_id, child_idx)
+    &&& last.new_u == post
+    &&& kill_container_exit_step_pre(last.old_u, cpu_id)
+    &&& kill_container_exit_step(last.old_u, post, cpu_id)
 }
 
 /// Complete trace of the call: a rejection at the cpu or the container lock records no step and leaves the state
-/// unchanged; a kill is the partial trace followed by the exit step; a later rejection is the container lock step followed
-/// by the release step.
+/// unchanged; a kill is the container lock step followed by the trace from entering; a later rejection is the container lock
+/// step followed by the release step.
 #[verifier::opaque]
 pub open spec fn kill_container_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize, ret: RetValueType) -> bool {
     let container = pre.ctn_mp.spec_index(pre.cpu_arr.spec_index(cpu_id as int).owning_ctn);
@@ -397,13 +407,12 @@ pub open spec fn kill_container_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
         &&& trace.len() == 0
         &&& post == pre
     } else if ret is Success {
-        // lock + enter + middle steps + finish
-        let last = trace.last();
+        // the container lock step, then enter + middle steps + finish from the state the second section starts from
         &&& 3 <= trace.len()
-        &&& kill_container_partial_trace(trace.drop_last(), pre, cpu_id, child_idx)
-        &&& last.new_u == post
-        &&& kill_container_exit_step_pre(last.old_u, cpu_id)
-        &&& kill_container_exit_step(last.old_u, post, cpu_id)
+        &&& trace.spec_index(0).old_u == pre
+        &&& container_lock_step_pre(pre, cpu_id)
+        &&& container_lock_step(pre, trace.spec_index(0).new_u, cpu_id)
+        &&& kill_container_entered_trace(trace.subrange(1, trace.len() as int), trace.spec_index(1).old_u, post, cpu_id, child_idx)
     } else {
         let last = trace.spec_index(1);
         &&& trace.len() == 2
