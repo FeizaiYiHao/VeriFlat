@@ -43,8 +43,10 @@ pub proof fn cpu_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: Cp
     match l {
         StepLabel::CpuOfflineRequest { target } => { reveal(cpu_offline_request_step_pre); reveal(kernel_u_cpu_offline_request_changed); },
         StepLabel::CpuOnline { target } => { reveal(cpu_online_step_pre); reveal(kernel_u_cpu_online_changed); },
-        StepLabel::CpuOfflineRequestChild { target } => { reveal(cpu_offline_request_child_step_pre); reveal(kernel_u_cpu_offline_request_changed); },
-        StepLabel::CpuOnlineChild { target } => { reveal(cpu_online_child_step_pre); reveal(kernel_u_cpu_online_changed); },
+        StepLabel::CpuOfflineRequestChild { target } => {
+            held_step_allowed_implies_thread_idle(u, u2, l, d); reveal(cpu_offline_request_child_step_pre); reveal(kernel_u_cpu_offline_request_changed);
+        },
+        StepLabel::CpuOnlineChild { target } => { held_step_allowed_implies_thread_idle(u, u2, l, d); reveal(cpu_online_child_step_pre); reveal(kernel_u_cpu_online_changed); },
         _ => {},
     }
     assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by {};

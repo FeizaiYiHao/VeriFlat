@@ -1,5 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
+use veriflat_syscall_alloc_quota::syscall_alloc_quota::{syscall_alloc_quota_spec::*, syscall_alloc_quota_1g_spec::*, syscall_return_quota_spec::*,
+    syscall_return_quota_1g_spec::*};
+use veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_hotplug_spec::*;
+use veriflat_syscall_new_container::syscall_new_container::syscall_new_container_spec::*;
 
 verus! {
 /// The user state at one index of a behaviour, with the label and cpu of the step taken from it.
@@ -30,12 +34,36 @@ pub open spec fn thread_idle(u: KernelU, d: CpuId) -> bool {
         && u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].lock_state != (LockStateU::WriteLocked { writer: d })
 }
 
-/// The restriction on the steps of `held_step_label`, a clause U lacks (G43, `u_gaps.md`): the acting cpu holds nothing of
-/// its running thread, which records no progress. The pre of the container lock step asks only for an unlocked cpu, and
-/// the pres of the others only for the held cpu and container, which a cpu inside endpoint creation, a container kill, a
-/// container creation, or a root exit also shows; the kernel takes them only at the start and at the end of a call that
-/// holds nothing else.
-pub open spec fn held_step_allowed(u: KernelU, l: StepLabel, d: CpuId) -> bool { held_step_label(l) ==> thread_idle(u, d) }
+/// The running thread of `d`, if any, records no syscall progress.
+pub open spec fn thread_without_progress(u: KernelU, d: CpuId) -> bool {
+    u.cpu_arr[d as int].current_thrd is Some ==> u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].syscall_progress is None
+}
+
+/// The restriction on the steps of `held_step_label`, a clause U lacks (G43, `u_gaps.md`): the running thread of the acting
+/// cpu records no progress. That the cpu does not write-hold that thread is in the steps' own pres (`cpu_thread_not_held`,
+/// `held_label_step_implies_thread_not_held`); that the thread records no progress is not, because the kernel's invariants
+/// tie a thread's progress only to some write hold of it, not to its own cpu's.
+pub open spec fn held_step_allowed(u: KernelU, l: StepLabel, d: CpuId) -> bool { held_step_label(l) ==> thread_without_progress(u, d) }
+
+/// A step of `held_step_label` starts where the acting cpu does not write-hold its running thread: its pre says so.
+pub proof fn held_label_step_implies_thread_not_held(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires held_step_label(l), labeled_step(l, u, u2, d),
+    ensures cpu_thread_not_held(u, d), index_valid(NUM_CPUS, d),
+{
+    reveal(container_lock_step_pre); reveal(container_release_step_pre);
+    reveal(alloc_quota_4k_step_pre); reveal(alloc_quota_2m_step_pre); reveal(alloc_quota_1g_step_pre);
+    reveal(return_quota_4k_step_pre); reveal(return_quota_2m_step_pre); reveal(return_quota_1g_step_pre);
+    reveal(cpu_offline_request_child_step_pre); reveal(cpu_online_child_step_pre); reveal(new_container_child_release_step_pre);
+}
+
+/// The running thread of a well-formed state is in the thread map, so a held-label step from it starts with that thread idle.
+pub proof fn held_step_allowed_implies_thread_idle(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), held_step_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    ensures thread_idle(u, d),
+{
+    held_label_step_implies_thread_not_held(u, u2, l, d);
+    reveal(kernel_u_cpu_ownership_wf);
+}
 
 /// `s2` follows `s` by the pilot step `s` records, from a well-formed state.
 pub open spec fn pilot_step(s: Snap, s2: Snap) -> bool {
