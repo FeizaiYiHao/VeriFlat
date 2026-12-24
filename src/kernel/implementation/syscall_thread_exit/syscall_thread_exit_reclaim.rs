@@ -321,13 +321,14 @@ fn thread_exit_reclaim_lock_table(
         &&& pcid != KERNEL_DEFAULT_PCID
     }) by {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-        pagetable_objects_wf_at(krnl.pt_mp, pagetable); krnl.pt_mp.spec_index(pagetable).view().higher.table_pages_wf_cr3_at();
+        process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp, prc_ptr); pagetable_objects_wf_at(krnl.pt_mp, pagetable); krnl.pt_mp.spec_index(pagetable).view().higher.table_pages_wf_cr3_at();
     };
     assert({
         &&& !krnl.prc_mp.spec_index(prc_ptr).view().zombie
         &&& krnl.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable
         &&& krnl.pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr
     }) by { process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); };
+    proof { pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); }
     assert({
         &&& krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(prc_ptr)
         &&& krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_thrds.view().contains(thrd_ptr)
