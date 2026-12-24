@@ -91,6 +91,7 @@ pub proof fn kernel_thread_exit_fields_and_process_unlock_implies_u_step(
     kernel_container_projection_at(post, ctn_ptr);
     kernel_container_projection_at(pre, ctn_ptr);
     assert(post.cpu_op.view().view()[cpu_id as int] is InStep) by { reveal(kernel_thread_exit_fields); };
+    assert(post.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd is None) by { reveal(kernel_thread_exit_fields); };
     assert(container_release_step_pre(post_u, cpu_id)) by { reveal(container_release_step_pre); };
     assert(released.iommu_root_table == pre_u.iommu_root_table) by { reveal(kernel_thread_exit_fields); reveal(IommuRootTable::to_u); };
     assert(kernel_u_thread_exit_changed(pre_u, released, cpu_id, thrd_ptr, flushed_default_pcid)) by {
