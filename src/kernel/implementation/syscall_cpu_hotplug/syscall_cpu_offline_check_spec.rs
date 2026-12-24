@@ -178,8 +178,8 @@ pub open spec fn cpu_offline_check_hold_step(old_u: KernelU, new_u: KernelU, cpu
     new_u == (KernelU { cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_arr.spec_index(cpu_id as int) }), ..old_u })
 }
 
-/// Releasing happens with cpu `cpu_id` write-held by itself inside its kernel step since the hold step, and its running
-/// thread, if any, not write-held by it.
+/// Releasing happens with cpu `cpu_id` write-held by itself inside its kernel step since the hold step, and neither its running
+/// thread, if any, nor its container write-held by it.
 #[verifier::opaque]
 pub open spec fn cpu_offline_check_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
@@ -188,6 +188,7 @@ pub open spec fn cpu_offline_check_release_step_pre(old_u: KernelU, cpu_id: CpuI
     &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.op is InStep
     &&& cpu.current_thrd is Some && old_u.thrd_mp.dom().contains(cpu.current_thrd->Some_0) ==> old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0).lock_state != (LockStateU::WriteLocked { writer: cpu_id })
+    &&& old_u.ctn_mp.dom().contains(cpu.owning_ctn) ==> old_u.ctn_mp.spec_index(cpu.owning_ctn).lock_state != (LockStateU::WriteLocked { writer: cpu_id })
 }
 
 /// Releasing unlocks cpu `cpu_id`, which leaves its kernel step for the resting state of its scheduling state, and changes

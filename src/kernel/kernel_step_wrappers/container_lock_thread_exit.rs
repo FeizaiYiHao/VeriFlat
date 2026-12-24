@@ -65,6 +65,8 @@ pub proof fn kernel_thread_exit_fields_and_process_unlock_implies_u_step(
             }, cpu_and_container_unlocked(kernel_k_to_kernel_u(*post), cpu_id), cpu_id, thrd_ptr, flushed_default_pcid)
         }),
         container_release_step_pre(kernel_k_to_kernel_u(*post), cpu_id),
+        kernel_k_to_kernel_u(*post).cpu_arr[cpu_id as int].op is InStep,
+        kernel_k_to_kernel_u(*post).ctn_mp[ctn_ptr].write_owner == kernel_k_to_kernel_u(*pre).ctn_mp[ctn_ptr].write_owner,
 {
     assert(pre.prc_mp.dom().contains(prc_ptr) && !pre.prc_mp.spec_index(prc_ptr).view().zombie) by { reveal(kernel_thread_exit_fields); };
     process_pcid_counter_wf_implies_sole_live_holder_count(pre, prc_ptr);
@@ -87,6 +89,9 @@ pub proof fn kernel_thread_exit_fields_and_process_unlock_implies_u_step(
     kernel_process_projection_at(pre, prc_ptr);
     kernel_cpu_projection_at(post, cpu_id);
     kernel_container_projection_at(post, ctn_ptr);
+    kernel_container_projection_at(pre, ctn_ptr);
+    assert(post.cpu_op.view().view()[cpu_id as int] is InStep) by { reveal(kernel_thread_exit_fields); };
+    assert(post.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd is None) by { reveal(kernel_thread_exit_fields); };
     assert(container_release_step_pre(post_u, cpu_id)) by { reveal(container_release_step_pre); };
     assert(released.iommu_root_table == pre_u.iommu_root_table) by { reveal(kernel_thread_exit_fields); reveal(IommuRootTable::to_u); };
     assert(kernel_u_thread_exit_changed(pre_u, released, cpu_id, thrd_ptr, flushed_default_pcid)) by {

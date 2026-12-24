@@ -168,6 +168,7 @@ pub(super) proof fn thread_exit_enter_step_pre_from_k(
 {
     kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); kernel_container_projection_at(krnl, ctn_ptr); kernel_process_projection_at(krnl, prc_ptr);
     if let Some(caller_ptr) = caller { kernel_thread_projection_at(krnl, caller_ptr); }
+    if krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 { kernel_cpu_and_container_held_implies_u_cpu_and_container_held(krnl, cpu_id, ctn_ptr); }
     reveal(thread_exit_enter_step_pre);
     if held {
         let u = kernel_k_to_kernel_u(*krnl);
@@ -419,6 +420,7 @@ pub(super) proof fn thread_exit_exit_step_from_u(
         pre.cpu_arr[cpu_id as int].owning_ctn == ctn_ptr,
         container_held == (pre.prc_mp[prc_ptr].depth == 0),
         container_held ==> container_release_step_pre(post, cpu_id),
+        container_held ==> post.cpu_arr[cpu_id as int].op is InStep && post.ctn_mp[ctn_ptr].write_owner == pre.ctn_mp[ctn_ptr].write_owner,
         kernel_u_thread_exit_changed(KernelU {
             cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..pre.cpu_arr[cpu_id as int] }),
             ctn_mp: pre.ctn_mp.insert(ctn_ptr, ContainerU {

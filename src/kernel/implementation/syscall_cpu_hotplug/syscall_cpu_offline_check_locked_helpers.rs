@@ -133,7 +133,10 @@ pub(super) fn cpu_offline_check_continue(
     }
     proof {
         assert(cpu_offline_check_syscall_trace(steps.view().subrange(start, steps.view().len() as int), kernel_k_to_kernel_u(entry_k), kernel_k_to_kernel_u(*krnl), cpu_id, false, false)) by {
-            kernel_cpu_lock_mode_changed_implies_u_step(&old(steps).snapshot_k(), &*krnl, cpu_id); cpu_offline_check_release_step_from_u(&old(steps).snapshot_k(), &*krnl, cpu_id);
+            kernel_cpu_lock_mode_changed_implies_u_step(&old(steps).snapshot_k(), &*krnl, cpu_id);
+            old(krnl).ctn_mp.typed_lock_map_aligned_locked_at(old(lctx).container_lock_map(), old(lctx).thread_id(),
+                old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn);
+            cpu_offline_check_release_step_from_u(&old(steps).snapshot_k(), &*krnl, cpu_id);
             cpu_offline_check_trace_release_step(&*steps, start, old(steps).view(), kernel_k_to_kernel_u(entry_k), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id);
         };
     }

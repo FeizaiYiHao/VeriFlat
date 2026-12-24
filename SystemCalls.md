@@ -194,7 +194,12 @@ is recognised by this holder, not by a syscall progress, so the quota calls
 need no thread lock. A rejection after the container lock step (a zombie
 container, a killed process or thread, an argument or quota check) records
 `container_release_step`, which unlocks the cpu and `C` (`write_owner` back to
-`None`) and changes nothing else. A rejection before it (argument checks made
+`None`) and changes nothing else. Its pre, like the pres of the quota steps and of
+the hotplug child steps, asks that the thread the cpu runs, if any, is not
+write-held by the cpu (`cpu_thread_not_held`): a call that write-locks its running
+thread after the lock step (kill_container, new_container, new_endpoint, the exit
+of a root process) holds the cpu and `C` in the same way until its last step, and
+this keeps U from letting it release `C` or move quota in between (new_container's child release step asks the same). A rejection before it (argument checks made
 before locking, CpuIdle, ContainerKilled, ContainerLockOrderConflict) records
 no step.
 
@@ -222,7 +227,7 @@ Status: conforms, including R9 and R10.
 
 **Quota step**
 
-- Pre: `cpu_and_container_held`, `cpu.state is Running`; `!being_killed` and
+- Pre: `cpu_and_container_held`, `cpu_thread_not_held` (R10), `cpu.state is Running`; `!being_killed` and
   `!zombie` for the container; the process `Unlocked` and `!being_killed`;
   `container.quota_4k >= amount`; `process.quota_4k + amount <= usize::MAX`;
   `amount > 0`.
@@ -284,7 +289,7 @@ pool, the container's allocator quota (syscalls 75, 76, 77; `syscall_return_quot
 
 **Quota step**
 
-- Pre: `cpu_and_container_held`, `cpu.state is Running`; `!being_killed` and
+- Pre: `cpu_and_container_held`, `cpu_thread_not_held` (R10), `cpu.state is Running`; `!being_killed` and
   `!zombie` for the container; the process `Unlocked` and `!being_killed`;
   `container.quota_4k + amount <= usize::MAX`; `process.quota_4k >= amount`; `amount > 0`.
 - Effect: the cpu and the container are released, the process's `quota_4k`
@@ -393,7 +398,7 @@ progress, so their pres name `cpu.owning_ctn` directly (R3).
   present, `Unlocked(cpu)`, `Unlocked(CS(C))`;
   `cpu_arr[target].owning_ctn == C`; `!(cpu_arr[target].state is Off)`;
   `!C.cpu_offline_requests[target]`.
-- The child pre replaces `Unlocked(cpu)` by `cpu_and_container_held` (R10),
+- The child pre replaces `Unlocked(cpu)` by `cpu_and_container_held` and `cpu_thread_not_held` (R10),
   names `C` as `cpu_arr[target].owning_ctn` and adds: `!P.being_killed`,
   `!P.zombie`, and `C.parent == Some(P)`.
 - Effect: `C.cpu_offline_requests[target] = true`
@@ -463,8 +468,9 @@ entry (`cpu_id == lctx.cpu_id()`); the trap layer halts it afterwards.
   (live, non-Off, unlocked `cpu` with `C.cpu_offline_requests[cpu_id]`, whose
   running thread, if any, `cpu` does not write-hold);
   effect: `cpu` becomes write-locked, nothing else changes.
-- Release step (`cpu_offline_check_release_step`): `cpu`, write-held since
-  the hold step, is unlocked; nothing else changes.
+- Release step (`cpu_offline_check_release_step`): pre: `cpu`, write-held since
+  the hold step, does not write-hold its running thread or its container; `cpu`
+  is unlocked; nothing else changes.
 
 **cpu_offline_check step** (`cpu_offline_check_go_off_step`, label
 `flushed_default_pcid`)
@@ -1265,7 +1271,7 @@ step, R10); a rejection after the lock step records the lock and release steps.
 
 **Child release**
 
-- Pre: `cpu_and_container_held`; `C.children` is non-empty, and its last child `CC` is present, has `parent == Some(C)`,
+- Pre: `cpu_and_container_held`, `cpu_thread_not_held` (R10); `C.children` is non-empty, and its last child `CC` is present, has `parent == Some(C)`,
   and is write-locked by `cpu`.
 - Effect: `CC` unlocked, with no write owner.
 

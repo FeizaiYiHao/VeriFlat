@@ -178,6 +178,7 @@ pub(super) proof fn cpu_offline_request_child_result_from_k(pre: &KernelK, mid: 
 pub(super) proof fn cpu_offline_request_child_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target_cpu_id: CpuId)
     requires
         cpu_and_container_held(pre, cpu_id),
+        cpu_thread_not_held(pre, cpu_id),
         ({
             let released = cpu_and_container_unlocked(pre, cpu_id);
             let owner = released.cpu_arr[cpu_id as int].owning_ctn;
@@ -272,6 +273,7 @@ pub(super) proof fn cpu_online_child_result_from_k(pre: &KernelK, mid: &KernelK,
 pub(super) proof fn cpu_online_child_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target_cpu_id: CpuId)
     requires
         cpu_and_container_held(pre, cpu_id),
+        cpu_thread_not_held(pre, cpu_id),
         ({
             let released = cpu_and_container_unlocked(pre, cpu_id);
             let owner = released.cpu_arr[cpu_id as int].owning_ctn;

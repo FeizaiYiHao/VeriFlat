@@ -21,14 +21,15 @@ pub open spec fn alloc_quota_1g_syscall_result(pre: KernelU, mid: KernelU, cpu_i
     else { RetValueType::Success }
 }
 
-/// The cpu and its container are held by the cpu since the container lock step; the container is alive, the running
-/// process is unlocked and alive, and `alloc_amount` 1G quota can move from the container to the process without overflow.
+/// The cpu and its container are held by the cpu since the container lock step, and not the thread it runs; the container is
+/// alive, the running process is unlocked and alive, and `alloc_amount` 1G quota can move from the container to the process without overflow.
 #[verifier::opaque]
 pub open spec fn alloc_quota_1g_step_pre(old_u: KernelU, cpu_id: CpuId, alloc_amount: usize) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
     let prc_ptr = cpu.current_prc->Some_0;
     let ctn_ptr = cpu.owning_ctn;
     &&& cpu_and_container_held(old_u, cpu_id)
+    &&& cpu_thread_not_held(old_u, cpu_id)
     &&& cpu.state is Running
     &&& !old_u.ctn_mp.spec_index(ctn_ptr).being_killed
     &&& !old_u.ctn_mp.spec_index(ctn_ptr).zombie

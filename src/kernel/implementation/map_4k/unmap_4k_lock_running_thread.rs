@@ -218,13 +218,7 @@ pub fn unmap_4k_lock_running_thread(krnl: &mut KernelK, Tracked(lctx): Tracked<&
     };
     let container = krnl.ctn_mp.borrow_typed(ctn_ptr, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(&container_perm));
     if container.zombie {
-        krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_perm));
-        krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
-        proof {
-            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-            steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
-        }
+        release_container_and_cpu_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, Tracked(container_perm), Tracked(cpu_perm), Ghost(None));
         return (Err(RetValueType::ErrorContainerZombie), Ghost(mid));
     }
     assert(!krnl.prc_mp.spec_index(prc_ptr).being_killed() ==> typed_lock_map_ids_lt(lctx.container_lock_map(), LockId {
@@ -232,13 +226,7 @@ pub fn unmap_4k_lock_running_thread(krnl: &mut KernelK, Tracked(lctx): Tracked<&
         major: krnl.prc_mp.spec_index(prc_ptr).view().current_lock_major(), minor: seq![prc_ptr] })) by { process_objects_wf_at(krnl.prc_mp, prc_ptr); };
     let process_res = krnl.wlock_process_unless_killed(prc_ptr, Ghost(cpu_id), Tracked(&mut *lctx));
     if process_res.is_none() {
-        krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_perm));
-        krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
-        proof {
-            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-            steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
-        }
+        release_container_and_cpu_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, Tracked(container_perm), Tracked(cpu_perm), Ghost(Some(prc_ptr)));
         return (Err(RetValueType::ErrorProcessKilled), Ghost(mid));
     }
     let Tracked(process_perm) = process_res.unwrap();

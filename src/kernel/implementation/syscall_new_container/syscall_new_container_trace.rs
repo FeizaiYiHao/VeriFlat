@@ -531,6 +531,7 @@ pub(super) proof fn new_container_child_release_step_from_k(pre: &KernelK, post:
         post.ctn_mp.unchanged_except(&pre.ctn_mp, child_ptr),
         post.ctn_mp.spec_index(child_ptr).locking_thread() is None,
         kernel_container_nonlock_fields_and_quotas_unchanged(pre, post),
+        kernel_cpu_thread_not_wlocked(pre, cpu_id),
     ensures
         new_container_child_release_step_pre(kernel_k_to_kernel_u(*pre), cpu_id),
         new_container_child_release_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id),
@@ -538,6 +539,7 @@ pub(super) proof fn new_container_child_release_step_from_k(pre: &KernelK, post:
 {
     kernel_container_write_released_implies_u_step(pre, post, child_ptr);
     kernel_cpu_projection_at(pre, cpu_id); kernel_container_projection_at(pre, ctn_ptr); kernel_container_projection_at(pre, child_ptr); kernel_process_projection_at(pre, prc_ptr);
+    kernel_cpu_thread_not_wlocked_implies_u(pre, cpu_id);
     reveal(new_container_child_release_step_pre); reveal(new_container_child_release_step);
     assert(kernel_k_to_kernel_u(*post).ctn_mp[child_ptr].lock_state != kernel_k_to_kernel_u(*pre).ctn_mp[child_ptr].lock_state);
 }

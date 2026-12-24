@@ -146,6 +146,7 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
         return Err(RetValueType::CpuIdle);
     }
     let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
+    // what the container lock needs; the facts about the process and the thread are stated once, after it
     assert({
         let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view();
         &&& cpu.current_process() is Some
@@ -153,23 +154,10 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
         &&& krnl.ctn_mp.dom().contains(cpu.owning_container())
         &&& krnl.prc_mp.dom().contains(cpu.current_process().unwrap())
         &&& krnl.thrd_mp.dom().contains(cpu.current_thread().unwrap())
-        &&& krnl.prc_mp.spec_index(cpu.current_process().unwrap()).view_rodata().view().owning_ctn == cpu.owning_container()
-        &&& krnl.ctn_mp.spec_index(cpu.owning_container()).view_ghost().owned_prcs.view().contains(cpu.current_process().unwrap())
-        &&& krnl.thrd_mp.spec_index(cpu.current_thread().unwrap()).view().owning_prc == cpu.current_process().unwrap()
-        &&& krnl.thrd_mp.spec_index(cpu.current_thread().unwrap()).view().owning_ctn == cpu.owning_container()
-        &&& krnl.thrd_mp.spec_index(cpu.current_thread().unwrap()).view().state == (ThreadState::RUNNING { cpu_id })
-        &&& krnl.prc_mp.spec_index(cpu.current_process().unwrap()).view().owned_thrds.view().len() != 0
-        &&& !krnl.prc_mp.spec_index(cpu.current_process().unwrap()).view().zombie
         &&& krnl.ctn_mp.spec_index(cpu.owning_container()).view_rodata().view().depth == cpu.view().ctn_depth
-        &&& krnl.prc_mp.spec_index(cpu.current_process().unwrap()).view_rodata().view().ctn_depth == cpu.view().ctn_depth
         &&& krnl.prc_mp.spec_index(cpu.current_process().unwrap()).view_rodata().view().depth == cpu.view().prc_depth
-        &&& krnl.thrd_mp.spec_index(cpu.current_thread().unwrap()).view().ctn_depth == cpu.view().ctn_depth
-        &&& krnl.thrd_mp.spec_index(cpu.current_thread().unwrap()).view().prc_depth == cpu.view().prc_depth
     }) by {
         thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
-        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd.unwrap());
-        process_thread_wf_ctn_depth_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd.unwrap()).view().owning_prc, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd.unwrap());
-        container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc.unwrap());
     };
     let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
     let prc_ptr = cpu.current_process().unwrap();
@@ -186,6 +174,9 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
             },
             DynamicWLockResult::Killed(_) => {
                 proof {
+                    thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
+                    process_thread_wf_ctn_depth_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
+                    process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
                     assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
                     assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
                     assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };

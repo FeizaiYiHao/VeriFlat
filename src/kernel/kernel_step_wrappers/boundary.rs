@@ -554,16 +554,23 @@ pub(super) proof fn kernel_cpu_online_changed_implies_u_step(pre: &KernelK, post
     kernel_container_user_projection_at(pre, ctn_ptr); kernel_container_user_projection_at(pre, owner);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
-    let base = if held { cpu_and_container_unlocked(pre_u, cpu_id) } else { pre_u };
+    // the two cases apart: each sees its own base state, not a conditional one
     if held {
         let prc_ptr = pre.cpu_arr.spec_index(cpu_id).value.view().view().current_prc->Some_0;
         kernel_process_user_projection_at(pre, prc_ptr);
+        let base = cpu_and_container_unlocked(pre_u, cpu_id);
+        let target_cpu = base.cpu_arr[target_cpu_id as int];
+        assert_seqs_equal!(post_u.cpu_arr == base.cpu_arr.update(target_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, ..target_cpu }), i => {
+            if 0 <= i < NUM_CPUS { kernel_cpu_user_projection_at(pre, i as usize); kernel_cpu_user_projection_at(post, i as usize); }
+        });
+        assert_maps_equal!(post_u.ctn_mp, base.ctn_mp, c => { if pre.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(pre, c); } if post.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(post, c); } });
+    } else {
+        let target_cpu = pre_u.cpu_arr[target_cpu_id as int];
+        assert_seqs_equal!(post_u.cpu_arr == pre_u.cpu_arr.update(target_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, ..target_cpu }), i => {
+            if 0 <= i < NUM_CPUS { kernel_cpu_user_projection_at(pre, i as usize); kernel_cpu_user_projection_at(post, i as usize); }
+        });
+        assert_maps_equal!(post_u.ctn_mp, pre_u.ctn_mp, c => { if pre.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(pre, c); } if post.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(post, c); } });
     }
-    let target_cpu = base.cpu_arr[target_cpu_id as int];
-    assert_seqs_equal!(post_u.cpu_arr == base.cpu_arr.update(target_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, ..target_cpu }), i => {
-        if 0 <= i < NUM_CPUS { kernel_cpu_user_projection_at(pre, i as usize); kernel_cpu_user_projection_at(post, i as usize); }
-    });
-    assert_maps_equal!(post_u.ctn_mp, base.ctn_mp, c => { if pre.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(pre, c); } if post.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(post, c); } });
     assert(post_u.thrd_mp == pre_u.thrd_mp && post_u.edp_mp == pre_u.edp_mp && post_u.prc_mp == pre_u.prc_mp) by {
         reveal(kernel_k_to_kernel_u); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post); kernel_process_maps_unchanged_implies_u_process_map(pre, post);
         assert_maps_equal!(kernel_k_to_kernel_u(*post).thrd_mp, kernel_k_to_kernel_u(*pre).thrd_mp, t => {
