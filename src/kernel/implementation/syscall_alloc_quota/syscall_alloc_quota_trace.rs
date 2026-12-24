@@ -47,6 +47,7 @@ pub(super) proof fn alloc_quota_4k_result_from_k(pre: &KernelK, mid: &KernelK, c
 pub(super) proof fn alloc_quota_4k_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, alloc_amount: usize)
     requires
         cpu_and_container_held(pre, cpu_id),
+        cpu_thread_not_held(pre, cpu_id),
         kernel_u_container2process_quota_moved(cpu_and_container_unlocked(pre, cpu_id), post, cpu_id, prc_ptr, ctn_ptr, alloc_amount as int, PageSize::SZ4k),
         {
             let released = cpu_and_container_unlocked(pre, cpu_id);
@@ -212,6 +213,7 @@ pub(super) proof fn alloc_quota_2m_result_from_k(pre: &KernelK, mid: &KernelK, c
 pub(super) proof fn alloc_quota_2m_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, alloc_amount: usize)
     requires
         cpu_and_container_held(pre, cpu_id),
+        cpu_thread_not_held(pre, cpu_id),
         kernel_u_container2process_quota_moved(cpu_and_container_unlocked(pre, cpu_id), post, cpu_id, prc_ptr, ctn_ptr, alloc_amount as int, PageSize::SZ2m),
         {
             let released = cpu_and_container_unlocked(pre, cpu_id);

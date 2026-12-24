@@ -23,6 +23,9 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.cpu_id() == cpu_id,
+            typed_lock_maps_aligned(krnl, lctx),
+            lctx.thread_lock_map().dom().is_empty(),
             lctx.pcid_allocator_lock_map().dom().is_empty(),
             lctx.pcid_counter_lock_map().dom().is_empty(),
             old(self).snapshot_k().inv(),
@@ -58,6 +61,7 @@ impl KernelSteps {
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
             cpu_and_container_held(kernel_k_to_kernel_u(old(self).snapshot_k()), cpu_id),
+            cpu_thread_not_held(kernel_k_to_kernel_u(old(self).snapshot_k()), cpu_id),
             kernel_u_container2process_quota_moved(cpu_and_container_unlocked(kernel_k_to_kernel_u(old(self).snapshot_k()), cpu_id), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, ctn_ptr, delta, size),
             {
                 let old_u = cpu_and_container_unlocked(kernel_k_to_kernel_u(old(self).snapshot_k()), cpu_id);
@@ -108,6 +112,9 @@ impl KernelSteps {
             reveal(kernel_k_to_kernel_u);
         };
         kernel_cpu_projection_at(&snap, cpu_id); kernel_cpu_projection_at(krnl, cpu_id);
+        assert(cpu_thread_not_held(kernel_k_to_kernel_u(snap), cpu_id)) by {
+            lctx_no_thread_locks_implies_cpu_thread_not_wlocked(krnl, lctx); kernel_cpu_thread_not_wlocked_implies_u(krnl, cpu_id);
+        };
         self.end_kernel_step_raw(krnl, lctx);
     }
 
@@ -117,6 +124,9 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.cpu_id() == cpu_id,
+            typed_lock_maps_aligned(krnl, lctx),
+            lctx.thread_lock_map().dom().is_empty(),
             lctx.pcid_allocator_lock_map().dom().is_empty(),
             lctx.pcid_counter_lock_map().dom().is_empty(),
             old(self).snapshot_k().inv(),
@@ -152,6 +162,7 @@ impl KernelSteps {
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
             cpu_and_container_held(kernel_k_to_kernel_u(old(self).snapshot_k()), cpu_id),
+            cpu_thread_not_held(kernel_k_to_kernel_u(old(self).snapshot_k()), cpu_id),
             kernel_u_process2container_quota_moved(cpu_and_container_unlocked(kernel_k_to_kernel_u(old(self).snapshot_k()), cpu_id), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, ctn_ptr, delta, size),
             {
                 let old_u = cpu_and_container_unlocked(kernel_k_to_kernel_u(old(self).snapshot_k()), cpu_id);
@@ -202,6 +213,9 @@ impl KernelSteps {
             reveal(kernel_k_to_kernel_u);
         };
         kernel_cpu_projection_at(&snap, cpu_id); kernel_cpu_projection_at(krnl, cpu_id);
+        assert(cpu_thread_not_held(kernel_k_to_kernel_u(snap), cpu_id)) by {
+            lctx_no_thread_locks_implies_cpu_thread_not_wlocked(krnl, lctx); kernel_cpu_thread_not_wlocked_implies_u(krnl, cpu_id);
+        };
         self.end_kernel_step_raw(krnl, lctx);
     }
 
@@ -338,6 +352,7 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            held ==> lctx.cpu_id() == cpu_id && typed_lock_maps_aligned(krnl, lctx) && lctx.thread_lock_map().dom().is_empty(),
             lctx.pcid_allocator_lock_map().dom().is_empty(),
             lctx.pcid_counter_lock_map().dom().is_empty(),
             kernel_cpu_offline_request_changed(&old(self).snapshot_k(), krnl, cpu_id, ctn_ptr, target_cpu_id, held),
@@ -352,6 +367,7 @@ impl KernelSteps {
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
             held ==> cpu_and_container_held(kernel_k_to_kernel_u(old(self).snapshot_k()), cpu_id),
+            held ==> cpu_thread_not_held(kernel_k_to_kernel_u(old(self).snapshot_k()), cpu_id),
             ({
                 let snap_u = kernel_k_to_kernel_u(old(self).snapshot_k());
                 let old_u = if held { cpu_and_container_unlocked(snap_u, cpu_id) } else { snap_u };
@@ -399,6 +415,9 @@ impl KernelSteps {
             reveal(kernel_k_to_kernel_u);
         };
         kernel_cpu_projection_at(&snap, cpu_id); kernel_cpu_projection_at(krnl, cpu_id);
+        assert(held ==> cpu_thread_not_held(kernel_k_to_kernel_u(snap), cpu_id)) by {
+            if held { lctx_no_thread_locks_implies_cpu_thread_not_wlocked(krnl, lctx); kernel_cpu_thread_not_wlocked_implies_u(krnl, cpu_id); }
+        };
         self.end_kernel_step_raw(krnl, lctx);
     }
     /// Records the online step of `syscall_cpu_online` or, with the cpu and the caller's container write-held since the
@@ -408,6 +427,7 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            held ==> lctx.cpu_id() == cpu_id && typed_lock_maps_aligned(krnl, lctx) && lctx.thread_lock_map().dom().is_empty(),
             lctx.pcid_allocator_lock_map().dom().is_empty(),
             lctx.pcid_counter_lock_map().dom().is_empty(),
             kernel_cpu_online_changed(&old(self).snapshot_k(), krnl, cpu_id, ctn_ptr, target_cpu_id, held),
@@ -422,6 +442,7 @@ impl KernelSteps {
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
             held ==> cpu_and_container_held(kernel_k_to_kernel_u(old(self).snapshot_k()), cpu_id),
+            held ==> cpu_thread_not_held(kernel_k_to_kernel_u(old(self).snapshot_k()), cpu_id),
             ({
                 let snap_u = kernel_k_to_kernel_u(old(self).snapshot_k());
                 let old_u = if held { cpu_and_container_unlocked(snap_u, cpu_id) } else { snap_u };
@@ -468,6 +489,9 @@ impl KernelSteps {
         assert(kernel_u_cpu_online_changed(if held { cpu_and_container_unlocked(self.snapshot_u(), cpu_id) } else { self.snapshot_u() }, kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, target_cpu_id)) by {
             kernel_cpu_online_changed_implies_u_step(&snap, krnl, cpu_id, ctn_ptr, target_cpu_id, held);
             reveal(kernel_k_to_kernel_u);
+        };
+        assert(held ==> cpu_thread_not_held(kernel_k_to_kernel_u(snap), cpu_id)) by {
+            if held { lctx_no_thread_locks_implies_cpu_thread_not_wlocked(krnl, lctx); kernel_cpu_thread_not_wlocked_implies_u(krnl, cpu_id); }
         };
         self.end_kernel_step_raw(krnl, lctx);
     }

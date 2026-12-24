@@ -1040,6 +1040,7 @@ pub(super) fn create_new_container_root_thread_and_finish(
             current_thrd_ptr, source_pagetable_ptr, child_pagetable_ptr, new_thrd_ptr, endpoint, edp_idx, initial_regs, uses_fp, *source_range);
         let finished_lctx = *lctx;
         krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
+        lctx_no_thread_locks_implies_cpu_thread_not_wlocked(&*krnl, &*lctx);
         assert(finished_lctx.container_lock_map().dom().contains(child_ctn_ptr) && finished_lctx.container_lock_map().dom().contains(parent_ctn_ptr) && finished_lctx.cpu_lock_map().dom().contains(caller_cpu_id));
     }
     let ghost child_k = *krnl;
