@@ -1201,17 +1201,20 @@ between the global entry and final free stacks: other CPUs may change them
 between recorded steps. The public entry packages this behavior and its
 concrete scheduled-child-thread guarantee in `new_process_share_pcid_syscall_ensures`.
 
-## 10. new_container, new_container_with_endpoint — enter, publish, share steps, finish
+## 10. new_container, new_container_with_endpoint — lock, enter, publish, share steps, finish, child release, release
 
-Status: conforms, including R9 (Batch 2 validation, §2).
+Status: conforms, including R9 and R10: the first step is the container lock step; after the finish step each container
+is released first in a section of its own, the child `CC` (child release step), then `C` with `cpu` (container release
+step, R10); a rejection after the lock step records the lock and release steps.
 
 - Arguments: `va`, `range`, `funding`, `process_quota`, `transfer_cpu`, `regs`,
   `uses_fp` (bit 0 of `r15`, §14); for the endpoint variant, `endpoint_index`.
-- U locks: enter write-locks `cpu`, `C`, `CS(C)`, `P`, `PT(P)`, `T`, and
+- U locks: the container lock step write-locks `cpu` and `C` (R10); enter write-locks `CS(C)`, `P`, `PT(P)`, `T`, and
   `E(endpoint_index)` for the endpoint variant. Publish
   acquires and releases `transfer_cpu`, releases `CS(C)`, and creates the
   child container `CC` (with `CS(CC)` and `PA(CC)` unlocked), its root
-  process `D`, and `PT(D)` write-locked. Finish releases the rest. Non-U: 2M
+  process `D`, and `PT(D)` write-locked. Finish releases the rest. Finish releases `P`, `PT(P)`, `D`, `PT(D)`, `T`, and the
+  endpoint; the child release step releases `CC`, and the container release step `C` and `cpu`. Non-U: 2M
   tails, the schedulers, and the staged pages.
 - Progress: `NewContainer(NewContainerProgress { range, funding,
   prc_quota, transfer_cpu_id, regs, uses_fp, edp_idx, child_ctn: None })`,
@@ -1220,8 +1223,9 @@ Status: conforms, including R9 (Batch 2 validation, §2).
 
 **Enter**
 
-- Pre: `Caller`, `prog is None`; `!being_killed` for `C`, `P`, `T`; `!C.zombie`;
-  `Unlocked` for `cpu`, `C`, `CS(C)`, `P`, `PT(P)`, `T`; `R.wf()`, `R.len > 0`,
+- Pre: `cpu_and_container_held` (R10), `cpu.op is InStep`, `T.owning_ctn == C`;
+  `Caller`, `prog is None`; `!being_killed` for `C`, `P`, `T`; `!C.zombie`;
+  `Unlocked` for `CS(C)`, `P`, `PT(P)`, `T`; `R.wf()`, `R.len > 0`,
   `R.len <= (usize::MAX - 9) / 3`, `UserVa(u, R)`; `transfer_cpu < NUM_CPUS`;
   `process_quota <= funding <= usize::MAX - 9 - 3 * R.len`;
   `C.depth < MAX_CONTAINER_TREE_DEPTH`;
@@ -1229,7 +1233,7 @@ Status: conforms, including R9 (Batch 2 validation, §2).
   of `R` is mapped in `PT(P)` by a RAM leaf; `cpu_arr[transfer_cpu]` is Off and owned by `C`.
   For the endpoint variant, `edp_idx_valid(endpoint_index)`, the descriptor
   is present, and `Unlocked(E(endpoint_index))`.
-- Effect: write-locks those objects; records `NewContainer`.
+- Effect: write-locks `CS(C)`, `P`, `PT(P)`, `T` (and the endpoint); records `NewContainer`.
 
 **Publish**
 
@@ -1256,15 +1260,25 @@ Status: conforms, including R9 (Batch 2 validation, §2).
   §5), and, for the endpoint variant, the endpoint in descriptor 0. It adds the thread to `CC.owned_thrds` and the
   tail of `CC.run_queues[cpu_id]` (the caller's cpu id; `CC`'s own cpu
   `transfer_cpu` takes it with `rebalance_pull`, §4c), and charges `T` one 4K
-  quota; unlocks `cpu`, `C`, `CC`, `P`, `PT(P)`, `D`, `PT(D)`, `T`, and the
-  endpoint; clears `prog`.
+  quota; unlocks `P`, `PT(P)`, `D`, `PT(D)`, `T`, and the
+  endpoint, and keeps `cpu`, `C`, and `CC` write-locked; clears `prog`.
 
-Trace: `range + 3 <= len <= 4 * range + 3`.
+**Child release**
 
-Stutters: argument errors, CpuIdle (cpu not Running or killed), ContainerKilled,
-ContainerLockOrderConflict (R9), ContainerZombie, depth overflow,
-ProcessKilled, ThreadKilled, a missing endpoint descriptor (Error), NoQuota,
-a bad source range, IpcCpuOwnerMismatch, IpcCpuNotOff.
+- Pre: `cpu_and_container_held`; `C.children` is non-empty, and its last child `CC` is present, has `parent == Some(C)`,
+  and is write-locked by `cpu`.
+- Effect: `CC` unlocked, with no write owner.
+
+**Release**: the container release step (R10) on `C` and `cpu`.
+
+Trace: success `range + 6 <= len <= 4 * range + 6` (lock, enter, publish, share steps, finish, child release,
+release). Argument errors and rejections at the cpu or at `C` record no step; a later rejection records the lock and
+release steps.
+
+Result (in this order, `new_container_syscall_result(pre, mid, ..)`): argument errors, CpuIdle (cpu not Running or
+killed), ContainerKilled, ContainerLockOrderConflict (R9) on the entry state; ContainerZombie, depth overflow,
+ProcessKilled, ThreadKilled, a missing endpoint descriptor (Error), NoQuota, a bad source range, IpcCpuOwnerMismatch,
+IpcCpuNotOff on `mid`, the state the second section starts from.
 
 ## 11. IPC ordinary: send/receive empty, no_block, cpu, pci — one step
 
