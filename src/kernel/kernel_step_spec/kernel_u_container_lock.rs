@@ -59,9 +59,19 @@ pub open spec fn cpu_and_container_unlocked(u: KernelU, cpu_id: CpuId) -> Kernel
     }
 }
 
-/// Releasing runs while the cpu and its container are held by the cpu.
+/// Releasing runs while the cpu and its container are write-locked by the cpu, the container under a recorded owner; the cpu
+/// may have gone Idle (the exit of a container's root process).
 #[verifier::opaque]
-pub open spec fn container_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool { cpu_and_container_held(old_u, cpu_id) }
+pub open spec fn container_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let container = old_u.ctn_mp.spec_index(cpu.owning_ctn);
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& old_u.cpu_arr.len() == NUM_CPUS
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+    &&& old_u.ctn_mp.dom().contains(cpu.owning_ctn)
+    &&& container.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+    &&& container.write_owner is Some
+}
 
 /// Releasing unlocks the cpu and its container, returns the cpu from its kernel step, and changes nothing else, when the
 /// call's later checks reject it.
