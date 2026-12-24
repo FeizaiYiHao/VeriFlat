@@ -350,7 +350,7 @@ verus! {
         prc_ptr: RwLockProcessPtr, pagetable_ptr: RwLockPageTableRoot, Tracked(thread_lock_perm): Tracked<&LockPerm>,
     )
         requires
-            old(krnl).inv(),
+            old(lctx).cpu_id() == cpu_id, old(krnl).inv(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             old(krnl).thrd_mp.dom().contains(thrd_ptr),
             typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),

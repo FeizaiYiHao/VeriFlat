@@ -18,7 +18,7 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
     Ghost(entry_k): Ghost<KernelK>, Ghost(before_k): Ghost<KernelK>,
 )
     requires
-        entry_k.inv(),
+        old(lctx).cpu_id() == cpu_id, entry_k.inv(),
         entry_k == (KernelK {
             cpu_arr: entry_k.cpu_arr, prc_mp: entry_k.prc_mp, thrd_mp: entry_k.thrd_mp, sched_mp: entry_k.sched_mp, cpu_set_mp: entry_k.cpu_set_mp,
             cpu_offline_mp: entry_k.cpu_offline_mp, ..old(steps).snapshot_k()

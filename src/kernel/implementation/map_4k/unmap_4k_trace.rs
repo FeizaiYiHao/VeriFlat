@@ -13,7 +13,7 @@ pub proof fn unmap_4k_leaf_step_pre_from_k(
     requires
         typed_lock_maps_aligned(krnl, lctx),
         index_valid(NUM_CPUS, cpu_id),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write), lctx.cpu_id() == cpu_id,
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         lctx.pagetable_lock_map().dom().contains(pagetable),
         krnl.prc_mp.dom().contains(prc_ptr),
@@ -74,7 +74,7 @@ pub proof fn unmap_4k_flush_step_pre_from_k(
     requires
         typed_lock_maps_aligned(krnl, lctx),
         index_valid(NUM_CPUS, cpu_id),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write), lctx.cpu_id() == cpu_id,
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         lctx.pagetable_lock_map().dom().contains(pagetable),
         krnl.prc_mp.dom().contains(prc_ptr),
@@ -114,7 +114,7 @@ pub proof fn current_process_tlb_flush_step_pre_from_k(
     ctn_ptr: RwLockContainerPtr,
 )
     requires
-        ctn_ptr == entry.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
+        lctx.cpu_id() == cpu_id, ctn_ptr == entry.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
         snap_u.ctn_mp.dom().contains(ctn_ptr),
         kernel_k_to_kernel_u(*krnl) == (KernelU {
             cpu_tlb: cpu_tlb_to_u(*krnl),
@@ -157,7 +157,7 @@ pub proof fn current_process_tlb_flush_step_pre_from_k(
             let u = snap_u;
             let entry_u = kernel_k_to_kernel_u(*entry);
             let prc_ptr = entry.thrd_mp.spec_index(thrd_ptr).view().owning_prc;
-            &&& u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
             &&& u.thrd_mp.dom().contains(thrd_ptr)
             &&& u.thrd_mp[thrd_ptr] == entry_u.thrd_mp[thrd_ptr]
@@ -254,7 +254,7 @@ pub proof fn current_process_tlb_va_flush_step_from_k(
 pub proof fn current_process_tlb_va_flush_snapshot_pre_from_k(snap: &KernelK, entry: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, pagetable: RwLockPageTableRoot,
     ctn_ptr: RwLockContainerPtr)
     requires
-        snap.inv(),
+        lctx.cpu_id() == cpu_id, snap.inv(),
         entry.inv(),
         typed_lock_maps_aligned(entry, lctx),
         index_valid(NUM_CPUS, cpu_id),
@@ -286,7 +286,7 @@ pub proof fn current_process_tlb_va_flush_snapshot_pre_from_k(snap: &KernelK, en
             let u = kernel_k_to_kernel_u(*snap);
             let entry_u = kernel_k_to_kernel_u(*entry);
             let prc_ptr = entry.thrd_mp.spec_index(thrd_ptr).view().owning_prc;
-            &&& u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
             &&& u.thrd_mp.dom().contains(thrd_ptr)
             &&& u.thrd_mp[thrd_ptr] == entry_u.thrd_mp[thrd_ptr]
@@ -361,7 +361,7 @@ pub proof fn current_process_tlb_va_flush_steps_from_k(steps: Seq<KernelStep>, s
             let entry_u = kernel_k_to_kernel_u(*entry);
             let prc_ptr = entry.thrd_mp.spec_index(thrd_ptr).view().owning_prc;
             &&& current_process_tlb_va_flush_step(old_u, steps[j].new_u, cpu_id, start_va, len, stride_2m)
-            &&& old_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& old_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& old_u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
             &&& old_u.thrd_mp.dom().contains(thrd_ptr)
             &&& old_u.thrd_mp[thrd_ptr] == entry_u.thrd_mp[thrd_ptr]
@@ -390,7 +390,7 @@ pub proof fn current_process_tlb_va_flush_steps_from_k(steps: Seq<KernelStep>, s
 pub proof fn current_process_tlb_flush_snapshot_pre_from_k(snap: &KernelK, entry: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, pagetable: RwLockPageTableRoot,
     ctn_ptr: RwLockContainerPtr)
     requires
-        snap.inv(),
+        lctx.cpu_id() == cpu_id, snap.inv(),
         entry.inv(),
         typed_lock_maps_aligned(entry, lctx),
         index_valid(NUM_CPUS, cpu_id),
@@ -431,7 +431,7 @@ pub proof fn current_process_tlb_flush_snapshot_pre_from_k(snap: &KernelK, entry
             let u = kernel_k_to_kernel_u(*snap);
             let entry_u = kernel_k_to_kernel_u(*entry);
             let prc_ptr = entry.thrd_mp.spec_index(thrd_ptr).view().owning_prc;
-            &&& u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
             &&& u.thrd_mp.dom().contains(thrd_ptr)
             &&& u.thrd_mp[thrd_ptr] == entry_u.thrd_mp[thrd_ptr]
@@ -525,7 +525,7 @@ pub proof fn current_process_tlb_flush_steps_from_k(steps: Seq<KernelStep>, star
             let prc_ptr = entry.thrd_mp.spec_index(thrd_ptr).view().owning_prc;
             let locked = KernelU { ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { cpu_set_lock: old_u.ctn_mp[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..old_u.ctn_mp[ctn_ptr] }), ..old_u };
             &&& steps[j].new_u == locked || kernel_u_cpu_tlb_pcid_flushed(locked, steps[j].new_u, pcid, Some(ctn_ptr))
-            &&& old_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& old_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& old_u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
             &&& old_u.thrd_mp.dom().contains(thrd_ptr)
             &&& old_u.thrd_mp[thrd_ptr] == entry_u.thrd_mp[thrd_ptr]
@@ -607,7 +607,7 @@ pub proof fn unmap_4k_middle_steps_from_tlb_flush(
             let locked = KernelU { ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { cpu_set_lock: old_u.ctn_mp[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..old_u.ctn_mp[ctn_ptr] }), ..old_u };
             &&& steps.view()[j].new_u == locked || kernel_u_cpu_tlb_pcid_flushed(locked, steps.view()[j].new_u, pcid, Some(ctn_ptr))
             &&& !(old_u.ctn_mp[ctn_ptr].cpu_set_lock is WriteLocked)
-            &&& old_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& old_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& old_u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
             &&& old_u.thrd_mp.dom().contains(thrd_ptr)
             &&& old_u.thrd_mp[thrd_ptr] == entry.thrd_mp[thrd_ptr]
@@ -651,7 +651,7 @@ pub proof fn unmap_4k_middle_steps_from_refund(steps: &KernelSteps, before: Seq<
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
             let old_u = steps.view()[j].old_u;
             &&& kernel_u_container_quota_4k_increased(old_u, steps.view()[j].new_u, ctn_ptr)
-            &&& old_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& old_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& old_u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
             &&& old_u.thrd_mp.dom().contains(thrd_ptr)
             &&& old_u.thrd_mp[thrd_ptr].lock_state is WriteLocked
@@ -681,7 +681,7 @@ pub proof fn unmap_4k_thread_refund_middle_steps_from_k(
         steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*post) }),
         typed_lock_maps_aligned(pre, lctx),
         index_valid(NUM_CPUS, cpu_id),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write), lctx.cpu_id() == cpu_id,
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         lctx.pagetable_lock_map().dom().contains(pagetable),
         pre.prc_mp.dom().contains(prc_ptr),
@@ -724,7 +724,7 @@ pub proof fn unmap_4k_leaf_middle_steps_from_k(
     thrd_ptr: RwLockThreadPtr, pagetable: RwLockPageTableRoot, range: VaRange4k, unmapped: usize, va: VAddr,
 )
     requires
-        process_objects_wf(post.prc_mp),
+        lctx.cpu_id() == cpu_id, process_objects_wf(post.prc_mp),
         0 <= start <= before.len(),
         forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_middle_step(before[j], cpu_id),
         steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*post) }),
@@ -781,7 +781,7 @@ pub proof fn unmap_4k_tlb_flush_middle_steps_from_k(
     ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, pcid: Pcid, range: VaRange4k,
 )
     requires
-        0 <= start <= before.len() <= steps.view().len(),
+        lctx.cpu_id() == cpu_id, 0 <= start <= before.len() <= steps.view().len(),
         forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_middle_step(before[j], cpu_id),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         typed_lock_maps_aligned(entry, lctx),
@@ -805,7 +805,7 @@ pub proof fn unmap_4k_tlb_flush_middle_steps_from_k(
             let locked = KernelU { ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { cpu_set_lock: old_u.ctn_mp[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..old_u.ctn_mp[ctn_ptr] }), ..old_u };
             &&& steps.view()[j].new_u == locked || kernel_u_cpu_tlb_pcid_flushed(locked, steps.view()[j].new_u, pcid, Some(ctn_ptr))
             &&& !(old_u.ctn_mp[ctn_ptr].cpu_set_lock is WriteLocked)
-            &&& old_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& old_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& old_u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
             &&& old_u.thrd_mp.dom().contains(thrd_ptr)
             &&& old_u.thrd_mp[thrd_ptr] == entry_u.thrd_mp[thrd_ptr]
@@ -840,7 +840,7 @@ pub proof fn unmap_4k_middle_steps_from_tlb_va_flush(
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
             let old_u = steps.view()[j].old_u;
             &&& current_process_tlb_va_flush_step(old_u, steps.view()[j].new_u, cpu_id, range.start, range.len, false)
-            &&& old_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& old_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& old_u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
             &&& old_u.thrd_mp.dom().contains(thrd_ptr)
             &&& old_u.thrd_mp[thrd_ptr] == entry.thrd_mp[thrd_ptr]
@@ -865,7 +865,7 @@ pub proof fn unmap_4k_tlb_va_flush_middle_steps_from_k(
     ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, pcid: Pcid, range: VaRange4k,
 )
     requires
-        0 <= start <= before.len() <= steps.view().len(),
+        lctx.cpu_id() == cpu_id, 0 <= start <= before.len() <= steps.view().len(),
         forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_middle_step(before[j], cpu_id),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         typed_lock_maps_aligned(entry, lctx),
@@ -887,7 +887,7 @@ pub proof fn unmap_4k_tlb_va_flush_middle_steps_from_k(
             let old_u = steps.view()[j].old_u;
             let entry_u = kernel_k_to_kernel_u(*entry);
             &&& current_process_tlb_va_flush_step(old_u, steps.view()[j].new_u, cpu_id, range.start, range.len, false)
-            &&& old_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& old_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& old_u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
             &&& old_u.thrd_mp.dom().contains(thrd_ptr)
             &&& old_u.thrd_mp[thrd_ptr] == entry_u.thrd_mp[thrd_ptr]
@@ -913,7 +913,7 @@ pub proof fn unmap_4k_flushed_middle_steps_from_k(
     thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, pcid: Pcid, range: VaRange4k,
 )
     requires
-        0 <= start <= before.len(),
+        lctx.cpu_id() == cpu_id, 0 <= start <= before.len(),
         forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_middle_step(before[j], cpu_id),
         steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*snap), new_u: kernel_k_to_kernel_u(*post) }),
         pre.inv(),

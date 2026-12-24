@@ -116,7 +116,7 @@ pub(super) proof fn cpu_offline_check_go_off_step_from_u(snap: &KernelK, post: K
             let old_u = kernel_k_to_kernel_u(*snap);
             let cpu = old_u.cpu_arr[cpu_id as int];
             &&& index_valid(NUM_CPUS, cpu_id)
-            &&& cpu.lock_state is WriteLocked
+            &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& !(cpu.state is Off)
             &&& old_u.ctn_mp.dom().contains(cpu.owning_ctn)
             &&& old_u.ctn_mp[cpu.owning_ctn].cpu_set_lock is Unlocked

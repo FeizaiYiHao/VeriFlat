@@ -133,7 +133,7 @@ pub(super) proof fn unmap_4k_exit_step_from_u(
             let thread = pre.thrd_mp.spec_index(thrd_ptr);
             let process = pre.prc_mp.spec_index(prc_ptr);
             let progress = thread.syscall_progress->Some_0;
-            &&& pre.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& pre.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
             &&& pre.thrd_mp.dom().contains(thrd_ptr)
             &&& thread.lock_state is WriteLocked

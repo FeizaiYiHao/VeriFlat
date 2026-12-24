@@ -419,7 +419,7 @@ pub proof fn share_4k_write_held_implies_share_4k_locked_and_objects_projected(k
     requires
         typed_lock_maps_aligned(krnl, lctx),
         index_valid(NUM_CPUS, cpu_id),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write), lctx.cpu_id() == cpu_id,
         krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some,
         typed_lock_map_contains_mode(lctx.thread_lock_map(), krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0, TypedLockMode::Write),
         krnl.thrd_mp.spec_index(krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().syscall_progress.view() matches Some(SyscallProgress::Share4k { .. }),
