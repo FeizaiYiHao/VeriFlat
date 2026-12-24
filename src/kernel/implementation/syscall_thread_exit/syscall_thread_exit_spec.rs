@@ -52,7 +52,7 @@ pub open spec fn thread_exit_enter_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
     }
     &&& {
         ||| {
-            &&& if root { cpu.lock_state == held && cpu.op is InStep && old_u.ctn_mp.spec_index(ctn_ptr).lock_state == held } else { cpu.lock_state is Unlocked }
+            &&& if root { cpu_and_container_held(old_u, cpu_id) && cpu.op is InStep } else { cpu.lock_state is Unlocked }
             &&& process.lock_state is Unlocked
             &&& thread.lock_state is Unlocked
             &&& thread.caller is Some ==> caller_thread.lock_state is Unlocked
@@ -60,7 +60,7 @@ pub open spec fn thread_exit_enter_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
         ||| {
             &&& cpu.lock_state == held
             &&& cpu.op is InStep
-            &&& root ==> old_u.ctn_mp.spec_index(ctn_ptr).lock_state == held
+            &&& root ==> cpu_and_container_held(old_u, cpu_id)
             &&& process.lock_state == held
             &&& thread.lock_state == held
             &&& thread.caller is Some

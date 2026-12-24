@@ -167,6 +167,7 @@ pub(super) proof fn thread_exit_enter_step_pre_from_k(
 {
     kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); kernel_container_projection_at(krnl, ctn_ptr); kernel_process_projection_at(krnl, prc_ptr);
     if let Some(caller_ptr) = caller { kernel_thread_projection_at(krnl, caller_ptr); }
+    if krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 { kernel_cpu_and_container_held_implies_u_cpu_and_container_held(krnl, cpu_id, ctn_ptr); }
     reveal(thread_exit_enter_step_pre);
     if held {
         let u = kernel_k_to_kernel_u(*krnl);
