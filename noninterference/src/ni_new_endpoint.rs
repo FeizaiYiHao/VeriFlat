@@ -21,8 +21,8 @@ pub open spec fn new_endpoint_peer_objects_agree(label: StepLabel, u1: KernelU, 
     }
 }
 
-/// Entering endpoint creation on a cpu of `a` locks only the running thread with its process and
-/// container, all of `a`, so it leaves the view of `b` unchanged.
+/// Entering endpoint creation on a cpu of `a`, which holds itself and its container, locks only the running thread with its
+/// process, both of `a`, so it leaves the view of `b` unchanged.
 pub proof fn new_endpoint_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
@@ -37,13 +37,9 @@ pub proof fn new_endpoint_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: 
 #[verifier::opaque]
 pub open spec fn new_endpoint_enter_post_view(v: DomainView, cpu_id: CpuId, slot: EndpointIdx) -> DomainView {
     let cpu = v.cpus[cpu_id as int]->Some_0;
-    let (ctn_ptr, prc_ptr, thrd_ptr) = (cpu.owning_ctn, cpu.current_prc->Some_0, cpu.current_thrd->Some_0);
+    let (prc_ptr, thrd_ptr) = (cpu.current_prc->Some_0, cpu.current_thrd->Some_0);
     let locked = LockStateU::WriteLocked { writer: cpu_id };
     DomainView {
-        cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: locked, op: CpuOpState::InStep, ..cpu })),
-        containers: v.containers.insert(ctn_ptr, ContainerU {
-            lock_state: locked, write_owner: Some(LockOwnerId::Some(v.processes[prc_ptr].depth)), ..v.containers[ctn_ptr]
-        }),
         processes: v.processes.insert(prc_ptr, ProcessU { lock_state: locked, ..v.processes[prc_ptr] }),
         threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: locked, syscall_progress: Some(SyscallProgress::NewEndpoint { edp_idx: slot }), ..v.threads[thrd_ptr] }), ..v
     }
@@ -99,7 +95,7 @@ pub proof fn new_endpoint_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id:
 }
 
 /// Finishing endpoint creation on a cpu of `a` adds a fresh endpoint of `a` held only by the running
-/// thread, so it leaves the view of `b` unchanged.
+/// thread and releases its process and thread, so it leaves the view of `b` unchanged.
 pub proof fn new_endpoint_finish_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
@@ -122,10 +118,7 @@ pub open spec fn new_endpoint_finish_post_view(v: DomainView, cpu_id: CpuId, cho
         owning_ctn: ctn_ptr, being_killed: false,
     };
     DomainView {
-        cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu })),
-        containers: v.containers.insert(ctn_ptr, ContainerU {
-            lock_state: LockStateU::Unlocked, write_owner: None, owned_edps: v.containers[ctn_ptr].owned_edps.insert(ep_ptr), ..v.containers[ctn_ptr]
-        }),
+        containers: v.containers.insert(ctn_ptr, ContainerU { owned_edps: v.containers[ctn_ptr].owned_edps.insert(ep_ptr), ..v.containers[ctn_ptr] }),
         processes: v.processes.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..v.processes[prc_ptr] }),
         threads: v.threads.insert(thrd_ptr, ThreadU {
             lock_state: LockStateU::Unlocked, quota_4k: (thread.quota_4k as int - 1) as usize, edp_descriptors: thread.edp_descriptors.update(ep_idx as int, Some(ep_ptr)),
@@ -186,23 +179,32 @@ pub proof fn new_endpoint_finish_step_iso(old_u: KernelU, new_u: KernelU, cpu_id
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
 
-/// The endpoint creation result of a running cpu of `b` reads only the view of `b`.
-pub proof fn new_endpoint_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, b: RwLockContainerPtr)
+/// The endpoint creation result of a running cpu of `b` reads only the view of `b` at entry (`u1`) and in the state its second
+/// section starts from (`m1`), where the cpu still runs the same thread of the same process and container.
+pub proof fn new_endpoint_syscall_result_oc(u1: KernelU, m1: KernelU, u2: KernelU, m2: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, b: RwLockContainerPtr)
     requires
-        kernel_u_ownership_wf(u1),
-        steps_in_domain(u1, cpu_id, b),
-        u1.cpu_arr[cpu_id as int].state is Running,
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(m1),
+        steps_in_domain(u1, cpu_id, b), steps_in_domain(m1, cpu_id, b),
+        u1.cpu_arr[cpu_id as int].state is Running, m1.cpu_arr[cpu_id as int].state is Running,
+        m1.cpu_arr[cpu_id as int].owning_ctn == u1.cpu_arr[cpu_id as int].owning_ctn,
+        m1.cpu_arr[cpu_id as int].current_prc == u1.cpu_arr[cpu_id as int].current_prc,
+        m1.cpu_arr[cpu_id as int].current_thrd == u1.cpu_arr[cpu_id as int].current_thrd,
         domain_view(u1, b) =~~= domain_view(u2, b),
-    ensures new_endpoint_syscall_result(u1, cpu_id, ep_idx) == new_endpoint_syscall_result(u2, cpu_id, ep_idx),
+        domain_view(m1, b) =~~= domain_view(m2, b),
+    ensures new_endpoint_syscall_result(u1, m1, cpu_id, ep_idx) == new_endpoint_syscall_result(u2, m2, cpu_id, ep_idx),
 {
     assert({
         let v1 = domain_view(u1, b);
         let v2 = domain_view(u2, b);
+        let w1 = domain_view(m1, b);
+        let w2 = domain_view(m2, b);
         let cpu = u1.cpu_arr[cpu_id as int];
         &&& v1.cpus[cpu_id as int] == Some(cpu)
         &&& v1.containers.dom().contains(cpu.owning_ctn) && v1.containers[cpu.owning_ctn] == v2.containers[cpu.owning_ctn]
         &&& v1.processes.dom().contains(cpu.current_prc->Some_0) && v1.processes[cpu.current_prc->Some_0] == v2.processes[cpu.current_prc->Some_0]
-        &&& v1.threads.dom().contains(cpu.current_thrd->Some_0) && v1.threads[cpu.current_thrd->Some_0] == v2.threads[cpu.current_thrd->Some_0]
+        &&& w1.containers.dom().contains(cpu.owning_ctn) && w1.containers[cpu.owning_ctn] == w2.containers[cpu.owning_ctn]
+        &&& w1.processes.dom().contains(cpu.current_prc->Some_0) && w1.processes[cpu.current_prc->Some_0] == w2.processes[cpu.current_prc->Some_0]
+        &&& w1.threads.dom().contains(cpu.current_thrd->Some_0) && w1.threads[cpu.current_thrd->Some_0] == w2.threads[cpu.current_thrd->Some_0]
     }) by { reveal(kernel_u_cpu_ownership_wf); };
 }
 } // verus!
