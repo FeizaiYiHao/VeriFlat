@@ -1,6 +1,6 @@
 //! Round 5: the closed world of every syscall covered so far, and its two properties for a cpu inside a syscall: it is
 //! never blocked (`world_inv_implies_never_blocked`), and it leaves within the per-call bound of its own steps
-//! (`world_inv_conformant_fair_implies_leaves_within_call_bound`). Adding a syscall family means one file with its labels,
+//! (`world_quiescent_conformant_fair_implies_leaves_within_call_bound`). Adding a syscall family means one file with its labels,
 //! inside predicate, frame lemmas, call traces, and bound, plus one line in each dispatch below. The 1G, PCI BAR, 2M,
 //! IOMMU, and `unmap_caller_4k` families joined in the integration round of 2026-11-30, `new_container` in round 25 (in
 //! `in_world` since round 28).
@@ -62,10 +62,10 @@ pub open spec fn world_label(l: StepLabel) -> bool {
     ||| schedule_label(l) // schedule, rebalance_pull, rebalance_orphan_pull
     ||| split_merge_label(l) // split_2m, merge_2m
     ||| env_label(l) // trap entry, return, and divert, register changes, TLB and context-cache fills
-    ||| kill_label(l) // kill_process, its five killed-thread reclaim steps included; kill_container's process steps
+    ||| kill_label(l) // kill_process, its eight killed-thread reclaim steps included; kill_container's process steps
     ||| kc_label(l) // kill_container's own steps
     ||| new_process_label(l) // new_process, new_process_with_endpoint, new_process_with_iommu_and_endpoint
-    ||| exit_label(l) // thread_exit, its five killed-thread reclaim steps included
+    ||| exit_label(l) // thread_exit (no killed-thread reclaim steps since round 36)
     ||| offline_label(l) // cpu_offline_check
     ||| ipc_label(l) // ordinary IPC: block and rendezvous, PCI payload included
     ||| call_reply_label(l) // call, page-fault entry, receive_call, reply_and_receive and reply to a live caller, set_pager (caller_pcid records no step)
@@ -953,8 +953,8 @@ pub proof fn world_quiescent_behavior_implies_exit_never_blocked(b: Execution<Sn
     exit_holds_wanted_free_implies_enabled(b(k).u, c);
 }
 
-/// Property (a) for the killed-thread reclaim chain of `kill_process` and `thread_exit` over a behaviour from a quiescent
-/// start: a cpu that may reclaim (inside a kill away from its own process, or inside an exit at its descriptor stage) and
+/// Property (a) for the killed-thread reclaim steps of a kill (`thread_exit` has none since round 36) over a behaviour from
+/// a quiescent start: a cpu that may reclaim (inside a kill that walks processes, away from its own process) and
 /// write-holds a killed thread of the container it reclaims in that no process lists, whose wanted objects are free, has an
 /// enabled reclaim step.
 pub proof fn world_quiescent_behavior_implies_reclaim_never_blocked(b: Execution<Snap>, k: nat, c: CpuId, t: RwLockThreadPtr)

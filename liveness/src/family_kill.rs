@@ -15,7 +15,8 @@ use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_sp
 use veriflat_syscall_kill_process::syscall_kill_container::syscall_kill_container_spec::*;
 
 verus! {
-/// The labels of `kill_process` in the world, the five killed-thread reclaim steps included (round 24).
+/// The labels of `kill_process` in the world, also taken by a container kill that walks processes, its eight killed-thread
+/// reclaim steps (`kill_reclaim_label`) included.
 pub open spec fn kill_label(l: StepLabel) -> bool {
     ||| l is KillProcessEnter || l is KillProcessMarkChild || l is KillProcessDangling || l is KillProcessMarkThread
     ||| l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint || l is KillProcessMarkCpu || l is KillProcessCpuToIdle || l is KillProcessZombieVictim

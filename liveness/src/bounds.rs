@@ -1,19 +1,19 @@
-//! Per-call step bounds for `syscall_thread_exit`, `syscall_kill_process`, and the BAR map and unmap syscalls.
+//! Per-call step bounds for `syscall_thread_exit`, `syscall_kill_process`, the BAR map and unmap syscalls, and the length
+//! split of `syscall_kill_container`.
 //!
 //! The BAR syscalls (`syscall_map_pci_bar_4k`, `_2m`, `syscall_unmap_pci_bar_4k`, `_2m`) are not in the world; their
 //! complete trace specs bound their length, which the theorems read out.
 //!
-//! `thread_exit` (round 13): the trace spec carries the bound its exec contract fixes at entry,
-//! `thread_exit_step_bound(k, cpu_id) = process_tables_step_bound() + 39 + 34 * thread_exit_entry_call_depth(k, cpu_id)`,
-//! so the theorem only reads it out.
+//! `thread_exit` (round 13): the trace spec carries the bound its exec contract states, the constant
+//! `thread_exit_step_bound() = process_tables_step_bound() + 40`, so the theorem only reads it out.
 //!
 //! `kill_process`: the table-phase steps are bounded by the kernel relative to the retired targets; the other steps stay
 //! relative to the trace.
 //!
-//! Round 24: the killed-thread reclaim steps of both calls are world labels. Each is a middle step of its call's partial
-//! trace (`kill_reclaim_step_implies_middle_step`, `exit_reclaim_step_implies_middle_step`), so the bounds above count it:
-//! within `thread_exit_step_bound`, whose `34 * thread_exit_entry_call_depth` part pays for the chain of killed callers the
-//! exiting thread takes over, and within `kill_process_other_count` (or the table-phase count) for a kill.
+//! Round 24: the killed-thread reclaim steps are world labels. Each reclaim step of a kill is a middle step of its partial
+//! trace (`kill_reclaim_step_implies_middle_step`), so the bound above counts it within `kill_process_other_count` (or the
+//! table-phase count). Since round 36 `thread_exit` has no reclaim labels, so `exit_reclaim_step_implies_middle_step` holds
+//! vacuously.
 use vstd::prelude::*;
 use crate::*;
 use veriflat_syscall_thread_exit::syscall_thread_exit::syscall_thread_exit_spec::*;
@@ -30,8 +30,8 @@ verus! {
 // ---------------------------------------------------------------------------------------------------------------------
 // thread_exit.
 
-/// Per-call bound of `syscall_thread_exit`: its complete trace records at most the bound its exec contract fixes at entry,
-/// `thread_exit_step_bound(*old(krnl), cpu_id)`, whether or not the thread exits.
+/// Per-call bound of `syscall_thread_exit`: its complete trace records at most the bound its exec contract states,
+/// `thread_exit_step_bound()`, whether or not the thread exits.
 pub proof fn thread_exit_syscall_trace_implies_len_bounded(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, c: CpuId, bound: nat)
     requires thread_exit_syscall_trace(trace, pre, post, c, bound),
     ensures trace.len() <= bound,

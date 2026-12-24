@@ -181,7 +181,7 @@
 //! its lock-allocator step. `new_process_share_pcid` (syscall 74) joins the world with process creation: its enter step
 //! (`NewProcessSharePcidEnter`) records the caller's PCID, and its publish, share, and finish steps are those of
 //! `new_process`; `NewProcessCall` selects it with `share_pcid`, bounded by the same `4 * len + 3`.
-//! Round 36 (kernel 65953c5ef, empty-tombstone kill): a dead thread keeps no descriptors and no caller and is freed in one step
+//! Round 36 (kernel fbe73be3b, empty-tombstone kill): a dead thread keeps no descriptors and no caller and is freed in one step
 //! by whoever reaches it. The kill walks a first thread waiting for its reply by write-locking it, dropping its descriptors
 //! one per step (`KillProcessWaiting*`), and cutting it loose alone, waking its live caller, or freeing its dead caller
 //! (`KillProcessDangling`, `KillProcessDanglingCallerWoken`, `KillProcessDanglingCallerFreed`, after `KillProcessLockDeadCaller`
@@ -189,12 +189,12 @@
 //! `kill_enabled` covers each case. `reclaim_thread_kept` admits the waiting thread write-locked, so those steps and the
 //! killed-thread dead-caller lock and free have the `reclaim` frame. The dead-caller reply path is a lock step and a free
 //! (`family_reply_dangling`, at most two steps), `thread_exit` frees a dead caller inside its entry and has no reclaim labels,
-//! and `world_post_allowed` gains `reply_waiters_idle` (G41; G40 and G42 closed by b2a81baaa's texts). The held-cpu exit entry
-//! (`ThreadExitEnterHeld`, `ThreadExitDanglingCallerLocked`) stays out of the world.
-//! Round 37 (kernel e298a4e3e, G41; stronger form 5108a9ccd): `Thread::inv` states that only a running thread records
-//! progress, so a thread waiting for its reply records none, and `kernel_u_ownership_wf` carries it as
-//! `kernel_u_progress_only_running_wf`, so `reply_waiters_idle` leaves `world_post_allowed`.
-//! Round 38 (container lock as its own step): `new_endpoint`, the container quota moves, the child hotplug requests and
+//! and `world_post_allowed` gains `reply_waiters_idle` (G41; G40 and G42 closed by the step texts of fbe73be3b). The held-cpu
+//! exit entry (`ThreadExitEnterHeld`, `ThreadExitDanglingCallerLocked`) stays out of the world.
+//! Round 37 (kernel 96163b2f9, G41): `Thread::inv` states that only a running thread records progress, so a thread waiting
+//! for its reply records none, and `kernel_u_ownership_wf` carries it as `kernel_u_progress_only_running_wf`, so
+//! `reply_waiters_idle` leaves `world_post_allowed`.
+//! Round 38 (kernel c6d56db24, container lock as its own step): `new_endpoint`, the container quota moves, the child hotplug requests and
 //! `iommu_unmap_4k` open with the container lock step (`ContainerLock`), which write-locks the cpu and its container, and
 //! close, when nothing else closes them, with the release step (`ContainerRelease`); both are pilot labels. Between the two
 //! a cpu holds its cpu and nothing of its running thread (`in_container_hold`, inside as the offline check's window is).
@@ -204,7 +204,7 @@
 //! release theorems and the contention counts are stated for it, and theorem (c) assumes no container lock step of a
 //! shallower process. U lets a cpu inside another call take these steps only from an idle running thread: the steps' pres
 //! say the cpu does not write-hold it, and a thread with progress is write-held by its own cpu (`held_label_step_implies_thread_idle`).
-//! Round 39 (draft `cpu-mark-contract`, the cpu kill mark at commit points): the kill forces a running victim's cpu to idle
+//! Round 39 (kernel c6d56db24, the cpu kill mark at commit points): the kill forces a running victim's cpu to idle
 //! in two steps, `KillProcessMarkCpu` (write-lock and mark the cpu) and `KillProcessCpuToIdle` (unmark, idle, release), and
 //! the cpu stays write-held by the killer and marked between them while it runs the victim outside a kernel step and takes
 //! trap and register events. `kill_label` lists the mark step; a running victim's wanted cpu is unlocked or write-held by its
@@ -212,8 +212,8 @@
 //! write-held by another is the marked cpu of a running victim (`victim_cpus_held`, part of `world_inv`), stepped only by its
 //! environment events (`victim_env_frame`) and its killer's two steps, which `others_kept` and `kill_d_frame` exempt and
 //! `cpu_frame` / `cpu_locks_frame` describe. Hypothesis (1) counts a would-pull-nothing orphan tick only while the cpu is
-//! unmarked (S3). Open: the scheduling proof's served-shard cpu is unmarked only by `stuck_ctx_implies_shard_cpu_unmarked`,
-//! unproved (see there; proposed S3').
+//! unmarked (S3); the scheduling proof's served-shard cpu is unmarked by `stuck_ctx_implies_shard_cpu_unmarked` (a marked cpu
+//! runs a marked thread, `kc_marks_ok`, which (3b) excludes).
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

@@ -1,6 +1,6 @@
-//! Round 24 (killed-thread reclaim): a cpu inside `kill_process` (away from its own process) or inside `thread_exit` (at its
-//! descriptor stage) that write-holds a killed thread of the container it reclaims in has an enabled reclaim step for that
-//! thread once the objects the step needs are free (`reclaim_wanted_free`). The shape some reclaim step accepts (a last
+//! Round 24 (killed-thread reclaim): a cpu inside a kill that walks processes (away from its own process) that write-holds a
+//! killed thread of the container it reclaims in has an enabled reclaim step for that thread once the objects the step needs
+//! are free (`reclaim_wanted_free`). Until round 36 an exiting cpu at its descriptor stage reclaimed too. The shape some reclaim step accepts (a last
 //! reference has no waiters, a caller waits on the thread, a thread without a caller has no callee) follows from
 //! `kernel_u_endpoint_waiter_holds_wf` and `kernel_u_thread_caller_wf` (G32 to G34, closed). The step is the kernel's order
 //! for one thread: its lowest descriptor first (dropped while another descriptor holds the endpoint, released with the
@@ -14,7 +14,7 @@ use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_sp
 use veriflat_syscall_thread_exit::syscall_thread_exit::syscall_thread_exit_spec::*;
 
 verus! {
-/// The twelve killed-thread reclaim labels.
+/// The killed-thread reclaim labels: the eight of the kill (`exit_reclaim_label` holds none).
 pub open spec fn reclaim_label(l: StepLabel) -> bool { kill_reclaim_label(l) || exit_reclaim_label(l) }
 
 /// `c` may take reclaim steps: it is inside a kill away from its own process.

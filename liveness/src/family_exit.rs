@@ -13,7 +13,7 @@ use veriflat_syscall_thread_exit::syscall_thread_exit::syscall_thread_exit_spec:
 use veriflat_map_4k::current_process_tlb_flush_step;
 
 verus! {
-/// The `thread_exit` steps in the world, the five killed-thread reclaim steps included (round 24).
+/// The `thread_exit` steps in the world; the exit has no killed-thread reclaim steps since round 36 (`exit_reclaim_label`).
 pub open spec fn exit_label(l: StepLabel) -> bool {
     ||| l is ThreadExitEnter || l is ThreadExitDrop || l is ThreadExitRelease || l is ThreadExitLockTable || l is ThreadExitTableHidden
     ||| l is ThreadExitTlbFlush || l is ThreadExitFlushed || l is ThreadExitUnown || l is ThreadExitIommuLeaf || l is ThreadExitRefund || l is ThreadExitQuota
