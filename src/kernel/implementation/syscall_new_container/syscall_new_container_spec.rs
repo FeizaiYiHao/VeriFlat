@@ -7,22 +7,26 @@ use veriflat_kernel_core::kernel_u_new_thread_changed;
 use crate::kernel::kernel_step_spec::kernel_u_new_thread_changed;
 
 verus! {
-/// The result of `syscall_new_container` from the state at entry, in the implementation's check order: malformed
-/// arguments or funding, a cpu no longer Running or marked by a killer, a killed parent container, a parent write-held
-/// by a live owner below the running process's depth, a zombie parent container, a parent at the maximum tree depth, a
-/// killed process or caller, an empty `edp_idx` descriptor, too little caller 4K or 2M quota, a source range
-/// below the first user L4 index or with a page that has no present 4K RAM leaf, and a transfer cpu that the parent
-/// container does not own or that is not Off. `Success` stands for `SuccessThreeUsize`, whose fresh container, process,
-/// and thread pointers the state does not determine.
+/// The result of `syscall_new_container`, in the implementation's check order: from the state at entry `pre`, malformed
+/// arguments or funding, a cpu no longer Running or marked by a killer, a killed parent container, and a parent write-held
+/// by a live owner below the running process's depth; from `mid`, the state the call's second section starts from once its
+/// container lock step holds the parent, a zombie parent container, a parent at the maximum tree depth, a killed process or
+/// caller, an empty `edp_idx` descriptor, too little caller 4K or 2M quota, a source range below the first user L4 index or
+/// with a page that has no present 4K RAM leaf, and a transfer cpu that the parent container does not own or that is not
+/// Off. `Success` stands for `SuccessThreeUsize`, whose fresh container, process, and thread pointers the state does not
+/// determine.
 pub open spec fn new_container_syscall_result(
-    pre: KernelU, cpu_id: CpuId, va: VAddr, len: usize, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, edp_idx: Option<EndpointIdx>,
+    pre: KernelU, mid: KernelU, cpu_id: CpuId, va: VAddr, len: usize, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, edp_idx: Option<EndpointIdx>,
 ) -> RetValueType {
     let cpu = pre.cpu_arr.spec_index(cpu_id as int);
     let thread = pre.thrd_mp.spec_index(cpu.current_thrd->Some_0);
     let parent_container = pre.ctn_mp.spec_index(thread.owning_ctn);
     let process = pre.prc_mp.spec_index(thread.owning_prc);
-    let mapping = process.pt->Some_0.mapping_4k;
-    let transfer = pre.cpu_arr.spec_index(transfer_cpu_id as int);
+    let mid_thread = mid.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let held_container = mid.ctn_mp.spec_index(thread.owning_ctn);
+    let mid_process = mid.prc_mp.spec_index(thread.owning_prc);
+    let mapping = mid_process.pt->Some_0.mapping_4k;
+    let transfer = mid.cpu_arr.spec_index(transfer_cpu_id as int);
     let va_range = spec_va_range_4k(va, len);
     // The child costs nine 4K pages (its three allocators, scheduler, cpu set, root process, page-table object, L4 page, and
     // first thread) and two 2M pages (the container and its PCID allocator); each shared page may add three directory pages.
@@ -32,13 +36,13 @@ pub open spec fn new_container_syscall_result(
     } else if !(cpu.state is Running) || cpu.being_killed { RetValueType::CpuIdle }
     else if parent_container.being_killed { RetValueType::ErrorContainerKilled }
     else if parent_container.write_owner is Some && parent_container.write_owner->Some_0 < LockOwnerId::Some(process.depth) { RetValueType::ErrorContainerLockOrderConflict }
-    else if parent_container.zombie { RetValueType::ErrorContainerZombie }
-    else if parent_container.depth >= MAX_CONTAINER_TREE_DEPTH { RetValueType::Error }
-    else if process.being_killed { RetValueType::ErrorProcessKilled }
-    else if thread.being_killed { RetValueType::ErrorThreadKilled }
-    else if edp_idx is Some && thread.edp_descriptors.spec_index(edp_idx->Some_0 as int) is None { RetValueType::Error }
-    else if thread.quota_4k < 9 + funding + 3 * len || thread.quota_2m < 2 { RetValueType::ErrorNoQuota }
-    else if !(user_va_range(pre, va_range) && forall|j: int| #![trigger va_range.view().spec_index(j)] 0 <= j < len ==> mapping.dom().contains(va_range.view().spec_index(j)) && !mapping.spec_index(va_range.view().spec_index(j)).is_io) {
+    else if held_container.zombie { RetValueType::ErrorContainerZombie }
+    else if held_container.depth >= MAX_CONTAINER_TREE_DEPTH { RetValueType::Error }
+    else if mid_process.being_killed { RetValueType::ErrorProcessKilled }
+    else if mid_thread.being_killed { RetValueType::ErrorThreadKilled }
+    else if edp_idx is Some && mid_thread.edp_descriptors.spec_index(edp_idx->Some_0 as int) is None { RetValueType::Error }
+    else if mid_thread.quota_4k < 9 + funding + 3 * len || mid_thread.quota_2m < 2 { RetValueType::ErrorNoQuota }
+    else if !(user_va_range(mid, va_range) && forall|j: int| #![trigger va_range.view().spec_index(j)] 0 <= j < len ==> mapping.dom().contains(va_range.view().spec_index(j)) && !mapping.spec_index(va_range.view().spec_index(j)).is_io) {
         RetValueType::Error
     }
     else if transfer.owning_ctn != thread.owning_ctn { RetValueType::ErrorIpcCpuOwnerMismatch }
@@ -50,9 +54,9 @@ pub open spec fn new_container_syscall_result(
 /// maximum container depth; the thread has no syscall in progress; `range` is a nonempty well-formed user
 /// range whose every page the process maps as a 4K RAM leaf; `process_quota <= funding`, and the thread's quotas pay
 /// for the child's pages, `funding`, and three directory pages per shared page; `transfer_cpu_id` is an
-/// Off cpu of the container; a present `edp_idx` names a live descriptor. The cpu, the container
-/// and its cpu set, the process, the thread, and that endpoint are unlocked, and the page table is not
-/// write-locked and its existing windows over `range` are unlocked.
+/// Off cpu of the container; a present `edp_idx` names a live descriptor. The cpu and the container are held by the cpu
+/// since the container lock step; the container's cpu set, the process, the thread, and that endpoint are unlocked, and the
+/// page table is not write-locked and its existing windows over `range` are unlocked.
 #[verifier::opaque]
 pub open spec fn new_container_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, edp_idx: Option<EndpointIdx>) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
@@ -63,10 +67,11 @@ pub open spec fn new_container_enter_step_pre(old_u: KernelU, cpu_id: CpuId, ran
     let transfer = old_u.cpu_arr.spec_index(transfer_cpu_id as int);
     let edp_ptr = thread.edp_descriptors.spec_index(edp_idx->Some_0 as int)->Some_0;
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
-    &&& cpu.lock_state is Unlocked
+    &&& cpu_and_container_held(old_u, cpu_id)
+    &&& cpu.op is InStep
     &&& thread.lock_state is Unlocked
+    &&& thread.owning_ctn == cpu.owning_ctn
     &&& old_u.ctn_mp.dom().contains(thread.owning_ctn)
-    &&& container.lock_state is Unlocked
     &&& container.cpu_set_lock is Unlocked
     &&& !container.being_killed
     &&& !container.zombie
@@ -95,9 +100,9 @@ pub open spec fn new_container_enter_step_pre(old_u: KernelU, cpu_id: CpuId, ran
     }
 }
 
-/// Entering write-locks the cpu, the container (with the process's depth as its write owner) and its cpu set, the
-/// process, the thread, and the endpoint at `edp_idx`, read-locks the process's page table, write-locks its
-/// existing windows over `range`, and records the call's arguments in the thread's progress.
+/// Entering write-locks the container's cpu set, the process, the thread, and the endpoint at `edp_idx`, read-locks the
+/// process's page table, write-locks its existing windows over `range`, and records the call's arguments in the thread's
+/// progress.
 #[verifier::opaque]
 pub open spec fn new_container_enter_step(
     old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>,
@@ -109,10 +114,7 @@ pub open spec fn new_container_enter_step(
     let pagetable = process.pt->Some_0;
     let progress = SyscallProgress::NewContainer(NewContainerProgress { range, funding, prc_quota: process_quota, transfer_cpu_id, regs, uses_fp, edp_idx, child_ctn: None });
     new_u == (KernelU {
-        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
-        ctn_mp: old_u.ctn_mp.insert(thread.owning_ctn, ContainerU {
-            lock_state: LockStateU::WriteLocked { writer: cpu_id }, write_owner: Some(LockOwnerId::Some(process.depth)), cpu_set_lock: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.ctn_mp.spec_index(thread.owning_ctn)
-        }),
+        ctn_mp: old_u.ctn_mp.insert(thread.owning_ctn, ContainerU { cpu_set_lock: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.ctn_mp.spec_index(thread.owning_ctn) }),
         prc_mp: old_u.prc_mp.insert(thread.owning_prc, ProcessU {
             lock_state: LockStateU::WriteLocked { writer: cpu_id }, pt: Some(PageTableU {
                 lock_state: pagetable.lock_state.with_reader(cpu_id), pt_window_locks: pagetable_window_locks_after_locking_range(pagetable.pt_window_locks, range, cpu_id),
@@ -219,16 +221,15 @@ pub open spec fn new_container_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> b
     }
 }
 
-/// The last step creates the root process's first thread with the recorded registers and endpoint,
-/// clears the caller's progress, and releases every retained observable lock, including the windows over the recorded
-/// range of the parent's and the root process's page tables, and the caller's read hold on the parent's page table.
+/// The finish step creates the root process's first thread with the recorded registers and endpoint, clears the caller's
+/// progress, and releases every retained observable lock but the cpu and the two containers, including the windows over the
+/// recorded range of the parent's and the root process's page tables, and the caller's read hold on the parent's page table.
 #[verifier::opaque]
 pub open spec fn new_container_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
     let thrd_ptr = cpu.current_thrd->Some_0;
     let thread = old_u.thrd_mp.spec_index(thrd_ptr);
     let origin = thread.syscall_progress->Some_0->Share4k_origin;
-    let ctn_ptr = thread.owning_ctn;
     let child_ctn_ptr = origin->NewContainer_0.child_ctn->Some_0;
     let prc_ptr = thread.owning_prc;
     let root_prc_ptr = old_u.ctn_mp.spec_index(child_ctn_ptr).root_prc;
@@ -237,9 +238,6 @@ pub open spec fn new_container_exit_step(old_u: KernelU, new_u: KernelU, cpu_id:
     let parent_pagetable = old_u.prc_mp.spec_index(prc_ptr).pt->Some_0;
     let root_table = old_u.prc_mp.spec_index(root_prc_ptr).pt->Some_0;
     kernel_u_new_thread_changed(KernelU {
-        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }),
-        ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..old_u.ctn_mp.spec_index(ctn_ptr) })
-            .insert(child_ctn_ptr, ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..old_u.ctn_mp.spec_index(child_ctn_ptr) }),
         prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked,
             pt: Some(PageTableU {
                 lock_state: parent_pagetable.lock_state.without_reader(cpu_id), pt_window_locks: pagetable_window_locks_after_unlocking_range(parent_pagetable.pt_window_locks, range),
@@ -256,46 +254,77 @@ pub open spec fn new_container_exit_step(old_u: KernelU, new_u: KernelU, cpu_id:
     }, new_u, root_prc_ptr, thrd_ptr, child_ctn_ptr, cpu_id, new_u.prc_mp.spec_index(root_prc_ptr).owned_thrds.last(), origin->NewContainer_0.regs, origin->NewContainer_0.uses_fp, edp_ptr, None)
 }
 
-/// The partial trace after entering: one enter step from `pre`.
+/// Releasing the child runs after the finish step while the cpu and its container are held by the cpu and the container's
+/// last child, a child of it, is write-locked by the cpu.
+#[verifier::opaque]
+pub open spec fn new_container_child_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let children = old_u.ctn_mp.spec_index(cpu.owning_ctn).children;
+    &&& cpu_and_container_held(old_u, cpu_id)
+    &&& children.len() > 0
+    &&& old_u.ctn_mp.dom().contains(children.last())
+    &&& old_u.ctn_mp.spec_index(children.last()).parent == Some(cpu.owning_ctn)
+    &&& old_u.ctn_mp.spec_index(children.last()).lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+}
+
+/// Releasing the child unlocks the container's last child and changes nothing else.
+#[verifier::opaque]
+pub open spec fn new_container_child_release_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+    let child_ctn_ptr = old_u.ctn_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).owning_ctn).children.last();
+    new_u == (KernelU { ctn_mp: old_u.ctn_mp.insert(child_ctn_ptr, ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..old_u.ctn_mp.spec_index(child_ctn_ptr) }), ..old_u })
+}
+
+/// The partial trace after entering: the container lock step from `pre`, then the enter step.
 #[verifier::opaque]
 pub open spec fn new_container_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>) -> bool {
-    &&& trace.len() == 1
+    &&& trace.len() == 2
     &&& trace.spec_index(0).old_u == pre
-    &&& new_container_enter_step_pre(pre, cpu_id, range, funding, process_quota, transfer_cpu_id, edp_idx)
-    &&& new_container_enter_step(pre, trace.spec_index(0).new_u, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx)
+    &&& container_lock_step_pre(pre, cpu_id)
+    &&& container_lock_step(pre, trace.spec_index(0).new_u, cpu_id)
+    &&& new_container_enter_step_pre(trace.spec_index(1).old_u, cpu_id, range, funding, process_quota, transfer_cpu_id, edp_idx)
+    &&& new_container_enter_step(trace.spec_index(1).old_u, trace.spec_index(1).new_u, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx)
 }
 
 /// The partial trace after publishing: the partial trace after entering, then the publish step.
 #[verifier::opaque]
 pub open spec fn new_container_trace_after_publish(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>) -> bool {
-    &&& trace.len() == 2
-    &&& new_container_trace_after_enter(trace.take(1), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx)
-    &&& new_container_publish_step_pre(trace.spec_index(1).old_u, cpu_id)
-    &&& new_container_publish_step(trace.spec_index(1).old_u, trace.spec_index(1).new_u, cpu_id)
+    &&& trace.len() == 3
+    &&& new_container_trace_after_enter(trace.take(2), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx)
+    &&& new_container_publish_step_pre(trace.spec_index(2).old_u, cpu_id)
+    &&& new_container_publish_step(trace.spec_index(2).old_u, trace.spec_index(2).new_u, cpu_id)
 }
 
 /// The steps from `start` after sharing: the partial trace after publishing at `start`, then only share steps.
 #[verifier::opaque]
 pub open spec fn new_container_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>) -> bool {
     &&& 0 <= start
-    // Enter, publish, and one to four share steps per page: the leaf and up to three new directories.
-    &&& start + range.len + 2 <= trace.len() <= start + 4 * range.len + 2
-    &&& new_container_trace_after_publish(trace.subrange(start, start + 2), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx)
-    &&& forall|j: int| #![trigger trace.spec_index(j)] start + 2 <= j < trace.len() ==> share_4k_middle_step(trace.spec_index(j), cpu_id)
+    // Lock, enter, publish, and one to four share steps per page: the leaf and up to three new directories.
+    &&& start + range.len + 3 <= trace.len() <= start + 4 * range.len + 3
+    &&& new_container_trace_after_publish(trace.subrange(start, start + 3), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] start + 3 <= j < trace.len() ==> share_4k_middle_step(trace.spec_index(j), cpu_id)
 }
 
-/// The steps of a successful call: the partial trace after sharing, then the exit step.
+/// The steps of a successful call: the partial trace after sharing, then the finish step, the child release step, and the
+/// container release step.
 #[verifier::opaque]
 pub open spec fn new_container_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>) -> bool {
-    // Enter, publish, one to four share steps per page, and finish.
-    let last = trace.last();
-    &&& range.len + 3 <= trace.len() <= 4 * range.len + 3
-    &&& new_container_trace_after_share(trace.drop_last(), 0, pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx)
-    &&& new_container_exit_step_pre(last.old_u, cpu_id)
-    &&& new_container_exit_step(last.old_u, last.new_u, cpu_id)
+    // Lock, enter, publish, one to four share steps per page, finish, child release, and release.
+    let n = trace.len();
+    let finish = trace.spec_index(n - 3);
+    let child_release = trace.spec_index(n - 2);
+    let release = trace.spec_index(n - 1);
+    &&& range.len + 6 <= n <= 4 * range.len + 6
+    &&& new_container_trace_after_share(trace.subrange(0, n - 3), 0, pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx)
+    &&& new_container_exit_step_pre(finish.old_u, cpu_id)
+    &&& new_container_exit_step(finish.old_u, finish.new_u, cpu_id)
+    &&& new_container_child_release_step_pre(child_release.old_u, cpu_id)
+    &&& new_container_child_release_step(child_release.old_u, child_release.new_u, cpu_id)
+    &&& container_release_step_pre(release.old_u, cpu_id)
+    &&& container_release_step(release.old_u, release.new_u, cpu_id)
 }
 
-/// Complete trace of the call: the commit steps on success, a stutter otherwise.
+/// Complete trace of the call: the commit steps on success; malformed arguments or a rejection at the cpu or the container
+/// record no step and leave the state unchanged; any later rejection records the container lock step and the release step.
 #[verifier::opaque]
 pub open spec fn new_container_syscall_trace(
     trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, len: usize, funding: usize,
@@ -304,7 +333,20 @@ pub open spec fn new_container_syscall_trace(
     if ret is SuccessThreeUsize {
         &&& new_container_commit_trace(trace, pre, cpu_id, spec_va_range_4k(va, len), funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx)
         &&& trace.last().new_u == post
-    } else { trace.len() == 0 && post == pre }
+    } else if len == 0 || len > usize::MAX / 4096 || len > (usize::MAX - 9) / 3 || !spec_va_4k_valid(va) || transfer_cpu_id >= NUM_CPUS
+        || va >= usize::MAX - len * 4096 || !spec_va_4k_range_valid(va, len) || process_quota > funding || funding > usize::MAX - 9 - 3 * len
+        || ret is CpuIdle || ret is ErrorContainerKilled || ret is ErrorContainerLockOrderConflict {
+        trace.len() == 0 && post == pre
+    } else {
+        let last = trace.spec_index(1);
+        &&& trace.len() == 2
+        &&& trace.spec_index(0).old_u == pre
+        &&& container_lock_step_pre(pre, cpu_id)
+        &&& container_lock_step(pre, trace.spec_index(0).new_u, cpu_id)
+        &&& last.new_u == post
+        &&& container_release_step_pre(last.old_u, cpu_id)
+        &&& container_release_step(last.old_u, post, cpu_id)
+    }
 }
 
 /// The result and the complete trace of `syscall_new_container`: it succeeds exactly when `new_container_syscall_result` is
@@ -314,7 +356,7 @@ pub open spec fn new_container_syscall_spec(
     va: VAddr, len: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, ret: RetValueType,
 ) -> bool {
     &&& new_container_syscall_trace(trace, pre, post, cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, regs, uses_fp, edp_idx, ret)
-    &&& (ret is SuccessThreeUsize) == (new_container_syscall_result(pre, cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx) is Success)
-    &&& !(ret is SuccessThreeUsize) ==> ret == new_container_syscall_result(pre, cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx)
+    &&& (ret is SuccessThreeUsize) == (new_container_syscall_result(pre, second_section_state(trace, pre), cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx) is Success)
+    &&& !(ret is SuccessThreeUsize) ==> ret == new_container_syscall_result(pre, second_section_state(trace, pre), cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx)
 }
 }

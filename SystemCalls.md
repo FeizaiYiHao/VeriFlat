@@ -355,9 +355,9 @@ Stutters: Off, a `being_killed` cpu (Idle), a killed running process or thread (
 `cpu_id` or a killed head (Idle or Continue). After Idle the trap layer runs
 `rebalance_pull` (§4c).
 
-## 4a. cpu_offline_request, cpu_online, and their child variants — one step each
+## 4a. cpu_offline_request, cpu_online, and their child variants — one step; the child variants lock, then step or release
 
-Status: conforms, including R9 on the child variants (Batch 2 validation, §2).
+Status: conforms, including R9 and R10 on the child variants.
 
 All four are issued by a running thread of container `P`
 (`cpu.owning_ctn`). The own variants `cpu_offline_request(target)` and
@@ -369,16 +369,22 @@ progress, so their pres name `cpu.owning_ctn` directly (R3).
 
 - Arguments: `target`, and the child index `i` for the child variants. An
   invalid `target` rejects before any lock.
-- Each call is one atomic section with two-phase locking. In lock order:
+- The own variants are one atomic section with two-phase locking. The child
+  variants first write-lock `cpu` and `P` in a section of their own, which
+  ends with the container lock step (R10); `P` keeps `P.children` stable
+  until the second section, which takes the remaining locks and releases `P`
+  first (R9). In lock order:
   - `cpu`;
-  - on the child variants, `P` (`wlock_container_unless_killed`), which keeps
-    `P.children` stable;
+  - on the child variants, `P` (`wlock_own_container_and_end_step`), then the
+    step boundary;
   - on cpu_offline_request, the non-U request cell `F(C, target)` of `C`'s
     offline request table (lock major 104);
   - `CS(C)`;
   - on cpu_online, `cpu_arr[target]` (Off, terminal lock major).
 
-  The request cell, `CS(C)`, `P`, and `cpu` are all released inside the step.
+  The request cell, `CS(C)`, `P`, and `cpu` are all released inside the last step.
+  On cpu_online_child `P` is released right after `cpu_arr[target]` is locked,
+  before the cpu set is updated and `target` is woken.
 
 **cpu_offline_request step** (`cpu_offline_request_step`,
 `cpu_offline_request_child_step`)
@@ -387,11 +393,12 @@ progress, so their pres name `cpu.owning_ctn` directly (R3).
   present, `Unlocked(cpu)`, `Unlocked(CS(C))`;
   `cpu_arr[target].owning_ctn == C`; `!(cpu_arr[target].state is Off)`;
   `!C.cpu_offline_requests[target]`.
-- The child pre names `C` as `cpu_arr[target].owning_ctn` and adds:
-  `P` present, `Unlocked(P)`, `!P.being_killed`, `!P.zombie`, and `C.parent == Some(P)`.
+- The child pre replaces `Unlocked(cpu)` by `cpu_and_container_held` (R10),
+  names `C` as `cpu_arr[target].owning_ctn` and adds: `!P.being_killed`,
+  `!P.zombie`, and `C.parent == Some(P)`.
 - Effect: `C.cpu_offline_requests[target] = true`
-  (`kernel_u_cpu_offline_request_changed`). On the child variant, the lock of
-  `P` is released inside the step, so `P` is unchanged in U. No IPI is sent: `target` finds
+  (`kernel_u_cpu_offline_request_changed`); on the child variant from
+  `cpu_and_container_unlocked`, so the step also releases `cpu` and `P`. No IPI is sent: `target` finds
   the bit at its next `cpu_offline_check` (§4b), whose step consumes it.
 
 Stutters:
@@ -405,12 +412,18 @@ Stutters:
 - CpuAlreadyOff;
 - Success, when the bit was already set.
 
+On the child variant the first four are read from the state at entry and
+record no step; the later ones are read from `mid`, the state the second
+section starts from, and record the lock and release steps.
+
 **cpu_online step** (`cpu_online_step`, `cpu_online_child_step`)
 
 - Pre: `index_valid` for `cpu_id` and `target`, `cpu.state is Running`, `C`
   present, `Unlocked(cpu)`, `Unlocked(CS(C))`, `Unlocked(cpu_arr[target])`;
   `cpu_arr[target].owning_ctn == C`; `cpu_arr[target].state is Off`.
-  The child pre adds the same `P` conditions as the child request.
+  The child pre replaces `Unlocked(cpu)` by `cpu_and_container_held` and adds
+  the same `P` conditions as the child request; its effect starts from
+  `cpu_and_container_unlocked`.
 - Effect: `cpu_arr[target].state = Idle` and `op = Idle`
   (`kernel_u_cpu_online_changed`); the request bit of an Off cpu is already
   clear. In K the caller, still holding `cpu_arr[target]`, wakes `target`
@@ -422,7 +435,8 @@ Stutters (in this order, `cpu_online_syscall_result` and `cpu_online_child_sysca
 CpuOwnerMismatch for an invalid `target` index; CpuIdle (cpu not Running or killed); child variant
 only, ContainerKilled, ContainerLockOrderConflict (R9), and ContainerZombie at `P`; CpuOwnerMismatch
 for a `target` that `C` does not own, or on the child variant `i >= P.children.len()` or a `target`
-that `P.children[i]` does not own; CpuNotOff.
+that `P.children[i]` does not own; CpuNotOff. On the child variant the checks after ContainerLockOrderConflict
+read `mid` and record the lock and release steps.
 
 ## 4b. cpu_offline_check — one step before each schedule
 
@@ -971,7 +985,7 @@ PciNoIommuTable, NoQuota (`thr.quota_4k < 3 * range`: one 4K quota per IOMMU
 directory level that may be missing), a kernel-range VA (Error),
 IommuVaNotMapped, IommuIovaAlreadyMapped.
 
-## 7b. iommu_unmap_4k — enter, leaf/flush/refund steps, exit
+## 7b. iommu_unmap_4k — lock, enter, leaf/flush/refund steps, exit
 
 Status: implemented (crate `veriflat_syscall_iommu_unmap_4k`;
 `syscall_iommu_unmap_4k.rs`, `_check.rs`, `_lock.rs`, `_range.rs`); verified,
@@ -982,7 +996,11 @@ migration (§15) changed the flush step (Batch 3, workspace run #34166, noninter
 `IommuUnmap4kExit` (`ni_iommu_unmap_4k.rs`, run #34648).
 
 - Arguments: `iova`, `range`; `IR = iommu_unmap_4k_iova_range(iova, range)`.
-- U locks retained from enter to exit: `cpu`, `C`, `P`, `T`, `IT(P)`.
+- Steps: the container lock step (R10), enter, leaf / flush / refund steps,
+  exit; a rejection after the lock step records the lock and release steps
+  only (`iommu_unmap_4k_rejected_trace`).
+- U locks: `cpu` and `C` from the lock step to exit; `P`, `T`, `IT(P)` from
+  enter to exit.
   Non-U: per removed page the page, cache, and pool locks as in §17 reclaim,
   and the allocator quota of `C` and its ancestors. The IOTLB flush takes no
   further kernel lock; it runs under `W(IT(P))`.
@@ -993,11 +1011,11 @@ migration (§15) changed the flush step (Batch 3, workspace run #34166, noninter
 
 **Enter** (`iommu_unmap_4k_enter_step_pre`, `iommu_unmap_4k_enter_step`)
 
-- Pre: `Caller`, `prog is None`; `!being_killed` for `T`, `P`, and `C`; `!C.zombie`;
-  `P.it is Some`; `Unlocked` for `cpu`, `C`, `P`, `T`, and `IT(P)`;
+- Pre: `cpu_and_container_held`, `Caller`, `prog is None`; `!being_killed` for `T`, `P`, and `C`; `!C.zombie`;
+  `P.it is Some`; `Unlocked` for `P`, `T`, and `IT(P)`;
   `IR.wf()`, `IR.len > 0`, `UserVa(u, IR)`; every IOVA of `IR` is in
   `IT(P).mapping_4k`.
-- Effect: write-locks the five objects; `prog = IommuUnmap4k { IR, 0, false }`.
+- Effect: write-locks `P`, `T`, and `IT(P)`; `prog = IommuUnmap4k { IR, 0, false }`.
 
 **Leaf** (`iommu_unmap_4k_leaf_step_pre`, `iommu_unmap_4k_leaf_step`)
 
@@ -1032,15 +1050,16 @@ migration (§15) changed the flush step (Batch 3, workspace run #34166, noninter
 
 - Pre: `iommu_unmap_4k_table_locked`, `prog is IommuUnmap4k`,
   `unmapped == IR.len`, `flushed`.
-- Effect: unlocks the five objects; clears `prog`.
+- Effect: unlocks the five objects, `C` first (R9); clears `prog`.
 
 Trace (`iommu_unmap_4k_syscall_trace`):
-`range + 3 <= len <= range + MAX_CONTAINER_TREE_DEPTH + 4`.
+`range + 4 <= len <= range + MAX_CONTAINER_TREE_DEPTH + 5` (the upper bound on branch `proofs`).
 
-Stutters (in this order, `iommu_unmap_4k_syscall_result`): argument errors
+Result (in this order, `iommu_unmap_4k_syscall_result(pre, mid, ..)`): argument errors
 (Error), CpuIdle (cpu not Running or killed), ContainerKilled,
-ContainerLockOrderConflict (R9), ContainerZombie, ProcessKilled, ThreadKilled,
-PciNoIommuTable, and a kernel-range or unmapped IOVA (IommuIovaNotMapped).
+ContainerLockOrderConflict (R9) on the state at entry, no step; ContainerZombie, ProcessKilled, ThreadKilled,
+PciNoIommuTable, and a kernel-range or unmapped IOVA (IommuIovaNotMapped) on `mid`, the state the second section
+starts from, with the lock and release steps.
 
 ## 7d. unmap_2m — refund
 
@@ -3132,12 +3151,14 @@ Differences:
    leaf of any size, RAM or IO, no resolving user root entry, no IOMMU 4K
    leaf, and an empty PCI function array.)
 
-## 19. kill_container — enter, walk, process, cpus, pages, retire steps, finish
+## 19. kill_container — lock, enter, walk, process, cpus, pages, retire steps, finish
 
 Status: implemented, including the container walk, the process kill of each
 emptied container (the §18 middle steps in a container scope), the root
 retire, and the Cpus, Pages, and Retire stages. No `TODO` remains in
-`syscall_kill_container/`. Verified, including R9 (Batch 2 validation, §2).
+`syscall_kill_container/`. Verified, including R9 and R10: the first step is the container lock step, the killer's
+container is released first in the finish section, and a rejection after the lock step records the lock and release
+steps.
 The pre-Batch-2 noninterference run #33949 covered its own steps but not the
 reused §18 process kill steps (below); this document does not record separate
 noninterference coverage of those reused steps.
@@ -3206,14 +3227,14 @@ noninterference coverage of those reused steps.
 
 **Enter** (`kill_container_enter_step_pre`, `kill_container_enter_step`)
 
-- Pre: `index_valid(cpu_id)`, `cpu.state is Running`, `prog is None`,
+- Pre: `cpu_and_container_held` (R10), `index_valid(cpu_id)`, `cpu.state is Running`, `prog is None`,
   `thr.owning_prc == P`, `thr.state == RUNNING { cpu_id }`, `!C.being_killed`,
-  `!P.being_killed`, `!thr.being_killed`; `Unlocked` for `cpu`, `C`, `P`, and `T`;
+  `!P.being_killed`, `!thr.being_killed`; `Unlocked` for `P` and `T`;
   `child_index < C.children.len()`, `D` present, and `!D.being_killed`. `C.zombie`
   is not checked.
-- Effect: write-locks `cpu`, `C`, `P`, and `T`; marks `D` (`being_killed`) and
-  write-locks it; `prog = KillContainer { D, Walk }`. In K, `C` is taken with
-  `wlock_container_unless_killed`, and `D` with
+- Effect: write-locks `P` and `T`; marks `D` (`being_killed`) and
+  write-locks it; `prog = KillContainer { D, Walk }`. In K, `C` was taken in the
+  first section with `wlock_own_container_and_end_step`, and `D` is taken with
   `try_wlock_container_and_mark_kill`, whose id sinks once it is marked; a
   live container always owns a root process.
 
@@ -3339,16 +3360,16 @@ noninterference coverage of those reused steps.
 - Effect: clears `prog` and unlocks `T`, `P`, `C`, and `cpu`. Nothing else
   changes.
 
-Trace (`kill_container_syscall_trace`): enter, the middle steps, then finish;
-`2 <= len`, with no numeric upper bound. A stutter leaves an empty trace,
-`post == pre`, and no lock held. The partial trace is
+Trace (`kill_container_syscall_trace`): the container lock step, enter, the middle steps, then finish;
+`3 <= len`, with no numeric upper bound on `main`. A rejection at the cpu or at `C` leaves an empty trace and
+`post == pre`; a rejection after the lock step records the lock and release steps. The partial trace is
 `kill_partial_trace` with `KillCall::Container { child_idx }`.
 
-Stutters (in this order): CpuIdle (cpu not Running or killed),
-ContainerKilled (`C`), ContainerLockOrderConflict (`C`, R9), ProcessKilled
+Result (in this order, `kill_container_syscall_result(pre, mid, ..)`): CpuIdle (cpu not Running or killed),
+ContainerKilled (`C`), ContainerLockOrderConflict (`C`, R9) on the state at entry; ProcessKilled
 (`P`), ThreadKilled, InvalidChild
-(`child_index >= C.children.len()`), ContainerKilled (`D` marked in the entry
-state).
+(`child_index >= C.children.len()`), ContainerKilled (`D` marked) on `mid`, the state the second section starts
+from.
 
 Invariants the kill relies on: `container_kill_mark_wf`,
 `process_kill_mark_wf` (root branch), and `cpu_set_kill_mark_wf` for the

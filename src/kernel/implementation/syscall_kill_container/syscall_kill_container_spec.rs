@@ -8,21 +8,23 @@ use super::super::syscall_kill_process::syscall_kill_process_spec::{
 };
 
 verus! {
-/// The result of `syscall_kill_container` from the state at entry, in the implementation's check order: a killed
-/// container, a container write-held by a live owner below the running process's depth, a killed process or thread, a
+/// The result of `syscall_kill_container`, in the implementation's check order: from the state at entry `pre`, a killed
+/// container and a container write-held by a live owner below the running process's depth; from `mid`, the state the
+/// call's second section starts from once its container lock step holds the container, a killed process or thread, a
 /// child index past the container's children, and a child container already being killed. A kill otherwise succeeds. A
 /// cpu no longer Running or marked by a killer returns CpuIdle first.
-pub open spec fn kill_container_syscall_result(pre: KernelU, cpu_id: CpuId, child_idx: usize) -> RetValueType {
+pub open spec fn kill_container_syscall_result(pre: KernelU, mid: KernelU, cpu_id: CpuId, child_idx: usize) -> RetValueType {
     let cpu = pre.cpu_arr.spec_index(cpu_id as int);
     let container = pre.ctn_mp.spec_index(cpu.owning_ctn);
     let lock_owner = container.write_owner;
+    let held_container = mid.ctn_mp.spec_index(cpu.owning_ctn);
     if !(cpu.state is Running) || cpu.being_killed { RetValueType::CpuIdle }
     else if container.being_killed { RetValueType::ErrorContainerKilled }
     else if lock_owner is Some && lock_owner->Some_0 < LockOwnerId::Some(pre.prc_mp.spec_index(cpu.current_prc->Some_0).depth) { RetValueType::ErrorContainerLockOrderConflict }
-    else if pre.prc_mp.spec_index(cpu.current_prc->Some_0).being_killed { RetValueType::ErrorProcessKilled }
-    else if pre.thrd_mp.spec_index(cpu.current_thrd->Some_0).being_killed { RetValueType::ErrorThreadKilled }
-    else if child_idx >= container.children.len() { RetValueType::ErrorInvalidChild }
-    else if pre.ctn_mp.spec_index(container.children.spec_index(child_idx as int)).being_killed { RetValueType::ErrorContainerKilled }
+    else if mid.prc_mp.spec_index(cpu.current_prc->Some_0).being_killed { RetValueType::ErrorProcessKilled }
+    else if mid.thrd_mp.spec_index(cpu.current_thrd->Some_0).being_killed { RetValueType::ErrorThreadKilled }
+    else if child_idx >= held_container.children.len() { RetValueType::ErrorInvalidChild }
+    else if mid.ctn_mp.spec_index(held_container.children.spec_index(child_idx as int)).being_killed { RetValueType::ErrorContainerKilled }
     else { RetValueType::Success }
 }
 
@@ -43,8 +45,8 @@ pub open spec fn kill_container_killer_at(u: KernelU, cpu_id: CpuId, ctn_ptr: Rw
 }
 
 /// The live cpu runs a live thread of a live process in a live container, the thread has no syscall in progress, and the
-/// container's child at `child_idx` is live. The cpu, the container, the process, the thread, and the child are
-/// unlocked.
+/// container's child at `child_idx` is live. The cpu and the container are held by the cpu since the container lock step;
+/// the process, the thread, and the child are unlocked.
 #[verifier::opaque]
 pub open spec fn kill_container_enter_step_pre(old_u: KernelU, cpu_id: CpuId, child_idx: usize) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
@@ -52,9 +54,7 @@ pub open spec fn kill_container_enter_step_pre(old_u: KernelU, cpu_id: CpuId, ch
     let process = old_u.prc_mp.spec_index(cpu.current_prc->Some_0);
     let child_ctn_ptr = container.children.spec_index(child_idx as int);
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
-    &&& cpu.lock_state is Unlocked
-    &&& old_u.ctn_mp.dom().contains(cpu.owning_ctn)
-    &&& container.lock_state is Unlocked
+    &&& cpu_and_container_held(old_u, cpu_id)
     &&& !container.being_killed
     &&& process.lock_state is Unlocked
     &&& !process.being_killed
@@ -65,8 +65,8 @@ pub open spec fn kill_container_enter_step_pre(old_u: KernelU, cpu_id: CpuId, ch
     &&& old_u.ctn_mp.spec_index(child_ctn_ptr).lock_state is Unlocked
 }
 
-/// Entering write-locks the cpu, which enters its kernel step, its container, the process, and the thread, marks the
-/// child container at `child_idx` for the kill and write-locks it, and records that the kill walks the child.
+/// Entering write-locks the process and the thread, marks the child container at `child_idx` for the kill and write-locks
+/// it, and records that the kill walks the child.
 #[verifier::opaque]
 pub open spec fn kill_container_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, child_idx: usize) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
@@ -75,10 +75,7 @@ pub open spec fn kill_container_enter_step(old_u: KernelU, new_u: KernelU, cpu_i
     let thrd_ptr = cpu.current_thrd->Some_0;
     let child_ctn_ptr = old_u.ctn_mp.spec_index(killer_ctn_ptr).children.spec_index(child_idx as int);
     new_u == (KernelU {
-        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
-        ctn_mp: old_u.ctn_mp.insert(killer_ctn_ptr, ContainerU {
-            lock_state: LockStateU::WriteLocked { writer: cpu_id }, write_owner: Some(LockOwnerId::Some(old_u.prc_mp.spec_index(prc_ptr).depth)), ..old_u.ctn_mp.spec_index(killer_ctn_ptr)
-        }).insert(child_ctn_ptr, ContainerU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..old_u.ctn_mp.spec_index(child_ctn_ptr) }),
+        ctn_mp: old_u.ctn_mp.insert(child_ctn_ptr, ContainerU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..old_u.ctn_mp.spec_index(child_ctn_ptr) }),
         prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.prc_mp.spec_index(prc_ptr) }),
         thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU {
             lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: kill_container_progress(child_ctn_ptr, ContainerKillStage::Walk), ..old_u.thrd_mp.spec_index(thrd_ptr)
@@ -381,37 +378,39 @@ pub open spec fn kill_container_exit_step(old_u: KernelU, new_u: KernelU, cpu_id
     })
 }
 
-/// The partial trace of a container kill before finishing: one enter step from `pre` followed by middle steps, each a
-/// step of a process kill it runs inside a marked container or a step of its own.
+/// The partial trace of a container kill before finishing: the container lock step from `pre`, the enter step, and middle
+/// steps, each a step of a process kill it runs inside a marked container or a step of its own.
 #[verifier::opaque]
 pub open spec fn kill_container_partial_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, child_idx: usize) -> bool {
-    &&& 1 <= trace.len()
+    &&& 2 <= trace.len()
     &&& trace.spec_index(0).old_u == pre
-    &&& kill_container_enter_step_pre(pre, cpu_id, child_idx)
-    &&& kill_container_enter_step(pre, trace.spec_index(0).new_u, cpu_id, child_idx)
-    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() ==> kill_container_middle_step(trace.spec_index(j), cpu_id)
+    &&& container_lock_step_pre(pre, cpu_id)
+    &&& container_lock_step(pre, trace.spec_index(0).new_u, cpu_id)
+    &&& kill_container_enter_step_pre(trace.spec_index(1).old_u, cpu_id, child_idx)
+    &&& kill_container_enter_step(trace.spec_index(1).old_u, trace.spec_index(1).new_u, cpu_id, child_idx)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] 1 < j < trace.len() ==> kill_container_middle_step(trace.spec_index(j), cpu_id)
 }
 
-/// The number of steps after the first in `trace` that start while the container kill works on the tables of the process
+/// The number of steps after the first two in `trace` (the container lock step and the enter step) that start while the container kill works on the tables of the process
 /// it kills: at a process of its target, with that process kill reclaiming, returning quota, making a zombie, or retiring.
 #[verifier::opaque]
 pub open spec fn kill_container_table_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
     decreases trace.len(),
 {
-    if trace.len() <= 1 { 0 }
+    if trace.len() <= 2 { 0 }
     else {
         kill_container_table_count(trace.drop_last(), cpu_id)
             + if kill_container_stage(trace.last().old_u, cpu_id) is Process && kill_process_table_phase_step(trace.last(), cpu_id) { 1nat } else { 0nat }
     }
 }
 
-/// The number of steps after the first in `trace` that retire a process of the target: a process with a parent, or the
+/// The number of steps after the first two in `trace` (the container lock step and the enter step) that retire a process of the target: a process with a parent, or the
 /// target's root process.
 #[verifier::opaque]
 pub open spec fn kill_container_retire_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
     decreases trace.len(),
 {
-    if trace.len() <= 1 { 0 }
+    if trace.len() <= 2 { 0 }
     else {
         let step = trace.last();
         kill_container_retire_count(trace.drop_last(), cpu_id)
@@ -434,48 +433,48 @@ pub open spec fn kill_container_page_move_step(step: KernelStep, cpu_id: CpuId) 
     ||| kill_container_move_page_step(step.old_u, step.new_u, cpu_id, PageSize::SZ1g)
 }
 
-/// The number of steps after the first in `trace` at the container kill's own stages, free page moves left out:
+/// The number of steps after the first two in `trace` (the container lock step and the enter step) at the container kill's own stages, free page moves left out:
 /// descending into a child container, marking a root process, moving to cpus, moving one cpu, moving to free pages,
 /// starting to retire, and retiring.
 #[verifier::opaque]
 pub open spec fn kill_container_own_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
     decreases trace.len(),
 {
-    if trace.len() <= 1 { 0 }
+    if trace.len() <= 2 { 0 }
     else {
         kill_container_own_count(trace.drop_last(), cpu_id)
             + if kill_container_own_stage_step(trace.last(), cpu_id) && !kill_container_page_move_step(trace.last(), cpu_id) { 1nat } else { 0nat }
     }
 }
 
-/// The number of steps after the first in `trace` that move one free page of the target to the killer's container.
+/// The number of steps after the first two in `trace` (the container lock step and the enter step) that move one free page of the target to the killer's container.
 #[verifier::opaque]
 pub open spec fn kill_container_page_move_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
     decreases trace.len(),
 {
-    if trace.len() <= 1 { 0 }
+    if trace.len() <= 2 { 0 }
     else {
         kill_container_page_move_count(trace.drop_last(), cpu_id)
             + if kill_container_own_stage_step(trace.last(), cpu_id) && kill_container_page_move_step(trace.last(), cpu_id) { 1nat } else { 0nat }
     }
 }
 
-/// The number of steps after the first in `trace` that retire a target container.
+/// The number of steps after the first two in `trace` (the container lock step and the enter step) that retire a target container.
 #[verifier::opaque]
 pub open spec fn kill_container_ctn_retire_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
     decreases trace.len(),
 {
-    if trace.len() <= 1 { 0 }
+    if trace.len() <= 2 { 0 }
     else { kill_container_ctn_retire_count(trace.drop_last(), cpu_id) + if kill_container_retire_step(trace.last().old_u, trace.last().new_u, cpu_id) { 1nat } else { 0nat } }
 }
 
-/// The number of steps after the first in `trace` at a process of the target outside its table phase: walking, marking,
+/// The number of steps after the first two in `trace` (the container lock step and the enter step) at a process of the target outside its table phase: walking, marking,
 /// locking a table or retiring a zombie straight away, and the thread stage.
 #[verifier::opaque]
 pub open spec fn kill_container_other_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
     decreases trace.len(),
 {
-    if trace.len() <= 1 { 0 }
+    if trace.len() <= 2 { 0 }
     else {
         kill_container_other_count(trace.drop_last(), cpu_id)
             + if !kill_container_own_stage_step(trace.last(), cpu_id)
@@ -503,12 +502,12 @@ pub open spec fn kill_container_thread_taken_step(step: KernelStep, cpu_id: CpuI
     ||| kill_container_stage(step.old_u, cpu_id) is Process && kill_process_mark_thread_step(step.old_u, step.new_u, cpu_id)
 }
 
-/// The number of steps after the first in `trace` that take a thread from a process of the target (`kill_container_thread_taken_step`).
+/// The number of steps after the first two in `trace` (the container lock step and the enter step) that take a thread from a process of the target (`kill_container_thread_taken_step`).
 #[verifier::opaque]
 pub open spec fn kill_container_thread_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
     decreases trace.len(),
 {
-    if trace.len() <= 1 { 0 }
+    if trace.len() <= 2 { 0 }
     else {
         let step = trace.last();
         kill_container_thread_count(trace.drop_last(), cpu_id)
@@ -516,17 +515,19 @@ pub open spec fn kill_container_thread_count(trace: Seq<KernelStep>, cpu_id: Cpu
     }
 }
 
-/// The number of steps after the first in `trace` that reclaim a killed thread.
+/// The number of steps after the first two in `trace` (the container lock step and the enter step) that reclaim a killed thread.
 #[verifier::opaque]
 pub open spec fn kill_container_reclaim_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
     decreases trace.len(),
 {
-    if trace.len() <= 1 { 0 }
+    if trace.len() <= 2 { 0 }
     else { kill_container_reclaim_count(trace.drop_last(), cpu_id) + if kernel_u_killed_thread_reclaim_step(trace.last().old_u, trace.last().new_u, cpu_id) { 1nat } else { 0nat } }
 }
 
-/// Complete trace of the call: on a kill, the partial trace followed by the exit step, where each retired process accounts
-/// for at most `3 * process_tables_step_bound()` steps that work on tables; a stutter otherwise. The factor is 3 because the
+/// Complete trace of the call: a rejection at the cpu or the container lock records no step and leaves the state
+/// unchanged; a kill is the partial trace followed by the exit step; a later rejection is the container lock step followed
+/// by the release step. On a kill each retired process accounts for at most `3 * process_tables_step_bound()` steps that
+/// work on tables. The factor is 3 because the
 /// container scope records one credit step per page-table leaf, one hide step and at most one credit step per IOMMU leaf,
 /// and one step per table page, where a process kill records one step per IOMMU leaf alone. The steps at the container's
 /// own stages (walking containers, moving cpus and free pages, retiring containers) stay outside this bound. Those own-stage
@@ -543,11 +544,15 @@ pub open spec fn kill_container_reclaim_count(trace: Seq<KernelStep>, cpu_id: Cp
 /// container's processes retired and its cpus gone, from the length it reads to the last move. Killed-thread reclaim steps
 /// stay a count.
 #[verifier::opaque]
-pub open spec fn kill_container_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize, success: bool) -> bool {
-    if success {
-        // enter + middle steps + finish
+pub open spec fn kill_container_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize, ret: RetValueType) -> bool {
+    let container = pre.ctn_mp.spec_index(pre.cpu_arr.spec_index(cpu_id as int).owning_ctn);
+    if ret is CpuIdle || ret is ErrorContainerLockOrderConflict || (ret is ErrorContainerKilled && container.being_killed) {
+        &&& trace.len() == 0
+        &&& post == pre
+    } else if ret is Success {
+        // lock + enter + middle steps + finish
         let last = trace.last();
-        &&& 2 <= trace.len()
+        &&& 3 <= trace.len()
         &&& kill_container_partial_trace(trace.drop_last(), pre, cpu_id, child_idx)
         &&& last.new_u == post
         &&& kill_container_exit_step_pre(last.old_u, cpu_id)
@@ -558,14 +563,20 @@ pub open spec fn kill_container_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
         &&& kill_container_other_count(trace.drop_last(), cpu_id)
             <= 2 * kill_container_retire_count(trace.drop_last(), cpu_id) + 35 * kill_container_thread_count(trace.drop_last(), cpu_id) + kill_container_reclaim_count(trace.drop_last(), cpu_id)
     } else {
-        &&& trace.len() == 0
-        &&& post == pre
+        let last = trace.spec_index(1);
+        &&& trace.len() == 2
+        &&& trace.spec_index(0).old_u == pre
+        &&& container_lock_step_pre(pre, cpu_id)
+        &&& container_lock_step(pre, trace.spec_index(0).new_u, cpu_id)
+        &&& last.new_u == post
+        &&& container_release_step_pre(last.old_u, cpu_id)
+        &&& container_release_step(last.old_u, post, cpu_id)
     }
 }
 
 /// The result and the complete trace of `syscall_kill_container`.
 pub open spec fn kill_container_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, child_idx: usize, ret: RetValueType) -> bool {
-    &&& ret == kill_container_syscall_result(pre, cpu_id, child_idx)
-    &&& kill_container_syscall_trace(trace, pre, post, cpu_id, child_idx, ret is Success)
+    &&& ret == kill_container_syscall_result(pre, second_section_state(trace, pre), cpu_id, child_idx)
+    &&& kill_container_syscall_trace(trace, pre, post, cpu_id, child_idx, ret)
 }
 } // verus!

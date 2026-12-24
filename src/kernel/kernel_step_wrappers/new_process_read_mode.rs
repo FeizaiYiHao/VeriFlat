@@ -346,13 +346,13 @@ pub proof fn kernel_new_thread_fields_and_unlocks_source_runlocked_implies_u_ste
     };
 }
 
-/// Read-mode new-container finish: the child root's first thread is published while the cpu, both containers, the parent
-/// and root processes, the root's page table, the thread, and the endpoint are released and the thread's read hold on the
-/// parent's page table by cpu `cpu_id` is dropped (other readers stay); the parent's and the root's page tables take their window
-/// lock states from `post`.
+/// Read-mode new-container finish: the child root's first thread is published while the parent and root processes, the
+/// root's page table, the thread, and the endpoint are released and the thread's read hold on the parent's page table by cpu
+/// `cpu_id` is dropped (other readers stay), with every cpu and container lock as in `pre`; the parent's and the root's page
+/// tables take their window lock states from `post`.
 pub proof fn kernel_new_thread_fields_and_parent_unlocks_source_runlocked_implies_u_step(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
-    new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, uses_fp: bool, edp_ptr: Option<RwLockEndpointPtr>, source: RwLockProcessPtr, source_container: RwLockContainerPtr,
+    new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, uses_fp: bool, edp_ptr: Option<RwLockEndpointPtr>, source: RwLockProcessPtr,
 )
     requires
         process_objects_wf(post.prc_mp),
@@ -362,15 +362,12 @@ pub proof fn kernel_new_thread_fields_and_parent_unlocks_source_runlocked_implie
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         container_scheduler_wf(post.ctn_mp, post.sched_mp),
         pre.prc_mp.spec_index(prc_ptr).view().it_ptr is None,
-        source_container != ctn_ptr && pre.ctn_mp.dom().contains(source_container),
         source != prc_ptr && pre.prc_mp.dom().contains(source) && !pre.prc_mp.spec_index(source).view().zombie && !pre.prc_mp.spec_index(prc_ptr).view().zombie,
         index_valid(NUM_CPUS, cpu_id),
         kernel_new_thread_fields(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, uses_fp, edp_ptr, None),
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == source,
         forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)]
-            pre.ctn_mp.dom().contains(p) ==> if p == ctn_ptr || source_container == p { post.ctn_mp.spec_index(p).locking_thread() is None } else {
-                post.ctn_mp.spec_index(p).locking_thread() == pre.ctn_mp.spec_index(p).locking_thread() && post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u()
-            },
+            pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).locking_thread() == pre.ctn_mp.spec_index(p).locking_thread() && post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u(),
         forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)]
             pre.prc_mp.dom().contains(p) ==> if p == prc_ptr || source == p { post.prc_mp.spec_index(p).locking_thread() is None } else { post.prc_mp.spec_index(p).locking_thread() == pre.prc_mp.spec_index(p).locking_thread() },
         forall|p: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(p)]
@@ -389,8 +386,8 @@ pub proof fn kernel_new_thread_fields_and_parent_unlocks_source_runlocked_implie
         forall|p: RwLockPageTableRoot| #![trigger post.it_mp.spec_index(p)]
             pre.it_mp.dom().contains(p) ==> post.it_mp.spec_index(p).locking_thread() == pre.it_mp.spec_index(p).locking_thread(),
         forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)]
-            index_valid(NUM_CPUS, i) ==> if i == cpu_id { post.cpu_arr.spec_index(i).value.locking_thread() is None } else { post.cpu_arr.spec_index(i).value.locking_thread() == pre.cpu_arr.spec_index(i).value.locking_thread() },
-        forall|i: CpuId| #![trigger post.cpu_op.view().view()[i as int]] index_valid(NUM_CPUS, i) && i != cpu_id ==> post.cpu_op.view().view()[i as int] == pre.cpu_op.view().view()[i as int],
+            index_valid(NUM_CPUS, i) ==> post.cpu_arr.spec_index(i).value.locking_thread() == pre.cpu_arr.spec_index(i).value.locking_thread(),
+        forall|i: CpuId| #![trigger post.cpu_op.view().view()[i as int]] index_valid(NUM_CPUS, i) ==> post.cpu_op.view().view()[i as int] == pre.cpu_op.view().view()[i as int],
         post.thrd_mp.spec_index(new_thrd_ptr).locking_thread() is None,
     ensures
         ({
@@ -425,9 +422,6 @@ pub proof fn kernel_new_thread_fields_and_parent_unlocks_source_runlocked_implie
             let source_windows = whole_pagetable(post.pt_mp, post.pt_lower.view(), pre.prc_mp.spec_index(source).view().pt_ptr).lower.pt_window_locks;
             let child_windows = whole_pagetable(post.pt_mp, post.pt_lower.view(), pre.prc_mp.spec_index(prc_ptr).view().pt_ptr).lower.pt_window_locks;
             kernel_u_new_thread_changed(KernelU {
-                cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: mode, op: post.cpu_op.view().view()[cpu_id as int], ..old_u.cpu_arr[cpu_id as int] }),
-                ctn_mp: old_u.ctn_mp.insert(source_container, ContainerU { lock_state: mode, write_owner: None, ..old_u.ctn_mp[source_container] })
-                    .insert(ctn_ptr, ContainerU { lock_state: mode, write_owner: None, ..old_u.ctn_mp[ctn_ptr] }),
                 prc_mp: old_u.prc_mp.insert(source, ProcessU {
                     lock_state: mode, pt: Some(PageTableU { lock_state: lock, pt_window_locks: source_windows, ..old_u.prc_mp[source].pt->Some_0 }),
                     ..old_u.prc_mp[source]
@@ -459,9 +453,6 @@ pub proof fn kernel_new_thread_fields_and_parent_unlocks_source_runlocked_implie
         it: None, ..old_u.prc_mp[prc_ptr]
     });
     let pre_u = KernelU {
-        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: mode, op: post.cpu_op.view().view()[cpu_id as int], ..old_u.cpu_arr[cpu_id as int] }),
-        ctn_mp: old_u.ctn_mp.insert(source_container, ContainerU { lock_state: mode, write_owner: None, ..old_u.ctn_mp[source_container] })
-            .insert(ctn_ptr, ContainerU { lock_state: mode, write_owner: None, ..old_u.ctn_mp[ctn_ptr] }),
         prc_mp: unlocked,
         thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: mode, ..old_u.thrd_mp.spec_index(thrd_ptr) }),
         edp_mp: match edp_ptr {
@@ -483,10 +474,12 @@ pub proof fn kernel_new_thread_fields_and_parent_unlocks_source_runlocked_implie
     assert(post_u.iommu_root_table == pre_u.iommu_root_table) by { reveal(kernel_new_thread_fields); pre.irt.view().to_u_eq_owners_and_attached(); post.irt.view().to_u_eq_owners_and_attached(); };
     assert(post_u.prc_mp.spec_index(prc_ptr).owned_thrds.last() == new_thrd_ptr && old_u.prc_mp[prc_ptr].it is None
         && kernel_u_new_thread_changed(pre_u, post_u, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, uses_fp, edp_ptr, None)) by {
-        kernel_new_thread_fields_and_unlocks_implies_u_cpu_array(pre, post, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, new_thrd_ptr, initial_regs, uses_fp, edp_ptr, None);
+        assert_seqs_equal!(post_u.cpu_arr, old_u.cpu_arr, i => {
+            if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(post, i as usize); kernel_cpu_projection_at(pre, i as usize); } reveal(kernel_new_thread_fields);
+        });
         kernel_new_thread_fields_and_unlocks_implies_u_thread_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, uses_fp, edp_ptr, None);
         kernel_new_thread_fields_and_unlocks_implies_u_endpoint_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, uses_fp, edp_ptr, None);
-        kernel_new_thread_fields_and_unlocks_implies_u_container_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, uses_fp, edp_ptr, None, Some(source_container));
+        kernel_new_thread_fields_and_unlocks_implies_u_container_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, uses_fp, edp_ptr, None, None);
         kernel_new_thread_fields_and_parent_unlocks_source_runlocked_implies_u_process_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, uses_fp, edp_ptr, source);
         reveal(kernel_new_thread_fields); reveal(kernel_u_new_thread_changed); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
         kernel_new_thread_fields_implies_u_new_thread_entry(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, uses_fp, edp_ptr, None);

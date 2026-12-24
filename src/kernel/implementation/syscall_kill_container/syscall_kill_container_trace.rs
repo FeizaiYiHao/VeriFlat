@@ -146,19 +146,19 @@ pub(crate) proof fn kill_container_trace_push(steps: &KernelSteps, before: Seq<K
     trace_push_implies_kill_container_retire_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
 }
 
-/// A step pushed onto a nonempty trace adds one table step of the container kill exactly when it starts at a process of the
+/// A step pushed onto a trace of at least two steps adds one table step of the container kill exactly when it starts at a process of the
 /// target in that process kill's table phase.
 pub(crate) proof fn trace_push_implies_kill_container_table_count_step_added(trace: Seq<KernelStep>, step: KernelStep, cpu_id: CpuId)
-    requires 1 <= trace.len(),
+    requires 2 <= trace.len(),
     ensures
         kill_container_table_count(trace.push(step), cpu_id) == kill_container_table_count(trace, cpu_id)
             + if kill_container_stage(step.old_u, cpu_id) is Process && kill_process_table_phase_step(step, cpu_id) { 1nat } else { 0nat },
 { reveal(kill_container_table_count); assert_seqs_equal!(trace.push(step).drop_last(), trace); }
 
-/// A step pushed onto a nonempty trace adds one retire step of the container kill exactly when it retires a process of the
+/// A step pushed onto a trace of at least two steps adds one retire step of the container kill exactly when it retires a process of the
 /// target.
 pub(crate) proof fn trace_push_implies_kill_container_retire_count_step_added(trace: Seq<KernelStep>, step: KernelStep, cpu_id: CpuId)
-    requires 1 <= trace.len(),
+    requires 2 <= trace.len(),
     ensures
         kill_container_retire_count(trace.push(step), cpu_id) == kill_container_retire_count(trace, cpu_id)
             + if (kill_container_stage(step.old_u, cpu_id) is Process && kill_process_retire_step(step.old_u, step.new_u, cpu_id))
@@ -224,43 +224,43 @@ pub(crate) proof fn steps_extended_implies_kill_container_retire_count_monotone(
     }
 }
 
-/// A step pushed onto a nonempty trace adds one own-stage step of the container kill, free page moves left out, exactly when it is one.
+/// A step pushed onto a trace of at least two steps adds one own-stage step of the container kill, free page moves left out, exactly when it is one.
 pub(crate) proof fn trace_push_implies_kill_container_own_count_step_added(trace: Seq<KernelStep>, step: KernelStep, cpu_id: CpuId)
-    requires 1 <= trace.len(),
+    requires 2 <= trace.len(),
     ensures kill_container_own_count(trace.push(step), cpu_id) == kill_container_own_count(trace, cpu_id) + if kill_container_own_stage_step(step, cpu_id) && !kill_container_page_move_step(step, cpu_id) { 1nat } else { 0nat },
 { reveal(kill_container_own_count); assert_seqs_equal!(trace.push(step).drop_last(), trace); }
 
-/// A step pushed onto a nonempty trace adds one step outside the container kill's own stages and outside a process kill's table phase exactly when it is one.
+/// A step pushed onto a trace of at least two steps adds one step outside the container kill's own stages and outside a process kill's table phase exactly when it is one.
 pub(crate) proof fn trace_push_implies_kill_container_other_count_step_added(trace: Seq<KernelStep>, step: KernelStep, cpu_id: CpuId)
-    requires 1 <= trace.len(),
+    requires 2 <= trace.len(),
     ensures kill_container_other_count(trace.push(step), cpu_id)
         == kill_container_other_count(trace, cpu_id) + if !kill_container_own_stage_step(step, cpu_id) && !(kill_container_stage(step.old_u, cpu_id) is Process && kill_process_table_phase_step(step, cpu_id)) { 1nat } else { 0nat },
 { reveal(kill_container_other_count); assert_seqs_equal!(trace.push(step).drop_last(), trace); }
 
-/// A step pushed onto a nonempty trace adds one free page move of the container kill exactly when it is one.
+/// A step pushed onto a trace of at least two steps adds one free page move of the container kill exactly when it is one.
 pub(crate) proof fn trace_push_implies_kill_container_page_move_count_step_added(trace: Seq<KernelStep>, step: KernelStep, cpu_id: CpuId)
-    requires 1 <= trace.len(),
+    requires 2 <= trace.len(),
     ensures
         kill_container_page_move_count(trace.push(step), cpu_id)
             == kill_container_page_move_count(trace, cpu_id) + if kill_container_own_stage_step(step, cpu_id) && kill_container_page_move_step(step, cpu_id) { 1nat } else { 0nat },
 { reveal(kill_container_page_move_count); assert_seqs_equal!(trace.push(step).drop_last(), trace); }
 
-/// A step pushed onto a nonempty trace adds one container retire step exactly when it is one.
+/// A step pushed onto a trace of at least two steps adds one container retire step exactly when it is one.
 pub(crate) proof fn trace_push_implies_kill_container_ctn_retire_count_step_added(trace: Seq<KernelStep>, step: KernelStep, cpu_id: CpuId)
-    requires 1 <= trace.len(),
+    requires 2 <= trace.len(),
     ensures kill_container_ctn_retire_count(trace.push(step), cpu_id) == kill_container_ctn_retire_count(trace, cpu_id) + if kill_container_retire_step(step.old_u, step.new_u, cpu_id) { 1nat } else { 0nat },
 { reveal(kill_container_ctn_retire_count); assert_seqs_equal!(trace.push(step).drop_last(), trace); }
 
-/// A step pushed onto a nonempty trace adds one step taking a thread from a process of the target exactly when it is one.
+/// A step pushed onto a trace of at least two steps adds one step taking a thread from a process of the target exactly when it is one.
 pub(crate) proof fn trace_push_implies_kill_container_thread_count_step_added(trace: Seq<KernelStep>, step: KernelStep, cpu_id: CpuId)
-    requires 1 <= trace.len(),
+    requires 2 <= trace.len(),
     ensures kill_container_thread_count(trace.push(step), cpu_id)
         == kill_container_thread_count(trace, cpu_id) + if kill_container_thread_taken_step(step, cpu_id) { 1nat } else { 0nat },
 { reveal(kill_container_thread_count); assert_seqs_equal!(trace.push(step).drop_last(), trace); }
 
-/// A step pushed onto a nonempty trace adds one killed-thread reclaim step exactly when it is one.
+/// A step pushed onto a trace of at least two steps adds one killed-thread reclaim step exactly when it is one.
 pub(crate) proof fn trace_push_implies_kill_container_reclaim_count_step_added(trace: Seq<KernelStep>, step: KernelStep, cpu_id: CpuId)
-    requires 1 <= trace.len(),
+    requires 2 <= trace.len(),
     ensures kill_container_reclaim_count(trace.push(step), cpu_id) == kill_container_reclaim_count(trace, cpu_id) + if kernel_u_killed_thread_reclaim_step(step.old_u, step.new_u, cpu_id) { 1nat } else { 0nat },
 { reveal(kill_container_reclaim_count); assert_seqs_equal!(trace.push(step).drop_last(), trace); }
 
