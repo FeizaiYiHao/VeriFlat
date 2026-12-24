@@ -807,6 +807,90 @@ pub proof fn kill_process_dequeue_endpoint_step_iso(old_u: KernelU, new_u: Kerne
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
 
+/// Write-locking and marking the cpu running the marked victim of a process kill on a cpu of `a` changes only that cpu, which
+/// shares the victim's container, a container of `a`, so it leaves the view of `b` unchanged.
+pub proof fn kill_process_mark_cpu_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u),
+        isolated(old_u, a, b),
+        steps_in_domain(old_u, cpu_id, a),
+        kill_process_middle_step_pre(old_u, cpu_id),
+        kill_process_mark_running_victim_cpu_step(old_u, new_u, cpu_id),
+    ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
+{
+    reveal(kill_process_middle_step_pre); reveal(kill_process_mark_running_victim_cpu_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_running_thread_cpu_wf);
+    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+    let target = old_u.prc_mp[kill_process_target(old_u, cpu_id)];
+    assert(in_domain(old_u, a, target.owning_ctn)) by {
+        reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
+        if target.owning_ctn != owner {
+            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
+            assert(old_u.ctn_mp[target.owning_ctn].uppertree_seq.contains(a));
+        }
+    };
+}
+
+/// The view of `b` after a `kill_process_mark_cpu` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn kill_process_mark_cpu_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let victim_ptr = kill_process_record_of(v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].syscall_progress->Some_0).1->Thread_thrd_ptr;
+    let remote = v.threads[victim_ptr].state->RUNNING_cpu_id;
+    DomainView {
+        cpus: v.cpus.update(remote as int, Some(CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..v.cpus[remote as int]->Some_0 })),
+        ..v
+    }
+}
+
+/// The view of `b` after a `kill_process_mark_cpu` step on a cpu of `b` is `kill_process_mark_cpu_post_view` of its view before.
+pub proof fn kill_process_mark_cpu_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        kill_process_middle_step_pre(u, cpu_id), kill_process_mark_running_victim_cpu_step(u, n, cpu_id),
+    ensures domain_view(n, b) == kill_process_mark_cpu_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= kill_process_mark_cpu_post_view(domain_view(u, b), cpu_id)) by {
+        reveal(kill_process_mark_cpu_post_view); reveal(kill_process_mark_running_victim_cpu_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_running_thread_cpu_wf);
+        kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b);
+    };
+}
+
+/// Equal views of `b` and the same marking of the cpu running a process kill's victim, taken by a cpu of `b` in both states,
+/// give equal views of `b` afterwards.
+pub proof fn kill_process_mark_cpu_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        kill_process_middle_step_pre(u1, cpu_id), kill_process_mark_running_victim_cpu_step(u1, n1, cpu_id),
+        kill_process_middle_step_pre(u2, cpu_id), kill_process_mark_running_victim_cpu_step(u2, n2, cpu_id),
+        step_choice(StepLabel::KillProcessMarkCpu, u1, n1, cpu_id, b) == step_choice(StepLabel::KillProcessMarkCpu, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::KillProcessMarkCpu, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    kill_process_mark_cpu_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_mark_cpu_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
+}
+
+/// The step of `kill_process_mark_cpu_step_lr` preserves isolation.
+pub proof fn kill_process_mark_cpu_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u),
+        isolated(old_u, a, b),
+        steps_in_domain(old_u, cpu_id, a),
+        kill_process_middle_step_pre(old_u, cpu_id),
+        kill_process_mark_running_victim_cpu_step(old_u, new_u, cpu_id),
+    ensures isolated(new_u, a, b),
+{
+    reveal(kill_process_mark_running_victim_cpu_step);
+    process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
+    memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+}
+
 /// Forcing the cpu running the marked victim of a process kill on a cpu of `a` to idle changes only the victim, a thread
 /// of the target in `a`, and that cpu, which shares the victim's container, so it leaves the view of `b` unchanged.
 pub proof fn kill_process_cpu_to_idle_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
@@ -838,7 +922,8 @@ pub open spec fn kill_process_cpu_to_idle_post_view(v: DomainView, cpu_id: CpuId
     let remote = victim.state->RUNNING_cpu_id;
     DomainView {
         cpus: v.cpus.update(remote as int, Some(CpuU {
-            state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..v.cpus[remote as int]->Some_0
+            lock_state: LockStateU::Unlocked, being_killed: false, state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None,
+            ..v.cpus[remote as int]->Some_0
         })),
         threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, fp: None, ..victim }), ..v
     }

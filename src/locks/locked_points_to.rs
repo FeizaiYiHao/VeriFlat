@@ -737,7 +737,10 @@ pub fn wunlock_object_minor<T: LockInvTrait + LockMajorTrait + LockMinorTrait + 
 }
 
 /// TCB: clear the mark of the cpu lock at `pptr` while its killer still write-holds it. Only a cpu lock can be
-/// unmarked; every other object keeps its mark until it is destroyed.
+/// unmarked; every other object keeps its mark until it is destroyed. The marked cpu reads the mark without the lock
+/// (each of its own-cpu acquisitions returns at once while it is set), so the clear is the first release of its section:
+/// it needs the Acquire phase. `mark_kill` needs Release, so a mark and its clear never fall in one section, and every
+/// state in which the cpu reads its mark is a recorded state.
 #[verifier::external_body]
 pub fn unkill(pptr: &PPtr<LockCell<Cpu, (), Option<CpuId>, HAS_KILL_STATE>>, Tracked(perm): Tracked<&mut LockObjPerm<Cpu, (), Option<CpuId>, HAS_KILL_STATE>>,
     Tracked(lctx): Tracked<&LocalContext>)
@@ -746,7 +749,7 @@ pub fn unkill(pptr: &PPtr<LockCell<Cpu, (), Option<CpuId>, HAS_KILL_STATE>>, Tra
         old(perm).is_init(),
         old(perm).value().wlocked_by(lctx),
         old(perm).value().being_killed(),
-        lctx.lock_phase() is Release,
+        lctx.lock_phase() is Acquire,
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),

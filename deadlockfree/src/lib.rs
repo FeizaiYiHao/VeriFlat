@@ -81,7 +81,7 @@
 //!   - cpu Off to Idle: no waiter at the old id; `wlock_off_cpu` requires the cpu set write-held, which the re-keyer
 //!     holds, `wlock_cpu` excludes Off, and `wlock_own_cpu` waiters hold nothing (`syscall_cpu_online`).
 //!   - cpu Running to Running at another process (`schedule_switch_commit`, `ipc_handoff_switch_to_thread`): no re-key
-//!     while a waiter spins; `wlock_cpu` has two callers: the kill_process one (`kill_running_victim_cpu_to_idle`)
+//!     while a waiter spins; `wlock_cpu` has two callers: the kill_process one (`kill_mark_running_victim_cpu`)
 //!     write-holds the marked victim thread running there, and a switch must re-key that thread under its lock; the
 //!     kill_container one (`kill_container_move_cpu_lock`) takes an Idle target in a deeper container, ordered by depth
 //!     for any state.

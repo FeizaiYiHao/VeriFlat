@@ -1721,7 +1721,8 @@ pub open spec fn kernel_u_trap_return_step(old_u: KernelU, new_u: KernelU, cpu_i
     new_u == (KernelU { cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { op: CpuOpState::User, ..old_u.cpu_arr.spec_index(cpu_id as int) }), ..old_u })
 }
 
-/// Cpu `cpu_id` runs a thread on its trap path and a killer marked it, so `restore_frame` can divert it to its idle loop.
+/// Cpu `cpu_id` runs a thread on its trap path and a killer marked it, so `restore_frame`, or the return of a step that found
+/// the mark, can send it to its idle loop.
 #[verifier::opaque]
 pub open spec fn kernel_u_trap_divert_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);

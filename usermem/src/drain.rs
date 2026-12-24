@@ -193,6 +193,24 @@ pub proof fn unmap_caller_4k_tlb_va_flush_step_implies_remote_cpu_views_within_d
     }
 }
 
+/// Marking the cpu that runs the kill victim changes only that cpu, which runs a thread of the target, a process whose
+/// container lies in the killer's domain.
+pub proof fn kill_process_mark_cpu_step_implies_remote_cpu_views_within_domain(u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
+    requires kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x), kill_process_middle_step_pre(u, d), kill_process_mark_running_victim_cpu_step(u, u2, d),
+    ensures remote_cpu_views_within_domain(u, u2, d, x),
+{
+    reveal(kill_process_middle_step_pre); reveal(kill_process_mark_running_victim_cpu_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_running_thread_cpu_wf);
+    let owner = u.cpu_arr[d as int].owning_ctn;
+    let target = u.prc_mp[kill_process_target(u, d)];
+    assert(in_domain(u, x, target.owning_ctn)) by {
+        reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
+        if target.owning_ctn != owner {
+            if owner != x { assert(u.ctn_mp[owner].uppertree_seq.contains(x)); }
+            assert(u.ctn_mp[target.owning_ctn].uppertree_seq.contains(x));
+        }
+    };
+}
+
 /// Forcing the cpu running the kill victim to idle changes a cpu of the killer's domain: the victim's container lies in it.
 pub proof fn kill_process_cpu_to_idle_step_implies_remote_cpu_views_within_domain(u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
     requires kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x), kill_process_middle_step_pre(u, d), kill_process_kill_running_victim_step(u, u2, d),
@@ -787,10 +805,10 @@ proof fn kill_process_enter_to_dangling_steps_implies_remote_cpu_views_within_do
 }
 
 /// `kill_process_step_implies_remote_cpu_views_within_domain` for the labels `KillProcessMarkThread`,
-/// `KillProcessDequeueScheduled`, `KillProcessDequeueEndpoint`, `KillProcessCpuToIdle`, `KillProcessUnlink`,
+/// `KillProcessDequeueScheduled`, `KillProcessDequeueEndpoint`, `KillProcessMarkCpu`, `KillProcessCpuToIdle`, `KillProcessUnlink`,
 /// `KillProcessDescriptorDropped`.
 proof fn kill_process_mark_thread_to_descriptor_dropped_steps_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
-    requires l is KillProcessMarkThread || l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint || l is KillProcessCpuToIdle || l is KillProcessUnlink || l is KillProcessDescriptorDropped,
+    requires l is KillProcessMarkThread || l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint || l is KillProcessMarkCpu || l is KillProcessCpuToIdle || l is KillProcessUnlink || l is KillProcessDescriptorDropped,
         labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x),
     ensures remote_cpu_views_within_domain(u, u2, d, x),
 {
@@ -798,6 +816,7 @@ proof fn kill_process_mark_thread_to_descriptor_dropped_steps_implies_remote_cpu
         StepLabel::KillProcessMarkThread => { reveal(kill_process_mark_thread_step); },
         StepLabel::KillProcessDequeueScheduled => { reveal(kill_process_kill_scheduled_victim_step); },
         StepLabel::KillProcessDequeueEndpoint => { reveal(kill_process_kill_waiting_victim_step); },
+        StepLabel::KillProcessMarkCpu => { kill_process_mark_cpu_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
         StepLabel::KillProcessCpuToIdle => { kill_process_cpu_to_idle_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
         StepLabel::KillProcessUnlink => { reveal(kill_process_unlink_step); },
         StepLabel::KillProcessDescriptorDropped => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
@@ -889,7 +908,7 @@ pub proof fn kill_process_step_implies_remote_cpu_views_within_domain(l: StepLab
 {
     if l is KillProcessEnter || l is KillProcessMarkChild || l is KillProcessDanglingCallerWoken || l is KillProcessDanglingCallerFreed || l is KillProcessLockDeadCaller || l is KillProcessDangling {
         kill_process_enter_to_dangling_steps_implies_remote_cpu_views_within_domain(l, u, u2, d, x);
-    } else if l is KillProcessMarkThread || l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint || l is KillProcessCpuToIdle || l is KillProcessUnlink || l is KillProcessDescriptorDropped {
+    } else if l is KillProcessMarkThread || l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint || l is KillProcessMarkCpu || l is KillProcessCpuToIdle || l is KillProcessUnlink || l is KillProcessDescriptorDropped {
         kill_process_mark_thread_to_descriptor_dropped_steps_implies_remote_cpu_views_within_domain(l, u, u2, d, x);
     } else if l is KillProcessDeadCallerLocked || l is KillProcessDeadCallerFreed || l is KillProcessWaitingDescriptorDropped || l is KillProcessWaitingEndpointReleased || l is KillProcessWaitingEndpointReleasedToKiller || l is KillProcessCallerWoken {
         kill_process_dead_caller_locked_to_caller_woken_steps_implies_remote_cpu_views_within_domain(l, u, u2, d, x);

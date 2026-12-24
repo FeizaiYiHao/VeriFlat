@@ -534,7 +534,7 @@ pub open spec fn kill_container_reclaim_count(trace: Seq<KernelStep>, cpu_id: Cp
 /// marks its root process, one marks its cpu set, one moves each of the at most `NUM_CPUS` cpus it owns once its cpu set is
 /// marked (no cpu joins it then), one moves to its free pages, one starts and one ends its retirement. The other steps at
 /// its processes number at most 2 per retired process (descending into it, and locking its table or retiring it as a
-/// zombie), 35 (`MAX_NUM_ENDPOINT_DESCRIPTORS + 3`) per thread taken from a process (a marked thread: taking it, killing it, unlinking it;
+/// zombie), 35 (`MAX_NUM_ENDPOINT_DESCRIPTORS + 3`) per thread taken from a process (a marked thread: taking it, marking the cpu it runs on, killing it, unlinking it;
 /// a thread waiting for a reply: one step per descriptor it holds, at most one step locking its dead caller, and the cut), and one
 /// per killed-thread reclaim step. The bounds are per retired or taken object rather than fixed at entry because a
 /// descendant not yet marked can still create containers, processes and threads, and receive cpus, until the kill reaches

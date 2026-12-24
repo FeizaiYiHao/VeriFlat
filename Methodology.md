@@ -342,6 +342,14 @@ specific runtime check.
 `killer_info.is_some()` is one-way except on CPU locks: only
 `LockedArray::unkill` on a CPU clears a mark (remote cpu to idle); every other
 object keeps its mark until it is destroyed (`src/locks/lock_array.rs`).
+The marked cpu reads its own mark without the lock (each of its own-cpu
+acquisitions returns at once on it), so the mark and its clear sit at commit
+points of different sections: `mark_kill` requires `Release` (it follows the
+last acquisition of its section), and `unkill` and the running-to-idle IPI
+before it require `Acquire` (the clear is the first release of a later
+section). A mark is therefore visible in at least one recorded state, and
+every own-cpu acquisition that found it is placed in such a state
+(`SystemCalls.md` §18, mark cpu and cpu to idle).
 `wunlock` does not require an unmarked object and preserves the mark; the
 kill paths keep each marked process or thread write-held until its retire or
 reclaim step (`SystemCalls.md` §18). There is no "abort kill, restore
