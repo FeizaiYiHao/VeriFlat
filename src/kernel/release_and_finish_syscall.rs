@@ -106,6 +106,7 @@ verus! {
     /// entry state `old(steps).snapshot_k()`, for the process's depth `requested`. The acquisition ends the section: on success
     /// it records the container lock step, and the cpu and the container stay write-locked across the boundary. A killed
     /// container, or a shallower live holder, is reported with nothing changed.
+    #[inline(always)]
     pub fn wlock_own_container_and_end_step(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
         ctn_ptr: RwLockContainerPtr, requested: LockOwnerId) -> (ret: DynamicWLockResult)
         requires
