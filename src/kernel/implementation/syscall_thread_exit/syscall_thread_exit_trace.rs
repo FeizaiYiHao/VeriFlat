@@ -418,6 +418,7 @@ pub(super) proof fn thread_exit_exit_step_from_u(
         pre.cpu_arr[cpu_id as int].owning_ctn == ctn_ptr,
         container_held == (pre.prc_mp[prc_ptr].depth == 0),
         container_held ==> container_release_step_pre(post, cpu_id),
+        container_held ==> post.cpu_arr[cpu_id as int].op is InStep && post.ctn_mp[ctn_ptr].write_owner == pre.ctn_mp[ctn_ptr].write_owner,
         kernel_u_thread_exit_changed(KernelU {
             cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..pre.cpu_arr[cpu_id as int] }),
             ctn_mp: pre.ctn_mp.insert(ctn_ptr, ContainerU {

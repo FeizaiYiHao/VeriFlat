@@ -458,8 +458,8 @@ pub open spec fn thread_exit_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> boo
 /// The running thread leaves the kernel and its cpu goes idle: its process absorbs its quota and, when left without threads, becomes
 /// a zombie, a zombie root process makes its container a zombie, the container owning the thread's page regains one 4K quota, at most
 /// the cpu's default-PCID TLB entry is flushed, and the process is released. The cpu is released too, except for the root process of
-/// depth 0, whose cpu and container stay write-held by the cpu for the container release step: its step reaches the state those two
-/// releases leave (`cpu_and_container_unlocked`).
+/// depth 0, whose cpu and container stay write-held by the cpu for the container release step, the cpu still in its kernel step and
+/// the container under its recorded owner: its step reaches the state those two releases leave (`cpu_and_container_unlocked`).
 #[verifier::opaque]
 pub open spec fn thread_exit_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
@@ -477,6 +477,7 @@ pub open spec fn thread_exit_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: C
     };
     let exited = if process.depth == 0 { cpu_and_container_unlocked(new_u, cpu_id) } else { new_u };
     &&& process.depth == 0 ==> container_release_step_pre(new_u, cpu_id)
+    &&& process.depth == 0 ==> new_u.cpu_arr.spec_index(cpu_id as int).op is InStep && new_u.ctn_mp.spec_index(ctn_ptr).write_owner == container.write_owner
     &&& kernel_u_thread_exit_changed(unlocked, exited, cpu_id, thrd_ptr, false) || kernel_u_thread_exit_changed(unlocked, exited, cpu_id, thrd_ptr, true)
 }
 
