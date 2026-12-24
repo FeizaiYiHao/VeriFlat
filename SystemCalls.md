@@ -2599,7 +2599,7 @@ R10: the thread of a root process takes `C` in its first section with the contai
 
 **Enter** (`thread_exit_enter_step_pre`, `thread_exit_enter_step`)
 
-- Pre: `Caller`, `prog is None`, `cpu.current_prc == Some(P)`,
+- Pre (for a root process also `cpu_and_container_held` and `cpu.op is InStep`, R10): `Caller`, `prog is None`, `cpu.current_prc == Some(P)`,
   `thr.owning_prc == P`, `thr.owning_ctn == C`,
   `thr.state == RUNNING { cpu_id }`, `!P.being_killed`, `!thr.being_killed`, and, for a
   root process, `!C.being_killed`; either `cpu`, `P`, `T`, `R` when it exists, and,
@@ -2717,8 +2717,8 @@ root process, `C`, and `T`'s progress is `prog`)
   `prog == ThreadExitTablesEmptied` and no quota of any size left in `T` or `P`.
 - Effect: `kernel_u_thread_exit_changed` on the state with `cpu`, `P`, and,
   for a root process, `C` unlocked. For a root process the step's own end state still has `cpu` and `C` write-held
-  (`container_release_step_pre`), and the change is stated on that state with both released
-  (`cpu_and_container_unlocked`); the release step follows. `cpu` becomes Idle with no current process or thread; `T`
+  (`container_release_step_pre`), the cpu still `InStep` and `C` under its recorded owner, and the change is stated on that
+  state with both released (`cpu_and_container_unlocked`); the release step follows. `cpu` becomes Idle with no current process or thread; `T`
   leaves the thread map, `P.owned_thrds`, and `C.owned_thrds`; `P`
   absorbs `T`'s `quota_4k`, `quota_2m`, and `quota_1g`; the container whose
   `owned_pgs` holds `T`'s page gains one `quota_4k`. If `T` was `P`'s last

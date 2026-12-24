@@ -606,6 +606,24 @@ pub(super) proof fn thread_exit_destroy_eof(
 
 /// The destroy step, between the lock acquisitions that follow the step's start `start` and the releases that end the
 
+/// The exit's K change with the cpu still held, followed by releasing the cpu (its kernel step ends Idle), is the exit's K change
+/// with the cpu released.
+pub(super) proof fn kernel_thread_exit_fields_cpu_released(start: &KernelK, held: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr,
+    flushed_default_pcid: bool)
+    requires
+        kernel_thread_exit_fields(start, held, cpu_id, thrd_ptr, flushed_default_pcid, true),
+        *post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, ..*held }),
+        post.cpu_op.view().view() == held.cpu_op.view().view().update(cpu_id as int, cpu_op_after_step(held.cpu_arr.spec_index(cpu_id).value.view().view().state)),
+        post.cpu_arr.entries_unchanged_except(&held.cpu_arr, cpu_id),
+        post.cpu_arr.spec_index(cpu_id).value.view().view() == held.cpu_arr.spec_index(cpu_id).value.view().view(),
+        post.cpu_arr.spec_index(cpu_id).value.killer_info() == held.cpu_arr.spec_index(cpu_id).value.killer_info(),
+    ensures
+        kernel_thread_exit_fields(start, post, cpu_id, thrd_ptr, flushed_default_pcid, false),
+{
+    reveal(kernel_thread_exit_fields);
+    assert(post.cpu_op.view().view() =~= start.cpu_op.view().view().update(cpu_id as int, CpuOpState::Idle));
+}
+
 /// The exit's K change keeps the cpu's container `ctn_ptr` and changes the user view of the state the step starts from.
 pub(super) proof fn kernel_thread_exit_fields_implies_container_kept_and_u_changed(start: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr,
     flushed_default_pcid: bool, cpu_held: bool, ctn_ptr: RwLockContainerPtr)

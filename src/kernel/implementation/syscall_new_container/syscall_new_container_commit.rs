@@ -940,16 +940,8 @@ fn commit_new_container_publish_staged(
     );
     proof {
         assert(new_container_trace_after_publish(steps.view().subrange(start, steps.view().len() as int), pre, caller_cpu_id,
-            *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, regs, uses_fp, endpoint_index_opt)) by {
-            let progress = Some(SyscallProgress::Share4k { source_range: *source_range, target_range: *source_range, shared: 0,
-                directory: Map4kDirectory::None, origin: Share4kOrigin::NewContainer(NewContainerProgress { child_ctn: Some(container_page), ..record }) });
-            new_container_root_created_from_k(&publish_k, &publish_ks.0, &publish_ks.1, &published_k, &created_k, parent_ctn_ptr, current_thrd_ptr, transfer_cpu_id,
-                container_page, pcid_allocator_page, pages_4k.view(), funding_page_count, funding_pages, allocator_quota_4k, process_quota_4k, progress, caller_cpu_id);
-            new_container_publish_step_from_u(steps.view().last().old_u, steps.view().last().new_u, caller_cpu_id, current_thrd_ptr, parent_ctn_ptr, container_page, child_prc_ptr, record);
-            new_container_trace_publish_step(&*steps, publish_before, start, pre, caller_cpu_id, *source_range,
-                funding_page_count, process_quota_4k, transfer_cpu_id, regs, uses_fp, endpoint_index_opt);
-        };
-        assert(created_k.ctn_mp.spec_index(parent_ctn_ptr).write_owner_u() == publish_k.ctn_mp.spec_index(parent_ctn_ptr).write_owner_u()
+            *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, regs, uses_fp, endpoint_index_opt)
+            && created_k.ctn_mp.spec_index(parent_ctn_ptr).write_owner_u() == publish_k.ctn_mp.spec_index(parent_ctn_ptr).write_owner_u()
             && created_k.ctn_mp.spec_index(parent_ctn_ptr).view().children.view().len() > 0
             && created_k.ctn_mp.spec_index(parent_ctn_ptr).view().children.view().last() == container_page
             && created_k.prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth == publish_k.prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth) by {
@@ -957,9 +949,17 @@ fn commit_new_container_publish_staged(
                 directory: Map4kDirectory::None, origin: Share4kOrigin::NewContainer(NewContainerProgress { child_ctn: Some(container_page), ..record }) });
             new_container_root_created_from_k(&publish_k, &publish_ks.0, &publish_ks.1, &published_k, &created_k, parent_ctn_ptr, current_thrd_ptr, transfer_cpu_id,
                 container_page, pcid_allocator_page, pages_4k.view(), funding_page_count, funding_pages, allocator_quota_4k, process_quota_4k, progress, caller_cpu_id);
-            reveal(kernel_u_container_root_created);
-            kernel_container_projection_at(&created_k, parent_ctn_ptr); kernel_container_projection_at(&publish_k, parent_ctn_ptr);
-            kernel_process_projection_at(&created_k, parent_prc_ptr); kernel_process_projection_at(&publish_k, parent_prc_ptr);
+            new_container_publish_step_from_u(steps.view().last().old_u, steps.view().last().new_u, caller_cpu_id, current_thrd_ptr, parent_ctn_ptr, container_page, child_prc_ptr, record);
+            new_container_trace_publish_step(&*steps, publish_before, start, pre, caller_cpu_id, *source_range,
+                funding_page_count, process_quota_4k, transfer_cpu_id, regs, uses_fp, endpoint_index_opt);
+            assert(created_k.ctn_mp.spec_index(parent_ctn_ptr).write_owner_u() == publish_k.ctn_mp.spec_index(parent_ctn_ptr).write_owner_u()
+                && created_k.ctn_mp.spec_index(parent_ctn_ptr).view().children.view().len() > 0
+                && created_k.ctn_mp.spec_index(parent_ctn_ptr).view().children.view().last() == container_page
+                && created_k.prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth == publish_k.prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth) by {
+                reveal(kernel_u_container_root_created);
+                kernel_container_projection_at(&created_k, parent_ctn_ptr); kernel_container_projection_at(&publish_k, parent_ctn_ptr);
+                kernel_process_projection_at(&created_k, parent_prc_ptr); kernel_process_projection_at(&publish_k, parent_prc_ptr);
+            };
         };
     }
     (container_page, child_prc_ptr, child_pagetable_ptr, child_sched_ptr, thread_pg_ptr, allocator_4k_page, Tracked(child_container_lock_perm),
