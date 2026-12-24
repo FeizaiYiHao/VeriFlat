@@ -341,8 +341,8 @@ pub open spec fn wunlock_ensures<T: LockInvTrait, ROT, GhostT, const HAS_KILL_ST
     &&& new.control() == old.control()
 }
 
-/// A dynamic write acquisition of the free, live lock records `requested`; a kill record or a shallower live dynamic
-/// holder is reported without changing the lock or the local context.
+/// A dynamic write acquisition of the free, live lock records `requested` and ends the caller's Acquire phase; a kill record
+/// or a shallower live dynamic holder is reported without changing the lock or the local context.
 pub open spec fn dynamic_wlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, GhostT, const HAS_KILL_STATE: bool, I>(
     old: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, new: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, old_lctx: &LocalContext, new_lctx: &LocalContext,
     lock_id: LockId, obj_id: KernelObjId, requested: LockOwnerId, ret: DynamicWLockResult,
@@ -373,7 +373,12 @@ pub open spec fn dynamic_wlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, Gh
             &&& lock_perm.view().state() is WriteLock
             &&& lock_perm.view().lock_id() == lock_id
             &&& lock_perm.view().thread_id() == new_lctx.thread_id()
-            &&& lock_ensures(old_lctx, new_lctx, lock_id, obj_id)
+            // The acquisition publishes `requested` in the lock word, which other cpus read without holding the lock: it ends
+            // the Acquire phase, so it is the section's serialization point.
+            &&& new_lctx.cpu_id() == old_lctx.cpu_id()
+            &&& new_lctx.thread_id() == old_lctx.thread_id()
+            &&& new_lctx.lock_phase() is Release
+            &&& typed_lock_maps_inserted(old_lctx, new_lctx, obj_id, TypedHeldLock { lock_id, mode: TypedLockMode::Write })
         },
     }
 }

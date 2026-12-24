@@ -5,11 +5,14 @@ use crate::*;
 pub mod kernel_u_steps;
 /// User-level clauses shared by several syscalls' step relations.
 pub mod kernel_u_syscall_common;
+/// User-level steps that write-lock the running process's container in a call's first section and release it.
+pub mod kernel_u_container_lock;
 /// Kernel-level field relations of the context-switch, rebalance, and IPC steps.
 pub mod kernel_schedule_ipc_fields;
 
 pub use kernel_u_steps::*;
 pub use kernel_u_syscall_common::*;
+pub use kernel_u_container_lock::*;
 pub use kernel_schedule_ipc_fields::*;
 
 verus! {

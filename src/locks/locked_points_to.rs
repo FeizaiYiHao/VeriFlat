@@ -292,7 +292,8 @@ pub fn dynamic_wlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: L
     }
 }
 
-/// Release this thread's live dynamic write acquisition of the object at `pptr`, registered under `lock_id`.
+/// Release this thread's live dynamic write acquisition of the object at `pptr`, registered under `lock_id`, as the first release
+/// of the caller's section.
 #[verifier::external_body]
 pub fn dynamic_wunlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait, GhostT, I: KillableLockInner>(pptr: &PPtr<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>,
     Tracked(perm): Tracked<&mut LockObjPerm<T, ROT, GhostT, HAS_KILL_STATE, I>>, Tracked(lctx): Tracked<&mut LocalContext>, lock_perm: Tracked<LockPerm>, lock_id: Ghost<LockId>,
@@ -303,6 +304,8 @@ pub fn dynamic_wunlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT:
         old(perm).value().view_rodata().process_source() is Dynamic,
         !old(perm).value().being_killed(),
         old(perm).value().wlocked_by(old(lctx)),
+        // The release clears the published owner, so it is the first release of its section.
+        old(lctx).lock_phase() is Acquire,
         old(perm).value().inv(),
         lock_perm.view().state() is WriteLock,
         lock_perm.view().thread_id() == old(lctx).thread_id(),
