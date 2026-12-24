@@ -5,8 +5,8 @@ use super::syscall_new_container_trace::*;
 use super::syscall_new_container_share::{create_new_container_root_thread_and_finish, share_new_container_range};
 
 verus! {
-/// Shares the parent's range into the published child and finishes the call: the share steps and the exit step
-/// after the partial trace that starts at `start`.
+/// Shares the parent's range into the published child and finishes the call: the share steps, the finish step, the child
+/// release step, and the container release step after the partial trace that starts at `start`.
 pub(super) fn commit_new_container_share_and_finish(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, caller_cpu_id: CpuId,
     source_range: &VaRange4k, parent_ctn_ptr: RwLockContainerPtr, child_ctn_ptr: RwLockContainerPtr, parent_prc_ptr: RwLockProcessPtr,
@@ -28,6 +28,9 @@ pub(super) fn commit_new_container_share_and_finish(
         record.uses_fp == uses_fp,
         record.edp_idx == if endpoint is Some { Some(edp_idx) } else { None },
         old(steps).snapshot_k() == *old(krnl),
+        old(krnl).ctn_mp.spec_index(parent_ctn_ptr).view().children.view().len() > 0,
+        old(krnl).ctn_mp.spec_index(parent_ctn_ptr).view().children.view().last() == child_ctn_ptr,
+        old(krnl).ctn_mp.spec_index(parent_ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(old(krnl).prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth)),
         old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -184,7 +187,7 @@ pub(super) fn commit_new_container_share_and_finish(
         old(lctx).pagetable_window_lock_map() == entry_lctx.pagetable_window_lock_map(),
         entry_lctx.thread_id() == old(lctx).thread_id(),
     ensures
-        old(steps).view().len() as int + source_range.len as int + 1 <= final(steps).view().len() as int,
+        old(steps).view().len() as int + source_range.len as int + 3 <= final(steps).view().len() as int,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         new_container_commit_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, caller_cpu_id, *source_range, record.funding,
             record.prc_quota, record.transfer_cpu_id, *initial_regs, uses_fp, record.edp_idx),
@@ -242,7 +245,7 @@ pub(super) fn commit_new_container_share_and_finish(
     proof {
         assert(new_container_commit_trace(steps.view().subrange(start, steps.view().len() as int), pre, caller_cpu_id, *source_range, record.funding,
             record.prc_quota, record.transfer_cpu_id, *initial_regs, uses_fp, record.edp_idx)) by {
-            new_container_trace_exit_step(&*steps, finish_before, start, pre, caller_cpu_id, *source_range, record.funding, record.prc_quota,
+            new_container_trace_finish_steps(steps.view(), finish_before, start, pre, caller_cpu_id, *source_range, record.funding, record.prc_quota,
                 record.transfer_cpu_id, *initial_regs, uses_fp, record.edp_idx);
         };
     }
