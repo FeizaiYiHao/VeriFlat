@@ -703,6 +703,19 @@ pub proof fn quota_cpu_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u
     }
 }
 
+/// A step of the `container_lock` family of a cpu of the domain rooted at `s` gives the IOTLB step facts.
+pub proof fn container_lock_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires container_lock_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+    ensures iotlb_step_facts(u, u2, l, d, s),
+{
+    reveal(container_lock_step_pre); reveal(container_lock_step); reveal(container_release_step_pre); reveal(container_release_step);
+    cpu_ownership_wf_implies_current_objects_live(u, d);
+    assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
+    assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
+    mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
+}
+
 /// A step of the `pci_bar` family of a cpu of the domain rooted at `s` gives the IOTLB step facts.
 pub proof fn pci_bar_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
     requires pci_bar_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
@@ -1799,6 +1812,7 @@ pub proof fn kernel_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: 
     else if map_1g_label(l) { map_1g_step_implies_iotlb_step_facts(l, u, u2, d, s); }
     else if iommu_label(l) { iommu_step_implies_iotlb_step_facts(l, u, u2, d, s); }
     else if quota_cpu_label(l) { quota_cpu_step_implies_iotlb_step_facts(l, u, u2, d, s); }
+    else if container_lock_label(l) { container_lock_step_implies_iotlb_step_facts(l, u, u2, d, s); }
     else if pci_bar_label(l) { pci_bar_step_implies_iotlb_step_facts(l, u, u2, d, s); }
     else if create_label(l) { create_step_implies_iotlb_step_facts(l, u, u2, d, s); }
     else if ipc_label(l) { ipc_step_implies_iotlb_step_facts(l, u, u2, d, s); }

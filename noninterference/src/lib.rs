@@ -15,7 +15,8 @@
 //! which enters here only as the honest-peer conditions of `trace_ni_at`.
 //!
 //! Output consistency: the kernel pins each syscall's result to the user state at entry
-//! (`*_syscall_result`, and `ipc_entry_result` and `ipc_reply_and_receive_entry_result` for the IPC rejections; mmap
+//! (`*_syscall_result`; a call that write-locks its container in its first step, `ContainerLock`, pins its later checks to the
+//! state its second section starts from, and its result is a function of both states, and `ipc_entry_result` and `ipc_reply_and_receive_entry_result` for the IPC rejections; mmap
 //! returns the state it decided in, which on success is the state its first step starts from), and
 //! each `*_oc` lemma shows that result reads only the caller's `domain_view` plus the listed peer-side
 //! objects: whether the IPC peer or the recorded caller is killed for the entry rejections, the calling
@@ -53,6 +54,7 @@ use veriflat_u_facts::*;
 
 pub mod domain;
 pub mod isolation;
+pub mod ni_container_lock;
 pub mod ni_alloc_quota;
 pub mod ni_return_quota;
 pub mod ni_schedule;

@@ -13,7 +13,7 @@ pub proof fn return_quota_4k_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
         return_quota_4k_step_pre(old_u, cpu_id, return_amount),
         return_quota_4k_step(old_u, new_u, cpu_id, return_amount),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(kernel_u_process2container_quota_4k_moved); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(return_quota_4k_step_pre); reveal(kernel_u_process2container_quota_4k_moved); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same 4K quota return, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn return_quota_4k_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -33,12 +33,13 @@ pub proof fn return_quota_4k_steps_from_equal_views_implies_equal_views(u1: Kern
         let c = v.containers[cpu.owning_ctn];
         let p = v.processes[cpu.current_prc->Some_0];
         DomainView {
-            containers: v.containers.insert(cpu.owning_ctn, ContainerU { quota_4k: (c.quota_4k + return_amount) as usize, ..c }),
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu })),
+            containers: v.containers.insert(cpu.owning_ctn, ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, quota_4k: (c.quota_4k + return_amount) as usize, ..c }),
             processes: v.processes.insert(cpu.current_prc->Some_0, ProcessU { quota_4k: (p.quota_4k - return_amount) as usize, ..p }), ..v
         }
     };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_process2container_quota_4k_moved); reveal(kernel_u_cpu_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_process2container_quota_4k_moved); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(return_quota_4k_step_pre); reveal(kernel_u_process2container_quota_4k_moved); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(return_quota_4k_step_pre); reveal(kernel_u_process2container_quota_4k_moved); reveal(kernel_u_cpu_ownership_wf); };
 }
 
 /// The step of `return_quota_4k_step_lr` preserves isolation.
@@ -51,27 +52,35 @@ pub proof fn return_quota_4k_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: Cp
         return_quota_4k_step(old_u, new_u, cpu_id, return_amount),
     ensures isolated(new_u, a, b),
 {
-    reveal(kernel_u_process2container_quota_4k_moved);
+    reveal(return_quota_4k_step_pre); reveal(kernel_u_process2container_quota_4k_moved);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
 
-/// The 4K quota return result of a running cpu of `b` reads only the view of `b`.
-pub proof fn return_quota_4k_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, return_amount: usize, b: RwLockContainerPtr)
+/// The 4K quota return result of a running cpu of `b` reads only the view of `b` in the state at entry `u1` and in `m1`,
+/// the state its second section starts from, in which the cpu still runs the same process of the same container.
+pub proof fn return_quota_4k_syscall_result_oc(u1: KernelU, m1: KernelU, u2: KernelU, m2: KernelU, cpu_id: CpuId, return_amount: usize, b: RwLockContainerPtr)
     requires
-        kernel_u_ownership_wf(u1),
-        steps_in_domain(u1, cpu_id, b),
-        u1.cpu_arr[cpu_id as int].state is Running,
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(m1),
+        steps_in_domain(u1, cpu_id, b), steps_in_domain(m1, cpu_id, b),
+        u1.cpu_arr[cpu_id as int].state is Running, m1.cpu_arr[cpu_id as int].state is Running,
+        m1.cpu_arr[cpu_id as int].owning_ctn == u1.cpu_arr[cpu_id as int].owning_ctn,
+        m1.cpu_arr[cpu_id as int].current_prc == u1.cpu_arr[cpu_id as int].current_prc,
         domain_view(u1, b) =~~= domain_view(u2, b),
-    ensures return_quota_4k_syscall_result(u1, cpu_id, return_amount) == return_quota_4k_syscall_result(u2, cpu_id, return_amount),
+        domain_view(m1, b) =~~= domain_view(m2, b),
+    ensures return_quota_4k_syscall_result(u1, m1, cpu_id, return_amount) == return_quota_4k_syscall_result(u2, m2, cpu_id, return_amount),
 {
     assert({
         let v1 = domain_view(u1, b);
         let v2 = domain_view(u2, b);
+        let w1 = domain_view(m1, b);
+        let w2 = domain_view(m2, b);
         let cpu = u1.cpu_arr[cpu_id as int];
         &&& v1.cpus[cpu_id as int] == Some(cpu)
         &&& v1.processes.dom().contains(cpu.current_prc->Some_0) && v1.processes[cpu.current_prc->Some_0] == v2.processes[cpu.current_prc->Some_0]
         &&& v1.containers.dom().contains(cpu.owning_ctn) && v1.containers[cpu.owning_ctn] == v2.containers[cpu.owning_ctn]
+        &&& w1.processes.dom().contains(cpu.current_prc->Some_0) && w1.processes[cpu.current_prc->Some_0] == w2.processes[cpu.current_prc->Some_0]
+        &&& w1.containers.dom().contains(cpu.owning_ctn) && w1.containers[cpu.owning_ctn] == w2.containers[cpu.owning_ctn]
     }) by { reveal(kernel_u_cpu_ownership_wf); };
 }
 
@@ -158,7 +167,7 @@ pub proof fn return_quota_2m_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
         return_quota_2m_step_pre(old_u, cpu_id, return_amount),
         return_quota_2m_step(old_u, new_u, cpu_id, return_amount),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(kernel_u_process2container_quota_2m_moved); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(return_quota_2m_step_pre); reveal(kernel_u_process2container_quota_2m_moved); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same 2M quota return, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn return_quota_2m_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -178,12 +187,13 @@ pub proof fn return_quota_2m_steps_from_equal_views_implies_equal_views(u1: Kern
         let c = v.containers[cpu.owning_ctn];
         let p = v.processes[cpu.current_prc->Some_0];
         DomainView {
-            containers: v.containers.insert(cpu.owning_ctn, ContainerU { quota_2m: (c.quota_2m + return_amount) as usize, ..c }),
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu })),
+            containers: v.containers.insert(cpu.owning_ctn, ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, quota_2m: (c.quota_2m + return_amount) as usize, ..c }),
             processes: v.processes.insert(cpu.current_prc->Some_0, ProcessU { quota_2m: (p.quota_2m - return_amount) as usize, ..p }), ..v
         }
     };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_process2container_quota_2m_moved); reveal(kernel_u_cpu_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_process2container_quota_2m_moved); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(return_quota_2m_step_pre); reveal(kernel_u_process2container_quota_2m_moved); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(return_quota_2m_step_pre); reveal(kernel_u_process2container_quota_2m_moved); reveal(kernel_u_cpu_ownership_wf); };
 }
 
 /// The step of `return_quota_2m_step_lr` preserves isolation.
@@ -196,27 +206,35 @@ pub proof fn return_quota_2m_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: Cp
         return_quota_2m_step(old_u, new_u, cpu_id, return_amount),
     ensures isolated(new_u, a, b),
 {
-    reveal(kernel_u_process2container_quota_2m_moved);
+    reveal(return_quota_2m_step_pre); reveal(kernel_u_process2container_quota_2m_moved);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
 
-/// The 2M quota return result of a running cpu of `b` reads only the view of `b`.
-pub proof fn return_quota_2m_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, return_amount: usize, b: RwLockContainerPtr)
+/// The 2M quota return result of a running cpu of `b` reads only the view of `b` in the state at entry `u1` and in `m1`,
+/// the state its second section starts from, in which the cpu still runs the same process of the same container.
+pub proof fn return_quota_2m_syscall_result_oc(u1: KernelU, m1: KernelU, u2: KernelU, m2: KernelU, cpu_id: CpuId, return_amount: usize, b: RwLockContainerPtr)
     requires
-        kernel_u_ownership_wf(u1),
-        steps_in_domain(u1, cpu_id, b),
-        u1.cpu_arr[cpu_id as int].state is Running,
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(m1),
+        steps_in_domain(u1, cpu_id, b), steps_in_domain(m1, cpu_id, b),
+        u1.cpu_arr[cpu_id as int].state is Running, m1.cpu_arr[cpu_id as int].state is Running,
+        m1.cpu_arr[cpu_id as int].owning_ctn == u1.cpu_arr[cpu_id as int].owning_ctn,
+        m1.cpu_arr[cpu_id as int].current_prc == u1.cpu_arr[cpu_id as int].current_prc,
         domain_view(u1, b) =~~= domain_view(u2, b),
-    ensures return_quota_2m_syscall_result(u1, cpu_id, return_amount) == return_quota_2m_syscall_result(u2, cpu_id, return_amount),
+        domain_view(m1, b) =~~= domain_view(m2, b),
+    ensures return_quota_2m_syscall_result(u1, m1, cpu_id, return_amount) == return_quota_2m_syscall_result(u2, m2, cpu_id, return_amount),
 {
     assert({
         let v1 = domain_view(u1, b);
         let v2 = domain_view(u2, b);
+        let w1 = domain_view(m1, b);
+        let w2 = domain_view(m2, b);
         let cpu = u1.cpu_arr[cpu_id as int];
         &&& v1.cpus[cpu_id as int] == Some(cpu)
         &&& v1.processes.dom().contains(cpu.current_prc->Some_0) && v1.processes[cpu.current_prc->Some_0] == v2.processes[cpu.current_prc->Some_0]
         &&& v1.containers.dom().contains(cpu.owning_ctn) && v1.containers[cpu.owning_ctn] == v2.containers[cpu.owning_ctn]
+        &&& w1.processes.dom().contains(cpu.current_prc->Some_0) && w1.processes[cpu.current_prc->Some_0] == w2.processes[cpu.current_prc->Some_0]
+        &&& w1.containers.dom().contains(cpu.owning_ctn) && w1.containers[cpu.owning_ctn] == w2.containers[cpu.owning_ctn]
     }) by { reveal(kernel_u_cpu_ownership_wf); };
 }
 
@@ -303,7 +321,7 @@ pub proof fn return_quota_1g_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
         return_quota_1g_step_pre(old_u, cpu_id, return_amount),
         return_quota_1g_step(old_u, new_u, cpu_id, return_amount),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(kernel_u_process2container_quota_1g_moved); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(return_quota_1g_step_pre); reveal(kernel_u_process2container_quota_1g_moved); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same 1G quota return, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn return_quota_1g_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -323,12 +341,13 @@ pub proof fn return_quota_1g_steps_from_equal_views_implies_equal_views(u1: Kern
         let c = v.containers[cpu.owning_ctn];
         let p = v.processes[cpu.current_prc->Some_0];
         DomainView {
-            containers: v.containers.insert(cpu.owning_ctn, ContainerU { quota_1g: (c.quota_1g + return_amount) as usize, ..c }),
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu })),
+            containers: v.containers.insert(cpu.owning_ctn, ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, quota_1g: (c.quota_1g + return_amount) as usize, ..c }),
             processes: v.processes.insert(cpu.current_prc->Some_0, ProcessU { quota_1g: (p.quota_1g - return_amount) as usize, ..p }), ..v
         }
     };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_process2container_quota_1g_moved); reveal(kernel_u_cpu_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_process2container_quota_1g_moved); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(return_quota_1g_step_pre); reveal(kernel_u_process2container_quota_1g_moved); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(return_quota_1g_step_pre); reveal(kernel_u_process2container_quota_1g_moved); reveal(kernel_u_cpu_ownership_wf); };
 }
 
 /// The step of `return_quota_1g_step_lr` preserves isolation.
@@ -341,27 +360,35 @@ pub proof fn return_quota_1g_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: Cp
         return_quota_1g_step(old_u, new_u, cpu_id, return_amount),
     ensures isolated(new_u, a, b),
 {
-    reveal(kernel_u_process2container_quota_1g_moved);
+    reveal(return_quota_1g_step_pre); reveal(kernel_u_process2container_quota_1g_moved);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
 
-/// The 1G quota return result of a running cpu of `b` reads only the view of `b`.
-pub proof fn return_quota_1g_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, return_amount: usize, b: RwLockContainerPtr)
+/// The 1G quota return result of a running cpu of `b` reads only the view of `b` in the state at entry `u1` and in `m1`,
+/// the state its second section starts from, in which the cpu still runs the same process of the same container.
+pub proof fn return_quota_1g_syscall_result_oc(u1: KernelU, m1: KernelU, u2: KernelU, m2: KernelU, cpu_id: CpuId, return_amount: usize, b: RwLockContainerPtr)
     requires
-        kernel_u_ownership_wf(u1),
-        steps_in_domain(u1, cpu_id, b),
-        u1.cpu_arr[cpu_id as int].state is Running,
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(m1),
+        steps_in_domain(u1, cpu_id, b), steps_in_domain(m1, cpu_id, b),
+        u1.cpu_arr[cpu_id as int].state is Running, m1.cpu_arr[cpu_id as int].state is Running,
+        m1.cpu_arr[cpu_id as int].owning_ctn == u1.cpu_arr[cpu_id as int].owning_ctn,
+        m1.cpu_arr[cpu_id as int].current_prc == u1.cpu_arr[cpu_id as int].current_prc,
         domain_view(u1, b) =~~= domain_view(u2, b),
-    ensures return_quota_1g_syscall_result(u1, cpu_id, return_amount) == return_quota_1g_syscall_result(u2, cpu_id, return_amount),
+        domain_view(m1, b) =~~= domain_view(m2, b),
+    ensures return_quota_1g_syscall_result(u1, m1, cpu_id, return_amount) == return_quota_1g_syscall_result(u2, m2, cpu_id, return_amount),
 {
     assert({
         let v1 = domain_view(u1, b);
         let v2 = domain_view(u2, b);
+        let w1 = domain_view(m1, b);
+        let w2 = domain_view(m2, b);
         let cpu = u1.cpu_arr[cpu_id as int];
         &&& v1.cpus[cpu_id as int] == Some(cpu)
         &&& v1.processes.dom().contains(cpu.current_prc->Some_0) && v1.processes[cpu.current_prc->Some_0] == v2.processes[cpu.current_prc->Some_0]
         &&& v1.containers.dom().contains(cpu.owning_ctn) && v1.containers[cpu.owning_ctn] == v2.containers[cpu.owning_ctn]
+        &&& w1.processes.dom().contains(cpu.current_prc->Some_0) && w1.processes[cpu.current_prc->Some_0] == w2.processes[cpu.current_prc->Some_0]
+        &&& w1.containers.dom().contains(cpu.owning_ctn) && w1.containers[cpu.owning_ctn] == w2.containers[cpu.owning_ctn]
     }) by { reveal(kernel_u_cpu_ownership_wf); };
 }
 

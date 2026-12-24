@@ -422,11 +422,11 @@ proof fn alloc_quota_4k_to_thread_quota_1g_steps_implies_remote_cpu_views_within
 {
     reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
     match l {
-        StepLabel::AllocQuota4k { .. } => { reveal(kernel_u_container2process_quota_4k_moved); },
+        StepLabel::AllocQuota4k { .. } => { reveal(kernel_u_container2process_quota_4k_moved); crate::cpu_tlb::ownership_wf_implies_cpu_arr_len(u); },
         StepLabel::AllocThreadQuota4k { .. } => { reveal(kernel_u_process2thread_quota_4k_moved); },
-        StepLabel::AllocQuota2m { .. } => { reveal(kernel_u_container2process_quota_2m_moved); },
+        StepLabel::AllocQuota2m { .. } => { reveal(kernel_u_container2process_quota_2m_moved); crate::cpu_tlb::ownership_wf_implies_cpu_arr_len(u); },
         StepLabel::AllocThreadQuota2m { .. } => { reveal(kernel_u_process2thread_quota_2m_moved); },
-        StepLabel::AllocQuota1g { .. } => { reveal(kernel_u_container2process_quota_1g_moved); },
+        StepLabel::AllocQuota1g { .. } => { reveal(kernel_u_container2process_quota_1g_moved); crate::cpu_tlb::ownership_wf_implies_cpu_arr_len(u); },
         StepLabel::AllocThreadQuota1g { .. } => { reveal(kernel_u_process2thread_quota_1g_moved); },
         _ => {},
     }
@@ -441,11 +441,11 @@ proof fn return_quota_4k_to_1g_steps_implies_remote_cpu_views_within_domain(l: S
 {
     reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
     match l {
-        StepLabel::ReturnQuota4k { .. } => { reveal(kernel_u_process2container_quota_4k_moved); },
+        StepLabel::ReturnQuota4k { .. } => { reveal(kernel_u_process2container_quota_4k_moved); crate::cpu_tlb::ownership_wf_implies_cpu_arr_len(u); },
         StepLabel::ReturnThreadQuota4k { .. } => { reveal(kernel_u_thread2process_quota_4k_moved); },
-        StepLabel::ReturnQuota2m { .. } => { reveal(kernel_u_process2container_quota_2m_moved); },
+        StepLabel::ReturnQuota2m { .. } => { reveal(kernel_u_process2container_quota_2m_moved); crate::cpu_tlb::ownership_wf_implies_cpu_arr_len(u); },
         StepLabel::ReturnThreadQuota2m { .. } => { reveal(kernel_u_thread2process_quota_2m_moved); },
-        StepLabel::ReturnQuota1g { .. } => { reveal(kernel_u_process2container_quota_1g_moved); },
+        StepLabel::ReturnQuota1g { .. } => { reveal(kernel_u_process2container_quota_1g_moved); crate::cpu_tlb::ownership_wf_implies_cpu_arr_len(u); },
         _ => {},
     }
 }
@@ -521,6 +521,15 @@ pub proof fn quota_cpu_step_implies_remote_cpu_views_within_domain(l: StepLabel,
     } else {
         cpu_online_to_pci_claim_steps_implies_remote_cpu_views_within_domain(l, u, u2, d, x);
     }
+}
+
+/// A step of the `container_lock` family of a cpu of the domain rooted at `x` changes no cpu other than its own and no TLB.
+pub proof fn container_lock_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
+    requires container_lock_label(l), labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x),
+    ensures remote_cpu_views_within_domain(u, u2, d, x),
+{
+    reveal(container_lock_step_pre); reveal(container_lock_step); reveal(container_release_step_pre); reveal(container_release_step);
+    crate::cpu_tlb::ownership_wf_implies_cpu_arr_len(u);
 }
 
 /// A step of the `pci_bar` family of a cpu of the domain rooted at `x` changes the view of no cpu outside `x` other than its own
@@ -983,6 +992,7 @@ pub proof fn kernel_step_implies_remote_cpu_views_within_domain(l: StepLabel, u:
     else if map_1g_label(l) { map_1g_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); }
     else if iommu_label(l) { iommu_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); }
     else if quota_cpu_label(l) { quota_cpu_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); }
+    else if container_lock_label(l) { container_lock_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); }
     else if pci_bar_label(l) { pci_bar_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); }
     else if create_label(l) { create_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); }
     else if ipc_label(l) { ipc_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); }

@@ -40,7 +40,7 @@ use crate::*;
 use crate::{ni_alloc_quota::*, ni_return_quota::*, ni_cpu_hotplug::*, ni_env::*, ni_iommu_map_4k::*, ni_iommu_unmap_4k::*, ni_ipc::*, ni_kill_container::*,
     ni_kill_process::*, ni_kill_empty::*, ni_mmap_1g::*, ni_mmap_2m::*, ni_mmap_4k::*, ni_new_container::*, ni_new_endpoint::*, ni_new_process::*, ni_new_thread::*,
     ni_pci::*, ni_pci_bar::*, ni_rebalance::*, ni_schedule::*, ni_set_pager::*, ni_share_4k::*, ni_share_caller_4k::*, ni_thread_exit::*, ni_trap::*,
-    ni_unmap_1g::*, ni_unmap_2m::*, ni_unmap_4k::*, ni_unmap_caller_4k::*};
+    ni_unmap_1g::*, ni_unmap_2m::*, ni_unmap_4k::*, ni_unmap_caller_4k::*, ni_container_lock::*};
 
 verus! {
 /// The part of a step's post-state that its specification leaves open and that lies in the view of `b`: the frame and flags
@@ -62,6 +62,7 @@ pub ghost enum StepChoice {
 /// `ni_*.rs` file that holds the label's local-respect lemma.
 pub open spec fn step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {
     match label {
+        StepLabel::ContainerLock | StepLabel::ContainerRelease => container_lock_step_choice(label, old_u, new_u, cpu_id, b),
         StepLabel::AllocQuota4k { .. } | StepLabel::AllocThreadQuota4k { .. } | StepLabel::AllocQuota2m { .. } |
             StepLabel::AllocThreadQuota2m { .. } | StepLabel::AllocQuota1g { .. } | StepLabel::AllocThreadQuota1g { .. } |
             StepLabel::ReturnQuota4k { .. } | StepLabel::ReturnThreadQuota4k { .. } | StepLabel::ReturnQuota2m { .. } | StepLabel::ReturnThreadQuota2m { .. } |
@@ -143,6 +144,7 @@ pub open spec fn step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, c
 /// `ni_*.rs` file that holds the label's local-respect lemma.
 pub open spec fn peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, cpu_id: CpuId) -> bool {
     match label {
+        StepLabel::ContainerLock | StepLabel::ContainerRelease => container_lock_peer_objects_agree(label, u1, u2, cpu_id),
         StepLabel::AllocQuota4k { .. } | StepLabel::AllocThreadQuota4k { .. } | StepLabel::AllocQuota2m { .. } |
             StepLabel::AllocThreadQuota2m { .. } | StepLabel::AllocQuota1g { .. } | StepLabel::AllocThreadQuota1g { .. } |
             StepLabel::ReturnQuota4k { .. } | StepLabel::ReturnThreadQuota4k { .. } | StepLabel::ReturnQuota2m { .. } | StepLabel::ReturnThreadQuota2m { .. } |
@@ -357,6 +359,8 @@ pub proof fn labeled_steps_from_equal_views_implies_equal_views(label: StepLabel
         StepLabel::IommuUnmap4kFlush => iommu_unmap_4k_flush_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::IommuUnmap4kRefund => iommu_unmap_4k_refund_steps_from_equal_views_and_quotas_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::IommuUnmap4kExit => iommu_unmap_4k_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ContainerLock => container_lock_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ContainerRelease => container_release_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::AllocQuota4k { alloc_amount } => alloc_quota_4k_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),
         StepLabel::AllocThreadQuota4k { alloc_amount } => alloc_thread_quota_4k_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),
         StepLabel::AllocQuota2m { alloc_amount } => alloc_quota_2m_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),

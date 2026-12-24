@@ -31,13 +31,15 @@ use veriflat_syscall_unmap_4k::syscall_unmap_4k::syscall_unmap_4k_spec::*;
 verus! {
 /// Under the hypotheses of `two_runs_with_equal_domain_steps_implies_equal_domain_views`, with well-formed first states (which the
 /// traces give whenever they take a step), at a state `i` of the first run and `j` of the second between the same two steps of `b`
-/// (segment `k`), a cpu `cpu_id` of `b` reads the same result of every syscall in both runs. Each conjunct carries the conditions
-/// of its `*_oc` lemma on the first state: a running cpu, the step's precondition, and the IPC peer-side objects outside `b` that the
-/// result reads.
+/// (segment `k`), a cpu `cpu_id` of `b` reads the same result of every syscall in both runs. A call that write-locks its container in
+/// its first step decides its later checks in the state its second section starts from: for those calls the results agree between
+/// the pairs (`i`, `i2`) and (`j`, `j2`), with `i2` and `j2` between the same two steps of `b` (segment `k2`) and the cpu still
+/// running the same process of the same container there. Each conjunct carries the conditions of its `*_oc` lemma on the first
+/// state: a running cpu, the step's precondition, and the IPC peer-side objects outside `b` that the result reads.
 pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
     us1: Seq<KernelU>, labels1: Seq<StepLabel>, cpus1: Seq<CpuId>, steppers1: Seq<RwLockContainerPtr>, domains1: Set<RwLockContainerPtr>, bsteps1: Seq<int>, c1: RwLockContainerPtr,
     us2: Seq<KernelU>, labels2: Seq<StepLabel>, cpus2: Seq<CpuId>, steppers2: Seq<RwLockContainerPtr>, domains2: Set<RwLockContainerPtr>, bsteps2: Seq<int>, c2: RwLockContainerPtr,
-    b: RwLockContainerPtr, k: int, i: int, j: int, cpu_id: CpuId)
+    b: RwLockContainerPtr, k: int, i: int, j: int, k2: int, i2: int, j2: int, cpu_id: CpuId)
     requires
         isolated_domains_trace(us1, labels1, cpus1, steppers1, domains1), domains1.contains(b), domains1.contains(c1), c1 != b,
         domain_steps_listed(steppers1, b, bsteps1),
@@ -57,28 +59,38 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
         0 <= k <= bsteps1.len(),
         segment_lo(bsteps1, k) <= i <= segment_hi(bsteps1, labels1.len() as int, k),
         segment_lo(bsteps2, k) <= j <= segment_hi(bsteps2, labels2.len() as int, k),
+        0 <= k2 <= bsteps1.len(),
+        segment_lo(bsteps1, k2) <= i2 <= segment_hi(bsteps1, labels1.len() as int, k2),
+        segment_lo(bsteps2, k2) <= j2 <= segment_hi(bsteps2, labels2.len() as int, k2),
         steps_in_domain(us1[i], cpu_id, b),
     ensures
+        us1[i].cpu_arr[cpu_id as int].state is Running && us1[i2].cpu_arr[cpu_id as int].state is Running && steps_in_domain(us1[i2], cpu_id, b)
+            && us1[i2].cpu_arr[cpu_id as int].owning_ctn == us1[i].cpu_arr[cpu_id as int].owning_ctn
+            && us1[i2].cpu_arr[cpu_id as int].current_prc == us1[i].cpu_arr[cpu_id as int].current_prc ==> {
+            &&& forall|n: usize| #![trigger alloc_quota_4k_syscall_result(us1[i], us1[i2], cpu_id, n)]
+                alloc_quota_4k_syscall_result(us1[i], us1[i2], cpu_id, n) == alloc_quota_4k_syscall_result(us2[j], us2[j2], cpu_id, n)
+            &&& forall|n: usize| #![trigger alloc_quota_2m_syscall_result(us1[i], us1[i2], cpu_id, n)]
+                alloc_quota_2m_syscall_result(us1[i], us1[i2], cpu_id, n) == alloc_quota_2m_syscall_result(us2[j], us2[j2], cpu_id, n)
+            &&& forall|n: usize| #![trigger alloc_quota_1g_syscall_result(us1[i], us1[i2], cpu_id, n)]
+                alloc_quota_1g_syscall_result(us1[i], us1[i2], cpu_id, n) == alloc_quota_1g_syscall_result(us2[j], us2[j2], cpu_id, n)
+            &&& forall|n: usize| #![trigger return_quota_4k_syscall_result(us1[i], us1[i2], cpu_id, n)]
+                return_quota_4k_syscall_result(us1[i], us1[i2], cpu_id, n) == return_quota_4k_syscall_result(us2[j], us2[j2], cpu_id, n)
+            &&& forall|n: usize| #![trigger return_quota_2m_syscall_result(us1[i], us1[i2], cpu_id, n)]
+                return_quota_2m_syscall_result(us1[i], us1[i2], cpu_id, n) == return_quota_2m_syscall_result(us2[j], us2[j2], cpu_id, n)
+            &&& forall|n: usize| #![trigger return_quota_1g_syscall_result(us1[i], us1[i2], cpu_id, n)]
+                return_quota_1g_syscall_result(us1[i], us1[i2], cpu_id, n) == return_quota_1g_syscall_result(us2[j], us2[j2], cpu_id, n)
+        },
         us1[i].cpu_arr[cpu_id as int].state is Running ==> {
-            &&& forall|n: usize| #![trigger alloc_quota_4k_syscall_result(us1[i], cpu_id, n)] alloc_quota_4k_syscall_result(us1[i], cpu_id, n) == alloc_quota_4k_syscall_result(us2[j], cpu_id, n)
             &&& forall|n: usize| #![trigger alloc_thread_quota_4k_syscall_result(us1[i], cpu_id, n)]
                 alloc_thread_quota_4k_syscall_result(us1[i], cpu_id, n) == alloc_thread_quota_4k_syscall_result(us2[j], cpu_id, n)
-            &&& forall|n: usize| #![trigger alloc_quota_2m_syscall_result(us1[i], cpu_id, n)] alloc_quota_2m_syscall_result(us1[i], cpu_id, n) == alloc_quota_2m_syscall_result(us2[j], cpu_id, n)
             &&& forall|n: usize| #![trigger alloc_thread_quota_2m_syscall_result(us1[i], cpu_id, n)]
                 alloc_thread_quota_2m_syscall_result(us1[i], cpu_id, n) == alloc_thread_quota_2m_syscall_result(us2[j], cpu_id, n)
-            &&& forall|n: usize| #![trigger alloc_quota_1g_syscall_result(us1[i], cpu_id, n)] alloc_quota_1g_syscall_result(us1[i], cpu_id, n) == alloc_quota_1g_syscall_result(us2[j], cpu_id, n)
             &&& forall|n: usize| #![trigger alloc_thread_quota_1g_syscall_result(us1[i], cpu_id, n)]
                 alloc_thread_quota_1g_syscall_result(us1[i], cpu_id, n) == alloc_thread_quota_1g_syscall_result(us2[j], cpu_id, n)
-            &&& forall|n: usize| #![trigger return_quota_4k_syscall_result(us1[i], cpu_id, n)]
-                return_quota_4k_syscall_result(us1[i], cpu_id, n) == return_quota_4k_syscall_result(us2[j], cpu_id, n)
             &&& forall|n: usize| #![trigger return_thread_quota_4k_syscall_result(us1[i], cpu_id, n)]
                 return_thread_quota_4k_syscall_result(us1[i], cpu_id, n) == return_thread_quota_4k_syscall_result(us2[j], cpu_id, n)
-            &&& forall|n: usize| #![trigger return_quota_2m_syscall_result(us1[i], cpu_id, n)]
-                return_quota_2m_syscall_result(us1[i], cpu_id, n) == return_quota_2m_syscall_result(us2[j], cpu_id, n)
             &&& forall|n: usize| #![trigger return_thread_quota_2m_syscall_result(us1[i], cpu_id, n)]
                 return_thread_quota_2m_syscall_result(us1[i], cpu_id, n) == return_thread_quota_2m_syscall_result(us2[j], cpu_id, n)
-            &&& forall|n: usize| #![trigger return_quota_1g_syscall_result(us1[i], cpu_id, n)]
-                return_quota_1g_syscall_result(us1[i], cpu_id, n) == return_quota_1g_syscall_result(us2[j], cpu_id, n)
             &&& forall|n: usize| #![trigger return_thread_quota_1g_syscall_result(us1[i], cpu_id, n)]
                 return_thread_quota_1g_syscall_result(us1[i], cpu_id, n) == return_thread_quota_1g_syscall_result(us2[j], cpu_id, n)
             &&& forall|va: VAddr, iova: VAddr, r: usize| #![trigger iommu_map_4k_syscall_result(us1[i], cpu_id, va, iova, r)]
@@ -181,32 +193,42 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
         if j < labels2.len() { assert(labeled_step(labels2[j], us2[j], us2[j + 1], cpus2[j])); }
         else if j > 0 { assert(labeled_step(labels2[j - 1], us2[j - 1], us2[j - 1 + 1], cpus2[j - 1]) && j - 1 + 1 == j); }
     };
+    let (m1, m2) = (us1[i2], us2[j2]);
+    two_runs_with_equal_domain_steps_implies_equal_domain_views(us1, labels1, cpus1, steppers1, domains1, bsteps1, c1, us2, labels2, cpus2, steppers2, domains2, bsteps2, c2, b, k2, i2, j2);
+    assert(0 <= i2 <= labels1.len() && 0 <= j2 <= labels2.len()) by {
+        if k2 > 0 { assert(bsteps1[k2 - 1] >= 0 && bsteps2[k2 - 1] >= 0); }
+        if k2 < bsteps1.len() { assert(bsteps1[k2] < steppers1.len() && bsteps2[k2] < steppers2.len()); }
+    };
+    assert(kernel_u_ownership_wf(m1)) by {
+        if i2 < labels1.len() { assert(labeled_step(labels1[i2], us1[i2], us1[i2 + 1], cpus1[i2])); }
+        else if i2 > 0 { assert(labeled_step(labels1[i2 - 1], us1[i2 - 1], us1[i2 - 1 + 1], cpus1[i2 - 1]) && i2 - 1 + 1 == i2); }
+    };
+    if u1.cpu_arr[cpu_id as int].state is Running && m1.cpu_arr[cpu_id as int].state is Running && steps_in_domain(m1, cpu_id, b)
+        && m1.cpu_arr[cpu_id as int].owning_ctn == u1.cpu_arr[cpu_id as int].owning_ctn && m1.cpu_arr[cpu_id as int].current_prc == u1.cpu_arr[cpu_id as int].current_prc {
+        assert forall|n: usize| #![trigger alloc_quota_4k_syscall_result(u1, m1, cpu_id, n)]
+            alloc_quota_4k_syscall_result(u1, m1, cpu_id, n) == alloc_quota_4k_syscall_result(u2, m2, cpu_id, n) by { alloc_quota_4k_syscall_result_oc(u1, m1, u2, m2, cpu_id, n, b); };
+        assert forall|n: usize| #![trigger alloc_quota_2m_syscall_result(u1, m1, cpu_id, n)]
+            alloc_quota_2m_syscall_result(u1, m1, cpu_id, n) == alloc_quota_2m_syscall_result(u2, m2, cpu_id, n) by { alloc_quota_2m_syscall_result_oc(u1, m1, u2, m2, cpu_id, n, b); };
+        assert forall|n: usize| #![trigger alloc_quota_1g_syscall_result(u1, m1, cpu_id, n)]
+            alloc_quota_1g_syscall_result(u1, m1, cpu_id, n) == alloc_quota_1g_syscall_result(u2, m2, cpu_id, n) by { alloc_quota_1g_syscall_result_oc(u1, m1, u2, m2, cpu_id, n, b); };
+        assert forall|n: usize| #![trigger return_quota_4k_syscall_result(u1, m1, cpu_id, n)]
+            return_quota_4k_syscall_result(u1, m1, cpu_id, n) == return_quota_4k_syscall_result(u2, m2, cpu_id, n) by { return_quota_4k_syscall_result_oc(u1, m1, u2, m2, cpu_id, n, b); };
+        assert forall|n: usize| #![trigger return_quota_2m_syscall_result(u1, m1, cpu_id, n)]
+            return_quota_2m_syscall_result(u1, m1, cpu_id, n) == return_quota_2m_syscall_result(u2, m2, cpu_id, n) by { return_quota_2m_syscall_result_oc(u1, m1, u2, m2, cpu_id, n, b); };
+        assert forall|n: usize| #![trigger return_quota_1g_syscall_result(u1, m1, cpu_id, n)]
+            return_quota_1g_syscall_result(u1, m1, cpu_id, n) == return_quota_1g_syscall_result(u2, m2, cpu_id, n) by { return_quota_1g_syscall_result_oc(u1, m1, u2, m2, cpu_id, n, b); };
+    }
     if u1.cpu_arr[cpu_id as int].state is Running {
-        assert forall|n: usize| #![trigger alloc_quota_4k_syscall_result(u1, cpu_id, n)] alloc_quota_4k_syscall_result(u1, cpu_id, n) == alloc_quota_4k_syscall_result(u2, cpu_id, n) by {
-            alloc_quota_4k_syscall_result_oc(u1, u2, cpu_id, n, b);
-        };
         assert forall|n: usize| #![trigger alloc_thread_quota_4k_syscall_result(u1, cpu_id, n)]
             alloc_thread_quota_4k_syscall_result(u1, cpu_id, n) == alloc_thread_quota_4k_syscall_result(u2, cpu_id, n) by { alloc_thread_quota_4k_syscall_result_oc(u1, u2, cpu_id, n, b); };
-        assert forall|n: usize| #![trigger alloc_quota_2m_syscall_result(u1, cpu_id, n)] alloc_quota_2m_syscall_result(u1, cpu_id, n) == alloc_quota_2m_syscall_result(u2, cpu_id, n) by {
-            alloc_quota_2m_syscall_result_oc(u1, u2, cpu_id, n, b);
-        };
         assert forall|n: usize| #![trigger alloc_thread_quota_2m_syscall_result(u1, cpu_id, n)]
             alloc_thread_quota_2m_syscall_result(u1, cpu_id, n) == alloc_thread_quota_2m_syscall_result(u2, cpu_id, n) by { alloc_thread_quota_2m_syscall_result_oc(u1, u2, cpu_id, n, b); };
-        assert forall|n: usize| #![trigger alloc_quota_1g_syscall_result(u1, cpu_id, n)] alloc_quota_1g_syscall_result(u1, cpu_id, n) == alloc_quota_1g_syscall_result(u2, cpu_id, n) by {
-            alloc_quota_1g_syscall_result_oc(u1, u2, cpu_id, n, b);
-        };
         assert forall|n: usize| #![trigger alloc_thread_quota_1g_syscall_result(u1, cpu_id, n)]
             alloc_thread_quota_1g_syscall_result(u1, cpu_id, n) == alloc_thread_quota_1g_syscall_result(u2, cpu_id, n) by { alloc_thread_quota_1g_syscall_result_oc(u1, u2, cpu_id, n, b); };
-        assert forall|n: usize| #![trigger return_quota_4k_syscall_result(u1, cpu_id, n)]
-            return_quota_4k_syscall_result(u1, cpu_id, n) == return_quota_4k_syscall_result(u2, cpu_id, n) by { return_quota_4k_syscall_result_oc(u1, u2, cpu_id, n, b); };
         assert forall|n: usize| #![trigger return_thread_quota_4k_syscall_result(u1, cpu_id, n)]
             return_thread_quota_4k_syscall_result(u1, cpu_id, n) == return_thread_quota_4k_syscall_result(u2, cpu_id, n) by { return_thread_quota_4k_syscall_result_oc(u1, u2, cpu_id, n, b); };
-        assert forall|n: usize| #![trigger return_quota_2m_syscall_result(u1, cpu_id, n)]
-            return_quota_2m_syscall_result(u1, cpu_id, n) == return_quota_2m_syscall_result(u2, cpu_id, n) by { return_quota_2m_syscall_result_oc(u1, u2, cpu_id, n, b); };
         assert forall|n: usize| #![trigger return_thread_quota_2m_syscall_result(u1, cpu_id, n)]
             return_thread_quota_2m_syscall_result(u1, cpu_id, n) == return_thread_quota_2m_syscall_result(u2, cpu_id, n) by { return_thread_quota_2m_syscall_result_oc(u1, u2, cpu_id, n, b); };
-        assert forall|n: usize| #![trigger return_quota_1g_syscall_result(u1, cpu_id, n)]
-            return_quota_1g_syscall_result(u1, cpu_id, n) == return_quota_1g_syscall_result(u2, cpu_id, n) by { return_quota_1g_syscall_result_oc(u1, u2, cpu_id, n, b); };
         assert forall|n: usize| #![trigger return_thread_quota_1g_syscall_result(u1, cpu_id, n)]
             return_thread_quota_1g_syscall_result(u1, cpu_id, n) == return_thread_quota_1g_syscall_result(u2, cpu_id, n) by { return_thread_quota_1g_syscall_result_oc(u1, u2, cpu_id, n, b); };
         assert forall|va: VAddr, iova: VAddr, r: usize| #![trigger iommu_map_4k_syscall_result(u1, cpu_id, va, iova, r)]

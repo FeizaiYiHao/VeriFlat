@@ -339,6 +339,15 @@ pub proof fn quota_cpu_step_implies_process_pcids_kept(l: StepLabel, u: KernelU,
     }
 }
 
+/// The labels of the `container_lock` family: a cpu write-locks its container, or releases it with the cpu.
+pub open spec fn container_lock_label(l: StepLabel) -> bool { l is ContainerLock || l is ContainerRelease }
+
+/// A step of the `container_lock` family keeps the PCID of every process alive before and after it.
+pub proof fn container_lock_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires container_lock_label(l), labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{ reveal(container_lock_step); reveal(container_release_step); }
+
 /// The labels of the `pci_bar` family.
 pub open spec fn pci_bar_label(l: StepLabel) -> bool {
     ||| l is MapPciBar4kEnter || l is MapPciBar4kDirectory || l is MapPciBar4kExit || l is MapPciBar2mEnter || l is MapPciBar2mDirectory || l is MapPciBar2mFlush || l is MapPciBar2mFlushed
@@ -844,6 +853,7 @@ pub proof fn kernel_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2
     else if map_1g_label(l) { map_1g_step_implies_process_pcids_kept(l, u, u2, d); }
     else if iommu_label(l) { iommu_step_implies_process_pcids_kept(l, u, u2, d); }
     else if quota_cpu_label(l) { quota_cpu_step_implies_process_pcids_kept(l, u, u2, d); }
+    else if container_lock_label(l) { container_lock_step_implies_process_pcids_kept(l, u, u2, d); }
     else if pci_bar_label(l) { pci_bar_step_implies_process_pcids_kept(l, u, u2, d); }
     else if create_label(l) { create_step_implies_process_pcids_kept(l, u, u2, d); }
     else if ipc_label(l) { ipc_step_implies_process_pcids_kept(l, u, u2, d); }

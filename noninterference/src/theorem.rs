@@ -4,7 +4,7 @@ use veriflat_syscall_merge_2m::syscall_merge_2m::syscall_merge_2m_spec::*;
 use veriflat_syscall_split_2m::syscall_split_2m::syscall_split_2m_spec::*;
 use crate::{ni_alloc_quota::*, ni_return_quota::*, ni_cpu_hotplug::*, ni_ipc::*, ni_mmap_4k::*, ni_mmap_2m::*, ni_unmap_2m::*, ni_mmap_1g::*, ni_unmap_1g::*, ni_new_container::*, ni_new_endpoint::*, ni_new_process::*, ni_new_thread::*, ni_pci::*, ni_pci_bar::*,
     ni_rebalance::*, ni_schedule::*, ni_share_4k::*, ni_unmap_4k::*, ni_iommu_map_4k::*, ni_iommu_unmap_4k::*, ni_kill_container::*, ni_kill_process::*, ni_kill_empty::*, ni_thread_exit::*, ni_trap::*, ni_env::*, ni_set_pager::*,
-    ni_share_caller_4k::*, ni_unmap_caller_4k::*};
+    ni_share_caller_4k::*, ni_unmap_caller_4k::*, ni_container_lock::*};
 use veriflat_map_4k::*;
 use veriflat_syscall_alloc_quota::syscall_alloc_quota::{syscall_alloc_quota_spec::*, syscall_alloc_quota_1g_spec::*, syscall_return_quota_spec::*,
     syscall_return_quota_1g_spec::*};
@@ -42,6 +42,7 @@ pub ghost enum StepLabel {
     Unmap1gEnter { range_1g: VaRange1g }, Unmap1gLeaf, Unmap1gTlbFlush, Unmap1gFlushed, Unmap1gRefund, Unmap1gExit,
     IommuMap4kEnter { va_range: VaRange4k, iova_range: VaRange4k }, IommuMap4kDirectory, IommuMap4kLeaf, IommuMap4kExit,
     IommuUnmap4kEnter { iova_range: VaRange4k }, IommuUnmap4kLeaf, IommuUnmap4kFlush, IommuUnmap4kRefund, IommuUnmap4kExit,
+    ContainerLock, ContainerRelease,
     AllocQuota4k { alloc_amount: usize }, AllocThreadQuota4k { alloc_amount: usize },
     AllocQuota2m { alloc_amount: usize }, AllocThreadQuota2m { alloc_amount: usize },
     AllocQuota1g { alloc_amount: usize }, AllocThreadQuota1g { alloc_amount: usize },
@@ -165,6 +166,8 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::IommuUnmap4kFlush => iommu_unmap_4k_flush_step_pre(old_u, cpu_id) && iommu_unmap_4k_flush_step(old_u, new_u, cpu_id),
         StepLabel::IommuUnmap4kRefund => iommu_unmap_4k_refund_step_pre(old_u, cpu_id) && iommu_unmap_4k_refund_step(old_u, new_u, cpu_id),
         StepLabel::IommuUnmap4kExit => iommu_unmap_4k_exit_step_pre(old_u, cpu_id) && iommu_unmap_4k_exit_step(old_u, new_u, cpu_id),
+        StepLabel::ContainerLock => container_lock_step_pre(old_u, cpu_id) && container_lock_step(old_u, new_u, cpu_id),
+        StepLabel::ContainerRelease => container_release_step_pre(old_u, cpu_id) && container_release_step(old_u, new_u, cpu_id),
         StepLabel::AllocQuota4k { alloc_amount } => alloc_quota_4k_step_pre(old_u, cpu_id, alloc_amount) && alloc_quota_4k_step(old_u, new_u, cpu_id, alloc_amount),
         StepLabel::AllocThreadQuota4k { alloc_amount } => alloc_thread_quota_4k_step_pre(old_u, cpu_id, alloc_amount) && alloc_thread_quota_4k_step(old_u, new_u, cpu_id, alloc_amount),
         StepLabel::AllocQuota2m { alloc_amount } => alloc_quota_2m_step_pre(old_u, cpu_id, alloc_amount) && alloc_quota_2m_step(old_u, new_u, cpu_id, alloc_amount),
@@ -526,6 +529,8 @@ pub proof fn trace_ni_at(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<Cpu
             StepLabel::IommuUnmap4kFlush => { iommu_unmap_4k_flush_step_lr(old_u, new_u, cpu_id, x, y); iommu_unmap_4k_flush_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::IommuUnmap4kRefund => { iommu_unmap_4k_refund_step_lr(old_u, new_u, cpu_id, x, y); iommu_unmap_4k_refund_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::IommuUnmap4kExit => { iommu_unmap_4k_exit_step_lr(old_u, new_u, cpu_id, x, y); iommu_unmap_4k_exit_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::ContainerLock => { container_lock_step_lr(old_u, new_u, cpu_id, x, y); container_lock_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::ContainerRelease => { container_release_step_lr(old_u, new_u, cpu_id, x, y); container_release_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::AllocQuota4k { alloc_amount } => { alloc_quota_4k_step_lr(old_u, new_u, cpu_id, alloc_amount, x, y); alloc_quota_4k_step_iso(old_u, new_u, cpu_id, alloc_amount, x, y); },
             StepLabel::AllocThreadQuota4k { alloc_amount } => { alloc_thread_quota_4k_step_lr(old_u, new_u, cpu_id, alloc_amount, x, y); alloc_thread_quota_4k_step_iso(old_u, new_u, cpu_id, alloc_amount, x, y); },
             StepLabel::AllocQuota2m { alloc_amount } => { alloc_quota_2m_step_lr(old_u, new_u, cpu_id, alloc_amount, x, y); alloc_quota_2m_step_iso(old_u, new_u, cpu_id, alloc_amount, x, y); },

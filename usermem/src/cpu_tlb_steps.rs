@@ -336,6 +336,15 @@ pub proof fn quota_cpu_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU,
     }
 }
 
+/// A step of the `container_lock` family of a cpu of the domain rooted at `s` gives the CPU TLB step facts.
+pub proof fn container_lock_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires container_lock_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    reveal(container_lock_step_pre); reveal(container_lock_step); reveal(container_release_step_pre); reveal(container_release_step);
+    ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
+}
+
 /// A step of the `pci_bar` family of a cpu of the domain rooted at `s` gives the CPU TLB step facts.
 pub proof fn pci_bar_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
     requires pci_bar_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
@@ -1005,6 +1014,7 @@ pub proof fn kernel_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2
     else if map_1g_label(l) { map_1g_step_implies_cpu_tlb_step_facts(l, u, u2, d, s); }
     else if iommu_label(l) { iommu_step_implies_cpu_tlb_step_facts(l, u, u2, d, s); }
     else if quota_cpu_label(l) { quota_cpu_step_implies_cpu_tlb_step_facts(l, u, u2, d, s); }
+    else if container_lock_label(l) { container_lock_step_implies_cpu_tlb_step_facts(l, u, u2, d, s); }
     else if pci_bar_label(l) { pci_bar_step_implies_cpu_tlb_step_facts(l, u, u2, d, s); }
     else if create_label(l) { create_step_implies_cpu_tlb_step_facts(l, u, u2, d, s); }
     else if ipc_label(l) { ipc_step_implies_cpu_tlb_step_facts(l, u, u2, d, s); }
