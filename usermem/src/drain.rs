@@ -496,8 +496,13 @@ proof fn cpu_online_to_pci_claim_steps_implies_remote_cpu_views_within_domain(l:
     reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
     match l {
         StepLabel::CpuOnline { target } => { reveal(kernel_u_cpu_online_changed); target_container_own_or_child_implies_in_domain(u, d, target, x); },
-        StepLabel::CpuOfflineRequestChild { .. } => { reveal(kernel_u_cpu_offline_request_changed); },
-        StepLabel::CpuOnlineChild { target } => { reveal(kernel_u_cpu_online_changed); target_container_own_or_child_implies_in_domain(u, d, target, x); },
+        StepLabel::CpuOfflineRequestChild { .. } => {
+            reveal(cpu_offline_request_child_step_pre); reveal(kernel_u_cpu_offline_request_changed); crate::cpu_tlb::ownership_wf_implies_cpu_arr_len(u);
+        },
+        StepLabel::CpuOnlineChild { target } => {
+            reveal(cpu_online_child_step_pre); reveal(kernel_u_cpu_online_changed); crate::cpu_tlb::ownership_wf_implies_cpu_arr_len(u);
+            target_container_own_or_child_implies_in_domain(u, d, target, x);
+        },
         StepLabel::PciAttach { .. } => { reveal(kernel_u_pci_attach_dma_changed); },
         StepLabel::PciClaim { .. } => { reveal(kernel_u_pci_claim_changed); },
         _ => {},

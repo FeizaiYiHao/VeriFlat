@@ -272,8 +272,8 @@ pub proof fn cpu_online_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, 
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
 
-/// Setting a request bit in a direct child of the container of a cpu of `a`, which lies in `a`, leaves the view
-/// of `b` unchanged.
+/// Releasing a cpu of `a` and its container and setting a request bit in a direct child of that container, which lies in `a`,
+/// leaves the view of `b` unchanged.
 pub proof fn cpu_offline_request_child_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, target: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
@@ -282,10 +282,13 @@ pub proof fn cpu_offline_request_child_step_lr(old_u: KernelU, new_u: KernelU, c
         cpu_offline_request_child_step_pre(old_u, cpu_id, target),
         cpu_offline_request_child_step(old_u, new_u, cpu_id, target),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(kernel_u_cpu_offline_request_changed); reveal(kernel_u_cpu_ownership_wf); assert(in_domain(old_u, a, old_u.cpu_arr[target as int].owning_ctn)) by { reveal(kernel_u_container_tree_wf); }; }
+{
+    reveal(cpu_offline_request_child_step_pre); reveal(kernel_u_cpu_offline_request_changed); reveal(kernel_u_cpu_ownership_wf);
+    assert(in_domain(old_u, a, old_u.cpu_arr[target as int].owning_ctn)) by { reveal(kernel_u_container_tree_wf); };
+}
 
 /// Equal views of `b` and the same child offline request, made by a cpu of `b` in both states for a cpu of a direct child of its
-/// container, which lies in `b`, give equal views of `b` afterwards.
+/// container, which lies in `b`, with the cpu and its container released, give equal views of `b` afterwards.
 pub proof fn cpu_offline_request_child_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
     cpu_id: CpuId, target: CpuId, b: RwLockContainerPtr)
     requires
@@ -299,16 +302,21 @@ pub proof fn cpu_offline_request_child_steps_from_equal_views_implies_equal_view
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let released = DomainView {
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu })),
+            containers: v.containers.insert(cpu.owning_ctn, ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..v.containers[cpu.owning_ctn] }), ..v
+        };
         let ctn_ptr = v.cpus[target as int]->Some_0.owning_ctn;
-        let container = v.containers[ctn_ptr];
-        DomainView { containers: v.containers.insert(ctn_ptr, ContainerU { cpu_offline_requests: container.cpu_offline_requests.update(target as int, true), ..container }), ..v }
+        let container = released.containers[ctn_ptr];
+        DomainView { containers: released.containers.insert(ctn_ptr, ContainerU { cpu_offline_requests: container.cpu_offline_requests.update(target as int, true), ..container }), ..released }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(kernel_u_cpu_offline_request_changed); reveal(kernel_u_cpu_ownership_wf);
+        reveal(cpu_offline_request_child_step_pre); reveal(kernel_u_cpu_offline_request_changed); reveal(kernel_u_cpu_ownership_wf);
         assert(in_domain(u1, b, u1.cpu_arr[target as int].owning_ctn)) by { reveal(kernel_u_container_tree_wf); };
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(kernel_u_cpu_offline_request_changed); reveal(kernel_u_cpu_ownership_wf);
+        reveal(cpu_offline_request_child_step_pre); reveal(kernel_u_cpu_offline_request_changed); reveal(kernel_u_cpu_ownership_wf);
         assert(in_domain(u2, b, u2.cpu_arr[target as int].owning_ctn)) by { reveal(kernel_u_container_tree_wf); };
     };
 }
@@ -323,13 +331,13 @@ pub proof fn cpu_offline_request_child_step_iso(old_u: KernelU, new_u: KernelU, 
         cpu_offline_request_child_step(old_u, new_u, cpu_id, target),
     ensures isolated(new_u, a, b),
 {
-    reveal(kernel_u_cpu_offline_request_changed); reveal(kernel_u_cpu_ownership_wf);
+    reveal(cpu_offline_request_child_step_pre); reveal(kernel_u_cpu_offline_request_changed); reveal(kernel_u_cpu_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
 
-/// Publishing Idle on an Off cpu of a direct child of the container of a cpu of `a`, which lies in `a`, leaves
-/// the view of `b` unchanged.
+/// Releasing a cpu of `a` and its container and publishing Idle on an Off cpu of a direct child of that container, which lies in
+/// `a`, leaves the view of `b` unchanged.
 pub proof fn cpu_online_child_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, target: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
@@ -338,10 +346,13 @@ pub proof fn cpu_online_child_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: Cp
         cpu_online_child_step_pre(old_u, cpu_id, target),
         cpu_online_child_step(old_u, new_u, cpu_id, target),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(kernel_u_cpu_online_changed); reveal(kernel_u_cpu_ownership_wf); assert(in_domain(old_u, a, old_u.cpu_arr[target as int].owning_ctn)) by { reveal(kernel_u_container_tree_wf); }; }
+{
+    reveal(cpu_online_child_step_pre); reveal(kernel_u_cpu_online_changed); reveal(kernel_u_cpu_ownership_wf);
+    assert(in_domain(old_u, a, old_u.cpu_arr[target as int].owning_ctn)) by { reveal(kernel_u_container_tree_wf); };
+}
 
 /// Equal views of `b` and the same child online step, taken by a cpu of `b` in both states for a cpu of a direct child of its
-/// container, which lies in `b`, give equal views of `b` afterwards.
+/// container, which lies in `b`, with the cpu and its container released, give equal views of `b` afterwards.
 pub proof fn cpu_online_child_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
     target: CpuId, b: RwLockContainerPtr)
     requires
@@ -354,15 +365,20 @@ pub proof fn cpu_online_child_steps_from_equal_views_implies_equal_views(u1: Ker
         peer_objects_agree(StepLabel::CpuOnlineChild { target }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| DomainView {
-        cpus: v.cpus.update(target as int, Some(CpuU { state: CpuState::Idle, op: CpuOpState::Idle, ..v.cpus[target as int]->Some_0 })), ..v
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let released = DomainView {
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu })),
+            containers: v.containers.insert(cpu.owning_ctn, ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..v.containers[cpu.owning_ctn] }), ..v
+        };
+        DomainView { cpus: released.cpus.update(target as int, Some(CpuU { state: CpuState::Idle, op: CpuOpState::Idle, ..released.cpus[target as int]->Some_0 })), ..released }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(kernel_u_cpu_online_changed); reveal(kernel_u_cpu_ownership_wf);
+        reveal(cpu_online_child_step_pre); reveal(kernel_u_cpu_online_changed); reveal(kernel_u_cpu_ownership_wf);
         assert(in_domain(u1, b, u1.cpu_arr[target as int].owning_ctn)) by { reveal(kernel_u_container_tree_wf); };
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(kernel_u_cpu_online_changed); reveal(kernel_u_cpu_ownership_wf);
+        reveal(cpu_online_child_step_pre); reveal(kernel_u_cpu_online_changed); reveal(kernel_u_cpu_ownership_wf);
         assert(in_domain(u2, b, u2.cpu_arr[target as int].owning_ctn)) by { reveal(kernel_u_container_tree_wf); };
     };
 }
@@ -377,7 +393,7 @@ pub proof fn cpu_online_child_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: C
         cpu_online_child_step(old_u, new_u, cpu_id, target),
     ensures isolated(new_u, a, b),
 {
-    reveal(kernel_u_cpu_online_changed);
+    reveal(cpu_online_child_step_pre); reveal(kernel_u_cpu_online_changed);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -417,65 +433,70 @@ pub proof fn cpu_online_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuI
     }) by { reveal(kernel_u_cpu_ownership_wf); };
 }
 
-/// The child offline-request result of a cpu of `b` reads only the view of `b`: its own cpu, its container, and
-/// `target` when that cpu lies in the domain. Every child of the caller's container lies in the domain, so a
-/// `target` outside the view is rejected in both states.
-pub proof fn cpu_offline_request_child_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, child: usize, target: CpuId, b: RwLockContainerPtr)
+/// The child offline-request result of a running cpu of `b` reads only the view of `b` in the state at entry `u1` and in `m1`, the
+/// state its second section starts from, in which the cpu still runs the same process of the same container: its own cpu, its
+/// container and process, and `target` when that cpu lies in the domain. Every child of the caller's container lies in the domain,
+/// so a `target` outside the view is rejected in both states.
+pub proof fn cpu_offline_request_child_syscall_result_oc(u1: KernelU, m1: KernelU, u2: KernelU, m2: KernelU, cpu_id: CpuId, child: usize, target: CpuId,
+    b: RwLockContainerPtr)
     requires
-        kernel_u_ownership_wf(u1),
-        u1.ctn_mp.dom().contains(b),
-        steps_in_domain(u1, cpu_id, b),
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(m1),
+        m1.ctn_mp.dom().contains(b),
+        steps_in_domain(u1, cpu_id, b), steps_in_domain(m1, cpu_id, b),
+        u1.cpu_arr[cpu_id as int].state is Running, m1.cpu_arr[cpu_id as int].state is Running,
+        m1.cpu_arr[cpu_id as int].owning_ctn == u1.cpu_arr[cpu_id as int].owning_ctn,
+        m1.cpu_arr[cpu_id as int].current_prc == u1.cpu_arr[cpu_id as int].current_prc,
         domain_view(u1, b) =~~= domain_view(u2, b),
-    ensures cpu_offline_request_child_syscall_result(u1, cpu_id, child, target) == cpu_offline_request_child_syscall_result(u2, cpu_id, child, target),
+        domain_view(m1, b) =~~= domain_view(m2, b),
+    ensures cpu_offline_request_child_syscall_result(u1, m1, cpu_id, child, target) == cpu_offline_request_child_syscall_result(u2, m2, cpu_id, child, target),
 {
     let caller = u1.cpu_arr[cpu_id as int].owning_ctn;
-    let children = u1.ctn_mp[caller].children;
+    let children = m1.ctn_mp[caller].children;
     assert({
         let v1 = domain_view(u1, b);
         let v2 = domain_view(u2, b);
+        let w1 = domain_view(m1, b);
+        let w2 = domain_view(m2, b);
+        let p = u1.cpu_arr[cpu_id as int].current_prc->Some_0;
         &&& v1.cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int])
-        &&& v1.cpus[cpu_id as int] == v2.cpus[cpu_id as int]
-        &&& index_valid(NUM_CPUS, target) ==> v1.cpus[target as int] == v2.cpus[target as int]
-        &&& v1.containers.dom().contains(caller)
-        &&& v1.containers[caller] == v2.containers[caller]
-        &&& u1.cpu_arr[cpu_id as int].state is Running ==> {
-            let p = u1.cpu_arr[cpu_id as int].current_prc->Some_0;
-            &&& u1.cpu_arr[cpu_id as int].current_prc is Some
-            &&& v1.processes.dom().contains(p)
-            &&& v1.processes[p] == v2.processes[p]
-        }
+        &&& v1.containers.dom().contains(caller) && v1.containers[caller] == v2.containers[caller]
+        &&& v1.processes.dom().contains(p) && v1.processes[p] == v2.processes[p]
+        &&& w1.containers.dom().contains(caller) && w1.containers[caller] == w2.containers[caller]
+        &&& index_valid(NUM_CPUS, target) ==> w1.cpus[target as int] == w2.cpus[target as int]
     }) by { reveal(kernel_u_cpu_ownership_wf); };
-    if child < children.len() { assert(domain_view(u1, b).containers.dom().contains(children[child as int])) by { reveal(kernel_u_container_tree_wf); broadcast use vstd::seq::Seq::lemma_index_contains; }; }
+    if child < children.len() { assert(domain_view(m1, b).containers.dom().contains(children[child as int])) by { reveal(kernel_u_container_tree_wf); broadcast use vstd::seq::Seq::lemma_index_contains; }; }
 }
 
-/// The child online result of a cpu of `b` reads only the view of `b`, as
+/// The child online result of a running cpu of `b` reads only the view of `b` in `u1` and `m1`, as
 /// `cpu_offline_request_child_syscall_result_oc`.
-pub proof fn cpu_online_child_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, child: usize, target: CpuId, b: RwLockContainerPtr)
+pub proof fn cpu_online_child_syscall_result_oc(u1: KernelU, m1: KernelU, u2: KernelU, m2: KernelU, cpu_id: CpuId, child: usize, target: CpuId,
+    b: RwLockContainerPtr)
     requires
-        kernel_u_ownership_wf(u1),
-        u1.ctn_mp.dom().contains(b),
-        steps_in_domain(u1, cpu_id, b),
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(m1),
+        m1.ctn_mp.dom().contains(b),
+        steps_in_domain(u1, cpu_id, b), steps_in_domain(m1, cpu_id, b),
+        u1.cpu_arr[cpu_id as int].state is Running, m1.cpu_arr[cpu_id as int].state is Running,
+        m1.cpu_arr[cpu_id as int].owning_ctn == u1.cpu_arr[cpu_id as int].owning_ctn,
+        m1.cpu_arr[cpu_id as int].current_prc == u1.cpu_arr[cpu_id as int].current_prc,
         domain_view(u1, b) =~~= domain_view(u2, b),
-    ensures cpu_online_child_syscall_result(u1, cpu_id, child, target) == cpu_online_child_syscall_result(u2, cpu_id, child, target),
+        domain_view(m1, b) =~~= domain_view(m2, b),
+    ensures cpu_online_child_syscall_result(u1, m1, cpu_id, child, target) == cpu_online_child_syscall_result(u2, m2, cpu_id, child, target),
 {
     let caller = u1.cpu_arr[cpu_id as int].owning_ctn;
-    let children = u1.ctn_mp[caller].children;
+    let children = m1.ctn_mp[caller].children;
     assert({
         let v1 = domain_view(u1, b);
         let v2 = domain_view(u2, b);
+        let w1 = domain_view(m1, b);
+        let w2 = domain_view(m2, b);
+        let p = u1.cpu_arr[cpu_id as int].current_prc->Some_0;
         &&& v1.cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int])
-        &&& v1.cpus[cpu_id as int] == v2.cpus[cpu_id as int]
-        &&& index_valid(NUM_CPUS, target) ==> v1.cpus[target as int] == v2.cpus[target as int]
-        &&& v1.containers.dom().contains(caller)
-        &&& v1.containers[caller] == v2.containers[caller]
-        &&& u1.cpu_arr[cpu_id as int].state is Running ==> {
-            let p = u1.cpu_arr[cpu_id as int].current_prc->Some_0;
-            &&& u1.cpu_arr[cpu_id as int].current_prc is Some
-            &&& v1.processes.dom().contains(p)
-            &&& v1.processes[p] == v2.processes[p]
-        }
+        &&& v1.containers.dom().contains(caller) && v1.containers[caller] == v2.containers[caller]
+        &&& v1.processes.dom().contains(p) && v1.processes[p] == v2.processes[p]
+        &&& w1.containers.dom().contains(caller) && w1.containers[caller] == w2.containers[caller]
+        &&& index_valid(NUM_CPUS, target) ==> w1.cpus[target as int] == w2.cpus[target as int]
     }) by { reveal(kernel_u_cpu_ownership_wf); };
-    if child < children.len() { assert(domain_view(u1, b).containers.dom().contains(children[child as int])) by { reveal(kernel_u_container_tree_wf); broadcast use vstd::seq::Seq::lemma_index_contains; }; }
+    if child < children.len() { assert(domain_view(m1, b).containers.dom().contains(children[child as int])) by { reveal(kernel_u_container_tree_wf); broadcast use vstd::seq::Seq::lemma_index_contains; }; }
 }
 
 /// The offline-check result of a cpu of `b` reads only the view of `b`: the cpu, its container's request

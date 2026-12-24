@@ -82,6 +82,12 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
                 return_quota_1g_syscall_result(us1[i], us1[i2], cpu_id, n) == return_quota_1g_syscall_result(us2[j], us2[j2], cpu_id, n)
             &&& forall|e: EndpointIdx| #![trigger new_endpoint_syscall_result(us1[i], us1[i2], cpu_id, e)]
                 new_endpoint_syscall_result(us1[i], us1[i2], cpu_id, e) == new_endpoint_syscall_result(us2[j], us2[j2], cpu_id, e)
+            &&& forall|c: usize, n: CpuId| #![trigger cpu_offline_request_child_syscall_result(us1[i], us1[i2], cpu_id, c, n)]
+                cpu_offline_request_child_syscall_result(us1[i], us1[i2], cpu_id, c, n) == cpu_offline_request_child_syscall_result(us2[j], us2[j2], cpu_id, c, n)
+            &&& forall|c: usize, n: CpuId| #![trigger cpu_online_child_syscall_result(us1[i], us1[i2], cpu_id, c, n)]
+                cpu_online_child_syscall_result(us1[i], us1[i2], cpu_id, c, n) == cpu_online_child_syscall_result(us2[j], us2[j2], cpu_id, c, n)
+            &&& forall|iova: VAddr, r: usize| #![trigger iommu_unmap_4k_syscall_result(us1[i], us1[i2], cpu_id, iova, r)]
+                iommu_unmap_4k_syscall_result(us1[i], us1[i2], cpu_id, iova, r) == iommu_unmap_4k_syscall_result(us2[j], us2[j2], cpu_id, iova, r)
         },
         us1[i].cpu_arr[cpu_id as int].state is Running ==> {
             &&& forall|n: usize| #![trigger alloc_thread_quota_4k_syscall_result(us1[i], cpu_id, n)]
@@ -98,8 +104,6 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
                 return_thread_quota_1g_syscall_result(us1[i], cpu_id, n) == return_thread_quota_1g_syscall_result(us2[j], cpu_id, n)
             &&& forall|va: VAddr, iova: VAddr, r: usize| #![trigger iommu_map_4k_syscall_result(us1[i], cpu_id, va, iova, r)]
                 iommu_map_4k_syscall_result(us1[i], cpu_id, va, iova, r) == iommu_map_4k_syscall_result(us2[j], cpu_id, va, iova, r)
-            &&& forall|iova: VAddr, r: usize| #![trigger iommu_unmap_4k_syscall_result(us1[i], cpu_id, iova, r)]
-                iommu_unmap_4k_syscall_result(us1[i], cpu_id, iova, r) == iommu_unmap_4k_syscall_result(us2[j], cpu_id, iova, r)
             &&& forall|va: VAddr, r: usize| #![trigger mmap_4k_syscall_result(us1[i], cpu_id, va, r)] mmap_4k_syscall_result(us1[i], cpu_id, va, r) == mmap_4k_syscall_result(us2[j], cpu_id, va, r)
             &&& forall|va: VAddr, r: usize| #![trigger mmap_2m_syscall_result(us1[i], cpu_id, va, r)] mmap_2m_syscall_result(us1[i], cpu_id, va, r) == mmap_2m_syscall_result(us2[j], cpu_id, va, r)
             &&& forall|va: VAddr, r: usize| #![trigger mmap_1g_syscall_result(us1[i], cpu_id, va, r)] mmap_1g_syscall_result(us1[i], cpu_id, va, r) == mmap_1g_syscall_result(us2[j], cpu_id, va, r)
@@ -139,10 +143,6 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
         forall|n: CpuId| #![trigger cpu_offline_request_syscall_result(us1[i], cpu_id, n)]
             cpu_offline_request_syscall_result(us1[i], cpu_id, n) == cpu_offline_request_syscall_result(us2[j], cpu_id, n),
         forall|n: CpuId| #![trigger cpu_online_syscall_result(us1[i], cpu_id, n)] cpu_online_syscall_result(us1[i], cpu_id, n) == cpu_online_syscall_result(us2[j], cpu_id, n),
-        forall|c: usize, n: CpuId| #![trigger cpu_offline_request_child_syscall_result(us1[i], cpu_id, c, n)]
-            cpu_offline_request_child_syscall_result(us1[i], cpu_id, c, n) == cpu_offline_request_child_syscall_result(us2[j], cpu_id, c, n),
-        forall|c: usize, n: CpuId| #![trigger cpu_online_child_syscall_result(us1[i], cpu_id, c, n)]
-            cpu_online_child_syscall_result(us1[i], cpu_id, c, n) == cpu_online_child_syscall_result(us2[j], cpu_id, c, n),
         forall|c: usize| #![trigger kill_container_syscall_result(us1[i], cpu_id, c)] kill_container_syscall_result(us1[i], cpu_id, c) == kill_container_syscall_result(us2[j], cpu_id, c),
         forall|c: usize| #![trigger kill_process_syscall_result(us1[i], cpu_id, c)] kill_process_syscall_result(us1[i], cpu_id, c) == kill_process_syscall_result(us2[j], cpu_id, c),
         thread_exit_syscall_result(us1[i], cpu_id) == thread_exit_syscall_result(us2[j], cpu_id),
@@ -222,6 +222,20 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
             return_quota_1g_syscall_result(u1, m1, cpu_id, n) == return_quota_1g_syscall_result(u2, m2, cpu_id, n) by { return_quota_1g_syscall_result_oc(u1, m1, u2, m2, cpu_id, n, b); };
         assert forall|e: EndpointIdx| #![trigger new_endpoint_syscall_result(u1, m1, cpu_id, e)]
             new_endpoint_syscall_result(u1, m1, cpu_id, e) == new_endpoint_syscall_result(u2, m2, cpu_id, e) by { new_endpoint_syscall_result_oc(u1, m1, u2, m2, cpu_id, e, b); };
+        pairwise_isolated_domains_trace_implies_isolated_and_view_unchanged(us1, labels1, cpus1, steppers1, domains1, b, i2, i2);
+        assert(isolated(m1, b, c1));
+        assert forall|c: usize, n: CpuId| #![trigger cpu_offline_request_child_syscall_result(u1, m1, cpu_id, c, n)]
+            cpu_offline_request_child_syscall_result(u1, m1, cpu_id, c, n) == cpu_offline_request_child_syscall_result(u2, m2, cpu_id, c, n) by {
+            cpu_offline_request_child_syscall_result_oc(u1, m1, u2, m2, cpu_id, c, n, b);
+        };
+        assert forall|c: usize, n: CpuId| #![trigger cpu_online_child_syscall_result(u1, m1, cpu_id, c, n)]
+            cpu_online_child_syscall_result(u1, m1, cpu_id, c, n) == cpu_online_child_syscall_result(u2, m2, cpu_id, c, n) by {
+            cpu_online_child_syscall_result_oc(u1, m1, u2, m2, cpu_id, c, n, b);
+        };
+        assert forall|iova: VAddr, r: usize| #![trigger iommu_unmap_4k_syscall_result(u1, m1, cpu_id, iova, r)]
+            iommu_unmap_4k_syscall_result(u1, m1, cpu_id, iova, r) == iommu_unmap_4k_syscall_result(u2, m2, cpu_id, iova, r) by {
+            iommu_unmap_4k_syscall_result_oc(u1, m1, u2, m2, cpu_id, iova, r, b);
+        };
     }
     if u1.cpu_arr[cpu_id as int].state is Running {
         assert forall|n: usize| #![trigger alloc_thread_quota_4k_syscall_result(u1, cpu_id, n)]
@@ -238,8 +252,6 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
             return_thread_quota_1g_syscall_result(u1, cpu_id, n) == return_thread_quota_1g_syscall_result(u2, cpu_id, n) by { return_thread_quota_1g_syscall_result_oc(u1, u2, cpu_id, n, b); };
         assert forall|va: VAddr, iova: VAddr, r: usize| #![trigger iommu_map_4k_syscall_result(u1, cpu_id, va, iova, r)]
             iommu_map_4k_syscall_result(u1, cpu_id, va, iova, r) == iommu_map_4k_syscall_result(u2, cpu_id, va, iova, r) by { iommu_map_4k_syscall_result_oc(u1, u2, cpu_id, va, iova, r, b); };
-        assert forall|iova: VAddr, r: usize| #![trigger iommu_unmap_4k_syscall_result(u1, cpu_id, iova, r)]
-            iommu_unmap_4k_syscall_result(u1, cpu_id, iova, r) == iommu_unmap_4k_syscall_result(u2, cpu_id, iova, r) by { iommu_unmap_4k_syscall_result_oc(u1, u2, cpu_id, iova, r, b); };
         assert forall|va: VAddr, r: usize| #![trigger mmap_4k_syscall_result(u1, cpu_id, va, r)] mmap_4k_syscall_result(u1, cpu_id, va, r) == mmap_4k_syscall_result(u2, cpu_id, va, r) by {
             mmap_4k_syscall_result_oc(u1, u2, cpu_id, va, r, b);
         };
@@ -303,10 +315,6 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
     assert forall|n: CpuId| #![trigger cpu_online_syscall_result(u1, cpu_id, n)] cpu_online_syscall_result(u1, cpu_id, n) == cpu_online_syscall_result(u2, cpu_id, n) by {
         cpu_online_syscall_result_oc(u1, u2, cpu_id, n, b);
     };
-    assert forall|c: usize, n: CpuId| #![trigger cpu_offline_request_child_syscall_result(u1, cpu_id, c, n)]
-        cpu_offline_request_child_syscall_result(u1, cpu_id, c, n) == cpu_offline_request_child_syscall_result(u2, cpu_id, c, n) by { cpu_offline_request_child_syscall_result_oc(u1, u2, cpu_id, c, n, b); };
-    assert forall|c: usize, n: CpuId| #![trigger cpu_online_child_syscall_result(u1, cpu_id, c, n)]
-        cpu_online_child_syscall_result(u1, cpu_id, c, n) == cpu_online_child_syscall_result(u2, cpu_id, c, n) by { cpu_online_child_syscall_result_oc(u1, u2, cpu_id, c, n, b); };
     assert forall|c: usize| #![trigger kill_container_syscall_result(u1, cpu_id, c)] kill_container_syscall_result(u1, cpu_id, c) == kill_container_syscall_result(u2, cpu_id, c) by {
         kill_container_syscall_result_oc(u1, u2, cpu_id, c, b);
     };
