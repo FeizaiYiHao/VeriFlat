@@ -21,6 +21,18 @@ pub mod boundary_page_block_exchange;
 /// K->U lemmas and the end-step recorder of the steps that write-lock the running process's container in a call's first
 /// section and release it.
 pub mod container_lock_step;
+/// K->U lemmas of the hotplug child calls around its container lock step.
+pub mod container_lock_hotplug;
+/// K->U lemmas of new_endpoint around its container lock step.
+pub mod container_lock_new_endpoint;
+/// K->U lemmas of iommu_unmap_4k around its container lock step.
+pub mod container_lock_iommu_unmap;
+/// K->U lemmas of the root process thread_exit around its container lock step.
+pub mod container_lock_thread_exit;
+/// K->U lemmas of kill_container around its container lock step.
+pub mod container_lock_kill_container;
+/// K->U lemmas of new_container around its container lock step.
+pub mod container_lock_new_container;
 /// K->U lemmas for endpoint creation, thread exit, caller wakeup, and descriptor release steps.
 pub mod boundary_endpoint_thread_exit;
 /// `KernelSteps` recorders of the IPC block, call, accept, reply, and rendezvous steps.
@@ -105,6 +117,12 @@ pub use boundary::*;
 pub use boundary_steps::*;
 pub use boundary_endpoint_thread_exit::*;
 pub use container_lock_step::*;
+pub use container_lock_hotplug::*;
+pub use container_lock_new_endpoint::*;
+pub use container_lock_iommu_unmap::*;
+pub use container_lock_thread_exit::*;
+pub use container_lock_kill_container::*;
+pub use container_lock_new_container::*;
 pub use killed_thread::*;
 pub use kill::*;
 pub use kill_victim_caller_cut::*;
