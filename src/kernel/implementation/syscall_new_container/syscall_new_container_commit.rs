@@ -16,17 +16,21 @@ pub(super) fn commit_new_container(
     parent_cpu_set: RwLockCpuSetPtr, endpoint: Option<RwLockEndpointPtr>, edp_idx: EndpointIdx, caller_cpu_lock_perm: Tracked<LockPerm>,
     parent_container_lock_perm: Tracked<LockPerm>, parent_process_lock_perm: Tracked<LockPerm>, current_thread_lock_perm: Tracked<LockPerm>,
     source_pagetable_lock_perm: Tracked<LockPerm>, parent_cpu_set_lock_perm: Tracked<LockPerm>, endpoint_lock_perm: Tracked<Option<LockPerm>>,
-    source_window_perms: Tracked<Map<WindowVa, LockPerm>>, initial_regs: &Registers, uses_fp: bool,
+    source_window_perms: Tracked<Map<WindowVa, LockPerm>>, initial_regs: &Registers, uses_fp: bool, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>,
 ) -> (ret: (RwLockContainerPtr, RwLockProcessPtr, RwLockThreadPtr))
     requires
         index_valid(NUM_CPUS, caller_cpu_id),
+        0 <= start && start + 1 == old(steps).view().len(),
+        old(steps).view()[start].old_u == pre,
+        container_lock_step_pre(pre, caller_cpu_id),
+        container_lock_step(pre, old(steps).view()[start].new_u, caller_cpu_id),
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, ctn_mp: old(krnl).ctn_mp, prc_mp: old(krnl).prc_mp,
             thrd_mp: old(krnl).thrd_mp, edp_mp: old(krnl).edp_mp, pt_mp: old(krnl).pt_mp, pt_lower: old(krnl).pt_lower, cpu_set_mp: old(krnl).cpu_set_mp, ..old(steps).snapshot_k() }),
         match endpoint { Some(e) => old(krnl).edp_mp.unchanged_except(&old(steps).snapshot_k().edp_mp, e), None => old(krnl).edp_mp == old(steps).snapshot_k().edp_mp },
         endpoint is Some ==> old(steps).snapshot_k().edp_mp.spec_index(endpoint->Some_0).locking_thread() is None,
         old(krnl).cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, caller_cpu_id),
-        old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(caller_cpu_id as int, CpuOpState::InStep),
-        old(steps).snapshot_k().cpu_op.view().view()[caller_cpu_id as int] is Trap,
+        old(krnl).cpu_op == old(steps).snapshot_k().cpu_op,
+        old(steps).snapshot_k().cpu_op.view().view()[caller_cpu_id as int] is InStep,
         old(krnl).ctn_mp.unchanged_except(&old(steps).snapshot_k().ctn_mp, parent_ctn_ptr),
         old(krnl).prc_mp.unchanged_except(&old(steps).snapshot_k().prc_mp, parent_prc_ptr),
         old(krnl).thrd_mp.unchanged_except(&old(steps).snapshot_k().thrd_mp, current_thrd_ptr),
@@ -35,8 +39,9 @@ pub(super) fn commit_new_container(
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks
             == pagetable_window_locks_after_locking_range(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks, *source_range, caller_cpu_id),
         pagetable_range_windows_unlocked(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks, *source_range),
-        old(steps).snapshot_k().cpu_arr.spec_index(caller_cpu_id).value.locking_thread() is None,
-        old(steps).snapshot_k().ctn_mp.spec_index(parent_ctn_ptr).locking_thread() is None,
+        old(steps).snapshot_k().cpu_arr.spec_index(caller_cpu_id).value.wlocked_by_thread(caller_cpu_id),
+        old(steps).snapshot_k().ctn_mp.spec_index(parent_ctn_ptr).wlocked_by_thread(caller_cpu_id),
+        old(steps).snapshot_k().ctn_mp.spec_index(parent_ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(old(steps).snapshot_k().prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth)),
         old(steps).snapshot_k().prc_mp.spec_index(parent_prc_ptr).locking_thread() is None,
         old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).locking_thread() is None,
         !(old(steps).snapshot_k().pt_mp.spec_index(source_pagetable_ptr).locking_thread() is Write),
@@ -169,10 +174,11 @@ pub(super) fn commit_new_container(
         old(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread() is Read,
         old(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread()->Read_reader_mp.contains_pair(old(lctx).thread_id(), source_pagetable_lock_perm.view().token()),
     ensures
-        old(steps).view().len() as int + source_range.len as int + 3 <= final(steps).view().len() as int,
+        old(steps).view().len() as int + source_range.len as int + 5 <= final(steps).view().len() as int,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-        new_container_commit_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-            kernel_k_to_kernel_u(old(steps).snapshot_k()), caller_cpu_id, *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, if endpoint is Some { Some(edp_idx) } else { None }),
+        final(steps).view()[old(steps).view().len() as int].old_u == kernel_k_to_kernel_u(old(steps).snapshot_k()),
+        new_container_commit_trace(final(steps).view().subrange(start, final(steps).view().len() as int),
+            pre, caller_cpu_id, *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, if endpoint is Some { Some(edp_idx) } else { None }),
         final(steps).view().last().new_u == kernel_k_to_kernel_u(*final(krnl)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
@@ -199,16 +205,20 @@ pub(super) fn commit_new_container(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), caller_cpu_id, parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, source_pagetable_ptr,
         source_range, funding_page_count, process_quota_4k, transfer_cpu_id, parent_cpu_set, endpoint, edp_idx, Tracked(&caller_cpu_lock_perm),
         Tracked(&parent_container_lock_perm), Tracked(&parent_process_lock_perm), Tracked(&current_thread_lock_perm), Tracked(&source_pagetable_lock_perm),
-        parent_cpu_set_lock_perm, Tracked(&endpoint_lock_perm), Ghost(*initial_regs), Ghost(uses_fp),
+        parent_cpu_set_lock_perm, Tracked(&endpoint_lock_perm), Ghost(*initial_regs), Ghost(uses_fp), Ghost(start), Ghost(pre),
     );
+    let ghost published = steps.view();
+    proof { assert(published.subrange(0, published.len() as int) =~= published); assert(kernel_steps_prefix_unchanged(published, published)) by { reveal(kernel_steps_prefix_unchanged); }; }
     let new_thrd_ptr = commit_new_container_share_and_finish(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), caller_cpu_id, source_range, parent_ctn_ptr, child_ctn_ptr, parent_prc_ptr,
         child_prc_ptr, current_thrd_ptr, source_pagetable_ptr, child_pagetable_ptr, child_allocator_4k_ptr, child_sched_ptr, thread_pg_ptr,
         endpoint, edp_idx, Tracked(caller_cpu_lock_perm), Tracked(parent_container_lock_perm), Tracked(child_container_lock_perm),
         Tracked(parent_process_lock_perm), Tracked(child_process_lock_perm), Tracked(current_thread_lock_perm), Tracked(source_pagetable_lock_perm),
-        Tracked(child_pagetable_lock_perm), Tracked(thread_page_lock_perm), Tracked(endpoint_lock_perm), initial_regs, uses_fp, Ghost(old(steps).view().len() as int),
-        Ghost(kernel_k_to_kernel_u(old(steps).snapshot_k())), Ghost(record), Tracked(source_window_perms), Ghost(*old(krnl)), Ghost(*old(lctx)),
+        Tracked(child_pagetable_lock_perm), Tracked(thread_page_lock_perm), Tracked(endpoint_lock_perm), initial_regs, uses_fp, Ghost(start),
+        Ghost(pre), Ghost(record), Tracked(source_window_perms), Ghost(*old(krnl)), Ghost(*old(lctx)),
     );
+    proof { assert(kernel_steps_prefix_unchanged(published, steps.view())); assert(steps.view()[old(steps).view().len() as int] == published[old(steps).view().len() as int]) by {
+        reveal(kernel_steps_prefix_unchanged); assert(steps.view().subrange(0, published.len() as int)[old(steps).view().len() as int] == steps.view()[old(steps).view().len() as int]); }; }
     (child_ctn_ptr, child_prc_ptr, new_thrd_ptr)
 }
 
@@ -220,18 +230,22 @@ fn commit_new_container_publish(
     endpoint: Option<RwLockEndpointPtr>, edp_idx: EndpointIdx, Tracked(caller_cpu_lock_perm): Tracked<&LockPerm>,
     Tracked(parent_container_lock_perm): Tracked<&LockPerm>, Tracked(parent_process_lock_perm): Tracked<&LockPerm>,
     Tracked(current_thread_lock_perm): Tracked<&LockPerm>, Tracked(source_pagetable_lock_perm): Tracked<&LockPerm>, parent_cpu_set_lock_perm: Tracked<LockPerm>,
-    Tracked(endpoint_lock_perm): Tracked<&Option<LockPerm>>, Ghost(regs): Ghost<Registers>, Ghost(uses_fp): Ghost<bool>,
+    Tracked(endpoint_lock_perm): Tracked<&Option<LockPerm>>, Ghost(regs): Ghost<Registers>, Ghost(uses_fp): Ghost<bool>, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>,
 ) -> (ret: (RwLockContainerPtr, RwLockProcessPtr, RwLockPageTableRoot, RwLockSchedulerPtr, PagePtr, RwLockPageAllocatorPtr, Tracked<LockPerm>, Tracked<LockPerm>,
     Tracked<LockPerm>, Tracked<LockPerm>))
     requires
         index_valid(NUM_CPUS, caller_cpu_id),
+        0 <= start && start + 1 == old(steps).view().len(),
+        old(steps).view()[start].old_u == pre,
+        container_lock_step_pre(pre, caller_cpu_id),
+        container_lock_step(pre, old(steps).view()[start].new_u, caller_cpu_id),
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, ctn_mp: old(krnl).ctn_mp, prc_mp: old(krnl).prc_mp,
             thrd_mp: old(krnl).thrd_mp, edp_mp: old(krnl).edp_mp, pt_mp: old(krnl).pt_mp, pt_lower: old(krnl).pt_lower, cpu_set_mp: old(krnl).cpu_set_mp, ..old(steps).snapshot_k() }),
         match endpoint { Some(e) => old(krnl).edp_mp.unchanged_except(&old(steps).snapshot_k().edp_mp, e), None => old(krnl).edp_mp == old(steps).snapshot_k().edp_mp },
         endpoint is Some ==> old(steps).snapshot_k().edp_mp.spec_index(endpoint->Some_0).locking_thread() is None,
         old(krnl).cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, caller_cpu_id),
-        old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(caller_cpu_id as int, CpuOpState::InStep),
-        old(steps).snapshot_k().cpu_op.view().view()[caller_cpu_id as int] is Trap,
+        old(krnl).cpu_op == old(steps).snapshot_k().cpu_op,
+        old(steps).snapshot_k().cpu_op.view().view()[caller_cpu_id as int] is InStep,
         old(krnl).ctn_mp.unchanged_except(&old(steps).snapshot_k().ctn_mp, parent_ctn_ptr),
         old(krnl).prc_mp.unchanged_except(&old(steps).snapshot_k().prc_mp, parent_prc_ptr),
         old(krnl).thrd_mp.unchanged_except(&old(steps).snapshot_k().thrd_mp, current_thrd_ptr),
@@ -240,8 +254,9 @@ fn commit_new_container_publish(
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks
             == pagetable_window_locks_after_locking_range(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks, *source_range, caller_cpu_id),
         pagetable_range_windows_unlocked(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks, *source_range),
-        old(steps).snapshot_k().cpu_arr.spec_index(caller_cpu_id).value.locking_thread() is None,
-        old(steps).snapshot_k().ctn_mp.spec_index(parent_ctn_ptr).locking_thread() is None,
+        old(steps).snapshot_k().cpu_arr.spec_index(caller_cpu_id).value.wlocked_by_thread(caller_cpu_id),
+        old(steps).snapshot_k().ctn_mp.spec_index(parent_ctn_ptr).wlocked_by_thread(caller_cpu_id),
+        old(steps).snapshot_k().ctn_mp.spec_index(parent_ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(old(steps).snapshot_k().prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth)),
         old(steps).snapshot_k().prc_mp.spec_index(parent_prc_ptr).locking_thread() is None,
         old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).locking_thread() is None,
         !(old(steps).snapshot_k().pt_mp.spec_index(source_pagetable_ptr).locking_thread() is Write),
@@ -359,7 +374,8 @@ fn commit_new_container_publish(
     ensures
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view().len() == old(steps).view().len() + 2,
-        new_container_trace_after_publish(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()),
+        final(steps).view()[old(steps).view().len() as int].old_u == kernel_k_to_kernel_u(old(steps).snapshot_k()),
+        new_container_trace_after_publish(final(steps).view().subrange(start, final(steps).view().len() as int), pre,
             caller_cpu_id, *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, regs, uses_fp, if endpoint is Some { Some(edp_idx) } else { None }),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
@@ -429,6 +445,10 @@ fn commit_new_container_publish(
         final(krnl).ctn_mp.spec_index(ret.0).view_rodata().view().sched_ptr == ret.3,
         final(krnl).ctn_mp.spec_index(ret.0).view().uppertree_seq.view() == final(krnl).ctn_mp.spec_index(parent_ctn_ptr).view().uppertree_seq.view().push(parent_ctn_ptr),
         final(krnl).ctn_mp.spec_index(ret.0).view().root_prc == ret.1,
+        final(krnl).ctn_mp.spec_index(parent_ctn_ptr).view().children.view().len() > 0,
+        final(krnl).ctn_mp.spec_index(parent_ctn_ptr).view().children.view().last() == ret.0,
+        final(krnl).ctn_mp.spec_index(parent_ctn_ptr).write_owner_u() == old(krnl).ctn_mp.spec_index(parent_ctn_ptr).write_owner_u(),
+        final(krnl).prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth == old(krnl).prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth,
         parent_container_lock_perm.state() is WriteLock,
         parent_container_lock_perm.thread_id() == final(lctx).thread_id(),
         parent_container_lock_perm.token() == final(krnl).ctn_mp.spec_index(parent_ctn_ptr).locking_thread()->Write_lock_id,
@@ -501,19 +521,26 @@ fn commit_new_container_publish(
     enter_new_container_commit(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), caller_cpu_id, parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, source_pagetable_ptr,
         source_range, funding_page_count, process_quota_4k, transfer_cpu_id, parent_cpu_set, endpoint, edp_idx, Tracked(current_thread_lock_perm), Ghost(regs), Ghost(uses_fp),
+        Ghost(start), Ghost(pre),
     );
+    let ghost entered = steps.view();
+    proof { assert(entered.subrange(0, entered.len() as int) =~= entered); assert(kernel_steps_prefix_unchanged(entered, entered)) by { reveal(kernel_steps_prefix_unchanged); }; }
     proof { assert(krnl.cpu_op.view().view()[caller_cpu_id as int] is InStep) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, caller_cpu_id); cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, caller_cpu_id); }; }
     let (pages_4k, container_page, pcid_allocator_page, Tracked(page_4k_lock_perms), Tracked(container_page_lock_perm), Tracked(pcid_allocator_page_lock_perm)) =
         allocate_new_container_pages(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), current_thrd_ptr, parent_ctn_ptr, caller_cpu_id, Tracked(current_thread_lock_perm));
+    proof { assert(kernel_steps_prefix_unchanged(entered, steps.view())); }
     let (funding_page_head, Ghost(funding_pages), Tracked(funding_page_lock_perms)) = allocate_staged_4k_page_chain(krnl, funding_page_count, current_thrd_ptr, parent_ctn_ptr, caller_cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(current_thread_lock_perm));
+    proof { assert(kernel_steps_prefix_unchanged(entered, steps.view())); }
     let ret = commit_new_container_publish_staged(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), caller_cpu_id, parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, source_pagetable_ptr,
         source_range, funding_page_count, process_quota_4k, transfer_cpu_id, parent_cpu_set, endpoint, edp_idx, &pages_4k, container_page,
         pcid_allocator_page, funding_page_head, Ghost(funding_pages), Tracked(page_4k_lock_perms), Tracked(funding_page_lock_perms),
         Tracked(container_page_lock_perm), Tracked(pcid_allocator_page_lock_perm), Tracked(caller_cpu_lock_perm), Tracked(parent_container_lock_perm),
         Tracked(parent_process_lock_perm), Tracked(current_thread_lock_perm), Tracked(source_pagetable_lock_perm), parent_cpu_set_lock_perm,
-        Tracked(endpoint_lock_perm), Ghost(regs), Ghost(uses_fp), Ghost(old(steps).view().len() as int), Ghost(kernel_k_to_kernel_u(old(steps).snapshot_k())),
+        Tracked(endpoint_lock_perm), Ghost(regs), Ghost(uses_fp), Ghost(start), Ghost(pre),
     );
+    proof { assert(kernel_steps_prefix_unchanged(entered, steps.view())); assert(steps.view()[old(steps).view().len() as int] == entered[old(steps).view().len() as int]) by {
+        reveal(kernel_steps_prefix_unchanged); assert(steps.view().subrange(0, entered.len() as int)[old(steps).view().len() as int] == steps.view()[old(steps).view().len() as int]); }; }
     proof { assert(krnl.cpu_op.view().view()[caller_cpu_id as int] is InStep) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, caller_cpu_id); cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, caller_cpu_id); }; }
     ret
 }
@@ -752,6 +779,10 @@ fn commit_new_container_publish_staged(
         final(krnl).ctn_mp.spec_index(ret.0).view_rodata().view().sched_ptr == ret.3,
         final(krnl).ctn_mp.spec_index(ret.0).view().uppertree_seq.view() == final(krnl).ctn_mp.spec_index(parent_ctn_ptr).view().uppertree_seq.view().push(parent_ctn_ptr),
         final(krnl).ctn_mp.spec_index(ret.0).view().root_prc == ret.1,
+        final(krnl).ctn_mp.spec_index(parent_ctn_ptr).view().children.view().len() > 0,
+        final(krnl).ctn_mp.spec_index(parent_ctn_ptr).view().children.view().last() == ret.0,
+        final(krnl).ctn_mp.spec_index(parent_ctn_ptr).write_owner_u() == old(krnl).ctn_mp.spec_index(parent_ctn_ptr).write_owner_u(),
+        final(krnl).prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth == old(krnl).prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth,
         parent_container_lock_perm.state() is WriteLock,
         parent_container_lock_perm.thread_id() == final(lctx).thread_id(),
         parent_container_lock_perm.token() == final(krnl).ctn_mp.spec_index(parent_ctn_ptr).locking_thread()->Write_lock_id,
@@ -917,6 +948,18 @@ fn commit_new_container_publish_staged(
             new_container_publish_step_from_u(steps.view().last().old_u, steps.view().last().new_u, caller_cpu_id, current_thrd_ptr, parent_ctn_ptr, container_page, child_prc_ptr, record);
             new_container_trace_publish_step(&*steps, publish_before, start, pre, caller_cpu_id, *source_range,
                 funding_page_count, process_quota_4k, transfer_cpu_id, regs, uses_fp, endpoint_index_opt);
+        };
+        assert(created_k.ctn_mp.spec_index(parent_ctn_ptr).write_owner_u() == publish_k.ctn_mp.spec_index(parent_ctn_ptr).write_owner_u()
+            && created_k.ctn_mp.spec_index(parent_ctn_ptr).view().children.view().len() > 0
+            && created_k.ctn_mp.spec_index(parent_ctn_ptr).view().children.view().last() == container_page
+            && created_k.prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth == publish_k.prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth) by {
+            let progress = Some(SyscallProgress::Share4k { source_range: *source_range, target_range: *source_range, shared: 0,
+                directory: Map4kDirectory::None, origin: Share4kOrigin::NewContainer(NewContainerProgress { child_ctn: Some(container_page), ..record }) });
+            new_container_root_created_from_k(&publish_k, &publish_ks.0, &publish_ks.1, &published_k, &created_k, parent_ctn_ptr, current_thrd_ptr, transfer_cpu_id,
+                container_page, pcid_allocator_page, pages_4k.view(), funding_page_count, funding_pages, allocator_quota_4k, process_quota_4k, progress, caller_cpu_id);
+            reveal(kernel_u_container_root_created);
+            kernel_container_projection_at(&created_k, parent_ctn_ptr); kernel_container_projection_at(&publish_k, parent_ctn_ptr);
+            kernel_process_projection_at(&created_k, parent_prc_ptr); kernel_process_projection_at(&publish_k, parent_prc_ptr);
         };
     }
     (container_page, child_prc_ptr, child_pagetable_ptr, child_sched_ptr, thread_pg_ptr, allocator_4k_page, Tracked(child_container_lock_perm),

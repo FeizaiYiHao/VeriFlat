@@ -8,8 +8,9 @@ use veriflat_kernel_core::kernel_u_new_thread_changed;
 #[cfg(verus_keep_ghost)]
 use crate::kernel::kernel_step_spec::kernel_u_new_thread_changed;
 verus! {
-/// Acquiring the caller's context locks, the container under the owner `locked_k` records for it, and the source windows
-/// over `range`, which turn `old_windows` into `windows`, and recording the progress is the enter step on `pre`/`post`.
+/// With the cpu and the container held since the container lock step, acquiring the caller's other context locks (which
+/// leaves the cpu and the container as they are) and the source windows over `range`, which turn `old_windows` into `windows`,
+/// and recording the progress is the enter step on `pre`/`post`.
 pub(super) proof fn new_container_enter_step_from_u(
     pre: KernelU, locked: KernelU, post: KernelU, locked_k: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, edp_ptr: Option<RwLockEndpointPtr>, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool,
@@ -26,7 +27,9 @@ pub(super) proof fn new_container_enter_step_from_u(
             let container = pre.ctn_mp.spec_index(ctn_ptr);
             let process = pre.prc_mp.spec_index(prc_ptr);
             let transfer = pre.cpu_arr[transfer_cpu_id as int];
-            &&& cpu.lock_state is Unlocked
+            &&& cpu_and_container_held(pre, cpu_id)
+            &&& cpu.op is InStep
+            &&& cpu.owning_ctn == ctn_ptr
             &&& cpu.state is Running
             &&& !cpu.being_killed
             &&& cpu.current_prc == Some(prc_ptr)
@@ -39,7 +42,6 @@ pub(super) proof fn new_container_enter_step_from_u(
             &&& thread.owning_prc == prc_ptr
             &&& thread.owning_ctn == ctn_ptr
             &&& pre.ctn_mp.dom().contains(ctn_ptr)
-            &&& container.lock_state is Unlocked
             &&& container.cpu_set_lock is Unlocked
             &&& !container.being_killed
             &&& !container.zombie
@@ -94,6 +96,7 @@ pub(super) proof fn new_container_enter_step_from_u(
         new_container_enter_step(pre, post, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
 {
     kernel_process_projection_at(locked_k, prc_ptr); reveal(new_container_enter_step_pre); reveal(new_container_enter_step);
+    assert_seqs_equal!(locked.cpu_arr, pre.cpu_arr);
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU {
         lock_state: LockStateU::WriteLocked { writer: cpu_id },
         syscall_progress: Some(SyscallProgress::NewContainer(NewContainerProgress { range, funding, prc_quota: process_quota, transfer_cpu_id, regs, uses_fp, edp_idx, child_ctn: None })),
@@ -200,7 +203,7 @@ pub(super) proof fn new_container_exit_step_pre_from_k(
     reveal(new_container_exit_step_pre);
 }
 
-/// Creating the root process's first thread while releasing every retained lock, which turns the window maps
+/// Creating the root process's first thread while releasing every retained lock but the cpu and the two containers, which turns the window maps
 /// `old_source_windows` and `old_root_windows` into `source_windows` and `root_windows` and drops `cpu_id`'s read hold on the
 /// parent's page table, is the exit step on `pre`/`post`.
 pub(super) proof fn new_container_exit_step_from_u(
@@ -237,9 +240,6 @@ pub(super) proof fn new_container_exit_step_from_u(
         source_windows == pagetable_window_locks_after_unlocking_range(old_source_windows, pre.thrd_mp[thrd_ptr].syscall_progress->Some_0->Share4k_origin->NewContainer_0.range),
         root_windows == pagetable_window_locks_after_unlocking_range(old_root_windows, pre.thrd_mp[thrd_ptr].syscall_progress->Some_0->Share4k_origin->NewContainer_0.range),
         kernel_u_new_thread_changed(KernelU {
-            cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(pre.cpu_arr[cpu_id as int].state), ..pre.cpu_arr[cpu_id as int] }),
-            ctn_mp: pre.ctn_mp.insert(ctn_ptr, ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..pre.ctn_mp[ctn_ptr] })
-                .insert(child_ptr, ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..pre.ctn_mp[child_ptr] }),
             prc_mp: pre.prc_mp.insert(prc_ptr, ProcessU {
                 lock_state: LockStateU::Unlocked,
                 pt: Some(PageTableU {
@@ -258,15 +258,20 @@ pub(super) proof fn new_container_exit_step_from_u(
         new_container_exit_step(pre, post, cpu_id),
 { reveal(new_container_exit_step); }
 
-/// The one step pushed since `before` is the partial trace after entering.
-pub(super) proof fn new_container_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId,
+/// The container lock step from `pre` recorded at `start`, then the enter step from `mid` to `post`, is the partial trace after
+/// entering.
+pub(super) proof fn new_container_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, mid: KernelU, post: KernelU, cpu_id: CpuId,
     range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>)
     requires
-        steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
-        new_container_enter_step_pre(pre, cpu_id, range, funding, process_quota, transfer_cpu_id, edp_idx),
-        new_container_enter_step(pre, post, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
+        0 <= start && start + 1 == before.len(),
+        before[start].old_u == pre,
+        container_lock_step_pre(pre, cpu_id),
+        container_lock_step(pre, before[start].new_u, cpu_id),
+        steps.view() == before.push(KernelStep { old_u: mid, new_u: post }),
+        new_container_enter_step_pre(mid, cpu_id, range, funding, process_quota, transfer_cpu_id, edp_idx),
+        new_container_enter_step(mid, post, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
     ensures
-        new_container_trace_after_enter(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
+        new_container_trace_after_enter(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
 { reveal(new_container_trace_after_enter); }
 
 /// The publish step pushed after the partial trace that starts at `start` is the partial trace after publishing.
@@ -282,7 +287,7 @@ pub(super) proof fn new_container_trace_publish_step(steps: &KernelSteps, before
         new_container_trace_after_publish(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
 {
     reveal(new_container_trace_after_enter); reveal(new_container_trace_after_publish);
-    assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int).take(1), before.subrange(start, before.len() as int));
+    assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int).take(2), before.subrange(start, before.len() as int));
 }
 
 /// The share steps pushed after the partial trace that starts at `start` give the partial trace after sharing.
@@ -298,27 +303,35 @@ pub(super) proof fn new_container_trace_share_steps(steps: &KernelSteps, before:
         new_container_trace_after_share(steps.view(), start, pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
 {
     reveal(new_container_trace_after_publish); reveal(new_container_trace_after_share);
-    assert_seqs_equal!(steps.view().subrange(start, start + 2), before.subrange(start, before.len() as int));
+    assert_seqs_equal!(steps.view().subrange(start, start + 3), before.subrange(start, before.len() as int));
 }
 
-/// The exit step pushed after the shared partial trace that starts at `start` completes the commit trace.
-pub(super) proof fn new_container_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId,
+/// The finish, child release, and container release steps pushed after the shared partial trace that starts at `start` complete
+/// the commit trace.
+pub(super) proof fn new_container_trace_finish_steps(steps: Seq<KernelStep>, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId,
     range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>)
     requires
         0 <= start <= before.len(),
         new_container_trace_after_share(before, start, pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
-        steps.view() == before.push(steps.view().last()),
-        new_container_exit_step_pre(steps.view().last().old_u, cpu_id),
-        new_container_exit_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id),
+        steps.len() == before.len() + 3,
+        steps.subrange(0, before.len() as int) == before,
+        new_container_exit_step_pre(steps[before.len() as int].old_u, cpu_id),
+        new_container_exit_step(steps[before.len() as int].old_u, steps[before.len() as int].new_u, cpu_id),
+        new_container_child_release_step_pre(steps[before.len() as int + 1].old_u, cpu_id),
+        new_container_child_release_step(steps[before.len() as int + 1].old_u, steps[before.len() as int + 1].new_u, cpu_id),
+        container_release_step_pre(steps[before.len() as int + 2].old_u, cpu_id),
+        container_release_step(steps[before.len() as int + 2].old_u, steps[before.len() as int + 2].new_u, cpu_id),
     ensures
-        new_container_commit_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
+        new_container_commit_trace(steps.subrange(start, steps.len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
 {
     reveal(new_container_trace_after_share); reveal(new_container_commit_trace);
-    assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int).drop_last(), before.subrange(start, before.len() as int));
-    assert_seqs_equal!(before.subrange(start, before.len() as int).subrange(0, 2), before.subrange(start, start + 2));
+    let trace = steps.subrange(start, steps.len() as int);
+    assert_seqs_equal!(trace.subrange(0, trace.len() - 3), before.subrange(start, before.len() as int));
+    assert_seqs_equal!(before.subrange(start, before.len() as int).subrange(0, 3), before.subrange(start, start + 3));
 }
 
-/// The arguments and the caller's cpu, thread, container, process, page table, and transfer cpu at `krnl` decide the syscall result.
+/// The arguments and the caller's cpu, thread, container, process, page table, and transfer cpu at `krnl` decide the syscall result
+/// of a call whose second section, if any, starts from `krnl` too: used for the rejections that record no step.
 pub(super) proof fn new_container_result_from_k(
     krnl: &KernelK, cpu_id: CpuId, va: VAddr, range: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId,
     edp_idx: Option<EndpointIdx>, ret: RetValueType,
@@ -365,7 +378,7 @@ pub(super) proof fn new_container_result_from_k(
                 else { RetValueType::Success }
         },
     ensures
-        new_container_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx) == ret,
+        new_container_syscall_result(kernel_k_to_kernel_u(*krnl), kernel_k_to_kernel_u(*krnl), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx) == ret,
 {
     let thrd_ptr = krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
     let t = krnl.thrd_mp.spec_index(thrd_ptr).view();
@@ -379,28 +392,155 @@ pub(super) proof fn new_container_result_from_k(
     }
 }
 
-/// A rejected call records no step.
+/// `pre` passed the call's first section: the arguments are well formed, its cpu runs thread `thrd` of process `prc` in
+/// container `ctn` and is not marked by a killer, and the container is unlocked and not marked by a killer.
+pub(super) open spec fn new_container_first_section_passed(
+    pre: KernelK, cpu_id: CpuId, va: VAddr, range: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId,
+    ctn: RwLockContainerPtr, prc: RwLockProcessPtr, thrd: RwLockThreadPtr,
+) -> bool {
+    let cpu = pre.cpu_arr.spec_index(cpu_id).view();
+    let c = cpu.view().view();
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& 0 < range <= (usize::MAX - 9) / 3 && range <= usize::MAX / 4096 && spec_va_4k_valid(va) && index_valid(NUM_CPUS, transfer_cpu_id)
+    &&& va < usize::MAX - range * 4096 && spec_va_4k_range_valid(va, range)
+    &&& process_quota_4k <= funding_page_count && funding_page_count <= usize::MAX - 9 - 3 * range
+    &&& c.state is Running && !cpu.being_killed()
+    &&& c.current_thrd == Some(thrd)
+    &&& pre.thrd_mp.dom().contains(thrd) && pre.prc_mp.dom().contains(prc) && pre.ctn_mp.dom().contains(ctn)
+    &&& pre.thrd_mp.spec_index(thrd).view().owning_ctn == ctn
+    &&& pre.thrd_mp.spec_index(thrd).view().owning_prc == prc
+    &&& !pre.ctn_mp.spec_index(ctn).being_killed()
+    &&& pre.ctn_mp.spec_index(ctn).locking_thread() is None
+}
+
+/// After a first section that `pre` passed, the caller's container, process, thread, page table, and transfer cpu at `mid`, the
+/// state its second section starts from, decide the syscall result.
+pub(super) proof fn new_container_result_after_lock_from_k(
+    pre: &KernelK, mid: &KernelK, cpu_id: CpuId, va: VAddr, range: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId,
+    edp_idx: Option<EndpointIdx>, ctn: RwLockContainerPtr, prc: RwLockProcessPtr, thrd: RwLockThreadPtr, ret: RetValueType,
+)
+    requires
+        mid.inv(),
+        new_container_first_section_passed(*pre, cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, ctn, prc, thrd),
+        mid.thrd_mp.dom().contains(thrd) && mid.prc_mp.dom().contains(prc) && mid.ctn_mp.dom().contains(ctn),
+        ({
+            let thread = mid.thrd_mp.spec_index(thrd);
+            let t = thread.view();
+            let container = mid.ctn_mp.spec_index(ctn);
+            let process = mid.prc_mp.spec_index(prc);
+            let table = whole_pagetable(mid.pt_mp, mid.pt_lower.view(), process.view().pt_ptr);
+            let transfer = mid.cpu_arr.spec_index(transfer_cpu_id).view().view().view();
+            let va_range = spec_va_range_4k(va, range);
+            let funded = !container.view().zombie && container.view_rodata().view().depth < MAX_CONTAINER_TREE_DEPTH
+                && !process.being_killed() && !thread.being_killed() && !(edp_idx is Some && t.edp_descriptors.spec_index(edp_idx->Some_0) is None)
+                && t.quota_4k >= 9 + funding_page_count + 3 * range && t.quota_2m >= 2;
+            &&& funded ==> !process.view().zombie && mid.pt_mp.dom().contains(process.view().pt_ptr)
+            &&& ret == if container.view().zombie { RetValueType::ErrorContainerZombie }
+                else if container.view_rodata().view().depth >= MAX_CONTAINER_TREE_DEPTH { RetValueType::Error }
+                else if process.being_killed() { RetValueType::ErrorProcessKilled }
+                else if thread.being_killed() { RetValueType::ErrorThreadKilled }
+                else if edp_idx is Some && t.edp_descriptors.spec_index(edp_idx->Some_0) is None { RetValueType::Error }
+                else if t.quota_4k < 9 + funding_page_count + 3 * range || t.quota_2m < 2 { RetValueType::ErrorNoQuota }
+                else if !(spec_v2l4index(va) >= table.kernel_l4_end() && forall|j: int| #![trigger va_range.view()[j]] 0 <= j < range
+                    ==> table.mapping_4k().dom().contains(va_range.view()[j]) && table.mapping_4k()[va_range.view()[j]].present && !table.mapping_4k()[va_range.view()[j]].is_io) {
+                    RetValueType::Error
+                }
+                else if transfer.owning_ctn != ctn { RetValueType::ErrorIpcCpuOwnerMismatch }
+                else if !(transfer.state is Off) { RetValueType::ErrorIpcCpuNotOff }
+                else { RetValueType::Success }
+        }),
+    ensures
+        new_container_syscall_result(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*mid), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx) == ret,
+{
+    let process = mid.prc_mp.spec_index(prc).view();
+    kernel_cpu_projection_at(pre, cpu_id); kernel_thread_projection_at(pre, thrd); kernel_container_projection_at(pre, ctn); kernel_process_projection_at(pre, prc);
+    kernel_cpu_projection_at(mid, transfer_cpu_id); kernel_container_projection_at(mid, ctn);
+    kernel_cpu_thread_projection_at(mid, cpu_id, prc, thrd, None); kernel_process_projection_at(mid, prc);
+    if !process.zombie && mid.pt_mp.dom().contains(process.pt_ptr) { kernel_l4_end_projection_at(mid, process.pt_ptr); }
+}
+
+/// A call rejected in its arguments or its first section records no step; its second section would start from `pre`.
 pub(super) proof fn new_container_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, va: VAddr, range: usize,
     funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, ret: RetValueType)
     requires
         trace.len() == 0,
         !(ret is SuccessThreeUsize),
+        range == 0 || range > usize::MAX / 4096 || range > (usize::MAX - 9) / 3 || !spec_va_4k_valid(va) || transfer_cpu_id >= NUM_CPUS
+            || va >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(va, range) || process_quota > funding || funding > usize::MAX - 9 - 3 * range
+            || ret is CpuIdle || ret is ErrorContainerKilled || ret is ErrorContainerLockOrderConflict,
     ensures
         new_container_syscall_trace(trace, pre, pre, cpu_id, va, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx, ret),
+        second_section_state(trace, pre) == pre,
 { reveal(new_container_syscall_trace); }
 
-/// A complete commit trace ending in `post` is the successful syscall trace.
+/// A call rejected in its second section records the container lock step from `pre` to `locked` and the release step from
+/// `mid` to `post`, pushed since `before`; its second section starts from `mid`.
+pub(super) proof fn new_container_trace_rejected(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, locked: KernelU, mid: KernelU, post: KernelU,
+    cpu_id: CpuId, va: VAddr, range: usize, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool,
+    edp_idx: Option<EndpointIdx>, ret: RetValueType)
+    requires
+        steps.view() == before.push(KernelStep { old_u: pre, new_u: locked }).push(KernelStep { old_u: mid, new_u: post }),
+        !(ret is SuccessThreeUsize || ret is CpuIdle || ret is ErrorContainerKilled || ret is ErrorContainerLockOrderConflict),
+        0 < range <= (usize::MAX - 9) / 3 && range <= usize::MAX / 4096 && spec_va_4k_valid(va) && index_valid(NUM_CPUS, transfer_cpu_id),
+        va < usize::MAX - range * 4096 && spec_va_4k_range_valid(va, range),
+        process_quota <= funding && funding <= usize::MAX - 9 - 3 * range,
+        container_lock_step_pre(pre, cpu_id),
+        container_lock_step(pre, locked, cpu_id),
+        container_release_step_pre(mid, cpu_id),
+        container_release_step(mid, post, cpu_id),
+    ensures
+        new_container_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, va, range, funding, process_quota,
+            transfer_cpu_id, regs, uses_fp, edp_idx, ret),
+        second_section_state(steps.view().subrange(before.len() as int, steps.view().len() as int), pre) == mid,
+{ reveal(new_container_syscall_trace); }
+
+/// A complete commit trace ending in `post` is the successful syscall trace, whose second section starts from the old state of
+/// its second step.
 pub(super) proof fn new_container_syscall_trace_from_commit(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr,
     range: usize, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, ret: RetValueType)
     requires
-        trace.len() > 0,
+        trace.len() > 1,
         new_container_commit_trace(trace, pre, cpu_id, spec_va_range_4k(va, range),
             funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
         trace.last().new_u == post,
         ret is SuccessThreeUsize,
     ensures
         new_container_syscall_trace(trace, pre, post, cpu_id, va, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx, ret),
+        second_section_state(trace, pre) == trace[1].old_u,
 { reveal(new_container_syscall_trace); }
+
+/// Releasing the cpu's last child container `child_ptr`, write-held by the cpu while the cpu and its container `ctn_ptr` are held
+/// for the running process `prc_ptr`, from `pre` to `post` is the child release step.
+pub(super) proof fn new_container_child_release_step_from_k(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
+    child_ptr: RwLockContainerPtr)
+    requires
+        index_valid(NUM_CPUS, cpu_id),
+        pre.cpu_arr.spec_index(cpu_id).value.wlocked_by_thread(cpu_id),
+        pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn == ctn_ptr,
+        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_prc == Some(prc_ptr),
+        pre.prc_mp.dom().contains(prc_ptr),
+        pre.ctn_mp.dom().contains(ctn_ptr),
+        pre.ctn_mp.spec_index(ctn_ptr).wlocked_by_thread(cpu_id),
+        pre.ctn_mp.spec_index(ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().depth)),
+        pre.ctn_mp.spec_index(ctn_ptr).view().children.view().len() > 0,
+        pre.ctn_mp.spec_index(ctn_ptr).view().children.view().last() == child_ptr,
+        pre.ctn_mp.dom().contains(child_ptr),
+        pre.ctn_mp.spec_index(child_ptr).view_rodata().view().parent == Some(ctn_ptr),
+        pre.ctn_mp.spec_index(child_ptr).wlocked_by_thread(cpu_id),
+        *post == (KernelK { ctn_mp: post.ctn_mp, ..*pre }),
+        post.ctn_mp.unchanged_except(&pre.ctn_mp, child_ptr),
+        post.ctn_mp.spec_index(child_ptr).locking_thread() is None,
+        kernel_container_nonlock_fields_and_quotas_unchanged(pre, post),
+    ensures
+        new_container_child_release_step_pre(kernel_k_to_kernel_u(*pre), cpu_id),
+        new_container_child_release_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id),
+        kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post),
+{
+    kernel_container_write_released_implies_u_step(pre, post, child_ptr);
+    kernel_cpu_projection_at(pre, cpu_id); kernel_container_projection_at(pre, ctn_ptr); kernel_container_projection_at(pre, child_ptr); kernel_process_projection_at(pre, prc_ptr);
+    reveal(new_container_child_release_step_pre); reveal(new_container_child_release_step);
+    assert(kernel_k_to_kernel_u(*post).ctn_mp[child_ptr].lock_state != kernel_k_to_kernel_u(*pre).ctn_mp[child_ptr].lock_state);
+}
 
 /// Publishing the staged container root from `staged` to `published`, where `staged` is `pre` with its transfer cpu write-locked
 /// and `post` is `published` with `progress` recorded and the child's PCID allocator released, then moving the transfer cpu and the
