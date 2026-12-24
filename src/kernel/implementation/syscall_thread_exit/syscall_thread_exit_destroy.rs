@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
-use super::syscall_thread_exit_destroy_eof::{thread_exit_destroy_eof_fields, kernel_thread_exit_fields_implies_container_kept_and_u_changed};
+use super::syscall_thread_exit_destroy_eof::{thread_exit_destroy_eof_fields, kernel_thread_exit_fields_implies_container_kept_and_u_changed, kernel_thread_exit_fields_cpu_released};
 use super::syscall_thread_exit_destroy_helpers::thread_exit_destroy_remove_thread;
 
 verus! {
@@ -217,15 +217,17 @@ pub(super) fn thread_exit_destroy(
     krnl.wunlock_page(pg_idx, Tracked(&mut *lctx), Tracked(page_lock_perm));
     krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_lock_perm));
     let ghost exited = *krnl;
+    // the exit step ends here, with the cpu still held, and for the root process its container too
+    proof {
+        assert(kernel_container_nonlock_fields_and_quotas_unchanged(&unlocked_k, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+        assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &KernelK { pcid_allc_mp: mid.pcid_allc_mp, ..*krnl })) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
+        container_pcid_allocator_wf_container_at(old(krnl).ctn_mp, old(krnl).pcid_allc_mp, ctn_ptr);
+        assert(mid.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(mid.cpu_op.view().view(), mid.cpu_arr, cpu_id); };
+        assert(krnl.cpu_op.view().view() =~= mid.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep));
+        thread_exit_destroy_eof_fields(start, *old(krnl), mid, *krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr, true);
+    }
     if root {
         proof {
-            // the exit step ends here, with the cpu and the container still held
-            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&unlocked_k, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &KernelK { pcid_allc_mp: mid.pcid_allc_mp, ..*krnl })) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
-            container_pcid_allocator_wf_container_at(old(krnl).ctn_mp, old(krnl).pcid_allc_mp, ctn_ptr);
-            assert(mid.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(mid.cpu_op.view().view(), mid.cpu_arr, cpu_id); };
-            assert(krnl.cpu_op.view().view() =~= mid.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep));
-            thread_exit_destroy_eof_fields(start, *old(krnl), mid, *krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr, true);
             let exit_lctx = *lctx;
             kernel_thread_exit_fields_implies_container_kept_and_u_changed(&start, &*krnl, cpu_id, thrd_ptr, old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush,
                 true, ctn_ptr);
@@ -246,10 +248,7 @@ pub(super) fn thread_exit_destroy(
     } else {
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
-            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&unlocked_k, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &KernelK { pcid_allc_mp: mid.pcid_allc_mp, ..*krnl })) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
-            container_pcid_allocator_wf_container_at(old(krnl).ctn_mp, old(krnl).pcid_allc_mp, ctn_ptr);
-            thread_exit_destroy_eof_fields(start, *old(krnl), mid, *krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr, false);
+            kernel_thread_exit_fields_cpu_released(&start, &exited, &*krnl, cpu_id, thrd_ptr, old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush);
         }
     }
     Ghost(exited)
