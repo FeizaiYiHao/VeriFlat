@@ -2197,9 +2197,10 @@ pub open spec fn kernel_new_endpoint_fields(
 /// container's thread set; its process drops it, absorbs its quota, and becomes a zombie without threads; a zombie
 /// releases its PCID to its container; a zombie root process makes its container a zombie; the container owning the
 /// thread's page regains one 4K quota; and at most the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is flushed. The cpu's extended
-/// registers return to their initial content.
+/// registers return to their initial content. The cpu's operation becomes Idle, or stays InStep while `cpu_held`: the cpu, still
+/// write-held, has its own release step left.
 #[verifier::opaque]
-pub open spec fn kernel_thread_exit_fields(pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool) -> bool {
+pub open spec fn kernel_thread_exit_fields(pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool, cpu_held: bool) -> bool {
     let thread = pre.thrd_mp.spec_index(thrd_ptr).view();
     let prc_ptr = thread.owning_prc;
     let ctn_ptr = thread.owning_ctn;
@@ -2211,7 +2212,7 @@ pub open spec fn kernel_thread_exit_fields(pre: &KernelK, post: &KernelK, cpu_id
     let sole_holder = pre.pcid_counters_mp.spec_index(pcid_counters_ptr(pre.ctn_mp.spec_index(pre_process.view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr)).cells.spec_index(pre_process.view().pcid).view().view().count == 1;
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& pre.cpu_op.view().view().len() == NUM_CPUS
-    &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::Idle)
+    &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, if cpu_held { CpuOpState::InStep } else { CpuOpState::Idle })
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().remove(cpu_id)
     &&& post.cpu_fp.view().view() == if pre_cpu.fp_on { pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state()) } else { pre.cpu_fp.view().view() }

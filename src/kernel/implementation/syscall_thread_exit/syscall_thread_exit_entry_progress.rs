@@ -4,9 +4,9 @@ use super::syscall_thread_exit_spec::*;
 use super::syscall_thread_exit_trace::*;
 
 verus! {
-/// Progress step of the thread-exit entry: `held_k`/`held_lctx` hold cpu `cpu_id`, for its container's root process (`root`) the
-/// container, the process, and the running thread write-locked since `pre`, and the current state has woken the thread's live caller
-/// `caller`, if any. Records `ThreadExit { next: 0 }` on the thread and the enter step on `pre`.
+/// Progress step of the thread-exit entry: `held_k`/`held_lctx` hold cpu `cpu_id`, the process, and the running thread write-locked
+/// since `pre`, which for the container's root process (`root`) already holds the cpu and the container, and the current state has
+/// woken the thread's live caller `caller`, if any. Records `ThreadExit { next: 0 }` on the thread and the enter step on `pre`.
 pub(super) fn thread_exit_enter_record_progress(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, thrd_ptr: RwLockThreadPtr, Ghost(cpu_id): Ghost<CpuId>,
     Ghost(ctn_ptr): Ghost<RwLockContainerPtr>, Ghost(prc_ptr): Ghost<RwLockProcessPtr>, Tracked(thread_lock_perm): Tracked<&LockPerm>, Ghost(pre): Ghost<KernelK>,
@@ -40,8 +40,7 @@ pub(super) fn thread_exit_enter_record_progress(
         held_k.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
         !(pre.cpu_op.view().view()[cpu_id as int] is User),
         held_k.cpu_arr.entries_unchanged_except(&pre.cpu_arr, cpu_id),
-        held_k.ctn_mp.unchanged_except(&pre.ctn_mp, ctn_ptr),
-        !root ==> held_k.ctn_mp == pre.ctn_mp,
+        held_k.ctn_mp == pre.ctn_mp,
         held_k.prc_mp.unchanged_except(&pre.prc_mp, prc_ptr),
         held_k.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr),
         held_k.thrd_mp.spec_index(thrd_ptr).view() == pre.thrd_mp.spec_index(thrd_ptr).view(),
@@ -52,14 +51,14 @@ pub(super) fn thread_exit_enter_record_progress(
             let cpu = pre.cpu_arr.spec_index(cpu_id).view();
             let c = cpu.view().view();
             let thread = pre.thrd_mp.spec_index(thrd_ptr);
-            &&& cpu.locking_thread() is None
+            &&& if root { cpu.wlocked_by_thread(cpu_id) && pre.cpu_op.view().view()[cpu_id as int] is InStep } else { cpu.locking_thread() is None }
             &&& c.state is Running
             &&& !cpu.being_killed()
             &&& c.current_prc == Some(prc_ptr)
             &&& c.current_thrd == Some(thrd_ptr)
             &&& c.owning_ctn == ctn_ptr
             &&& pre.ctn_mp.dom().contains(ctn_ptr)
-            &&& root ==> pre.ctn_mp.spec_index(ctn_ptr).locking_thread() is None
+            &&& root ==> pre.ctn_mp.spec_index(ctn_ptr).wlocked_by_thread(cpu_id) && pre.ctn_mp.spec_index(ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(0))
             &&& root ==> !pre.ctn_mp.spec_index(ctn_ptr).being_killed()
             &&& pre.prc_mp.dom().contains(prc_ptr)
             &&& pre.prc_mp.spec_index(prc_ptr).locking_thread() is None
@@ -153,7 +152,7 @@ pub(super) fn thread_exit_enter_record_progress(
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         assert(thread_exit_partial_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(pre), cpu_id)) by {
             thread_exit_enter_step_pre_from_k(&pre, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, caller, false, false);
-            kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_step(&pre, &held_k, &held_lctx, cpu_id, prc_ptr, thrd_ptr, None, true, if root { Some(ctn_ptr) } else { None }, false, None);
+            kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_step(&pre, &held_k, &held_lctx, cpu_id, prc_ptr, thrd_ptr, None, true, None, false, None);
             if let Some(caller_ptr) = caller {
                 kernel_caller_woken_implies_u_step(&held_k, &woken_k, cpu_id, thrd_ptr, caller_ptr, callee_exited_result(held_k.thrd_mp.spec_index(caller_ptr).view().state));
             }
@@ -164,9 +163,9 @@ pub(super) fn thread_exit_enter_record_progress(
     }
 }
 
-/// Enter step of thread exit with a dead caller: `held_k`/`held_lctx` hold cpu `cpu_id`, for its container's root process (`root`) the
-/// container, the process, and the running thread write-locked since `pre`, and the dead caller `caller_ptr` is write-locked since
-/// `held_k`. Frees the dead caller in this section (`free_dead_caller`), records `ThreadExit { next: 0 }` on the thread, and records
+/// Enter step of thread exit with a dead caller: `held_k`/`held_lctx` hold cpu `cpu_id`, the process, and the running thread
+/// write-locked since `pre`, which for the container's root process (`root`) already holds the cpu and the container, and the dead
+/// caller `caller_ptr` is write-locked since `held_k`. Frees the dead caller in this section (`free_dead_caller`), records `ThreadExit { next: 0 }` on the thread, and records
 /// the enter step, after the lock step from `pre` when freeing drained the 4K cache first.
 pub(super) fn thread_exit_enter_free_dead_caller(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr,
@@ -216,8 +215,7 @@ pub(super) fn thread_exit_enter_free_dead_caller(
         held_k.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
         !(pre.cpu_op.view().view()[cpu_id as int] is User),
         held_k.cpu_arr.entries_unchanged_except(&pre.cpu_arr, cpu_id),
-        held_k.ctn_mp.unchanged_except(&pre.ctn_mp, ctn_ptr),
-        !root ==> held_k.ctn_mp == pre.ctn_mp,
+        held_k.ctn_mp == pre.ctn_mp,
         held_k.prc_mp.unchanged_except(&pre.prc_mp, prc_ptr),
         held_k.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr),
         held_k.thrd_mp.spec_index(thrd_ptr).view() == pre.thrd_mp.spec_index(thrd_ptr).view(),
@@ -229,14 +227,14 @@ pub(super) fn thread_exit_enter_free_dead_caller(
             let c = cpu.view().view();
             let thread = pre.thrd_mp.spec_index(thrd_ptr);
             let caller_thread = pre.thrd_mp.spec_index(caller_ptr);
-            &&& cpu.locking_thread() is None
+            &&& if root { cpu.wlocked_by_thread(cpu_id) && pre.cpu_op.view().view()[cpu_id as int] is InStep } else { cpu.locking_thread() is None }
             &&& c.state is Running
             &&& !cpu.being_killed()
             &&& c.current_prc == Some(prc_ptr)
             &&& c.current_thrd == Some(thrd_ptr)
             &&& c.owning_ctn == ctn_ptr
             &&& pre.ctn_mp.dom().contains(ctn_ptr)
-            &&& root ==> pre.ctn_mp.spec_index(ctn_ptr).locking_thread() is None
+            &&& root ==> pre.ctn_mp.spec_index(ctn_ptr).wlocked_by_thread(cpu_id) && pre.ctn_mp.spec_index(ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(0))
             &&& root ==> !pre.ctn_mp.spec_index(ctn_ptr).being_killed()
             &&& pre.prc_mp.dom().contains(prc_ptr)
             &&& pre.prc_mp.spec_index(prc_ptr).locking_thread() is None
@@ -330,7 +328,7 @@ pub(super) fn thread_exit_enter_free_dead_caller(
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         assert(thread_exit_partial_trace(steps.view().subrange(start.len() as int, steps.view().len() as int), kernel_k_to_kernel_u(pre), cpu_id)) by {
             thread_exit_enter_step_pre_from_k(&pre, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, Some(caller_ptr), true, false);
-            kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_step(&pre, &held_k, &held_lctx, cpu_id, prc_ptr, thrd_ptr, None, true, if root { Some(ctn_ptr) } else { None }, false, None);
+            kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_step(&pre, &held_k, &held_lctx, cpu_id, prc_ptr, thrd_ptr, None, true, None, false, None);
             kernel_dead_caller_freed_implies_u_step(&entry, &freed_k, thrd_ptr, caller_ptr, None);
             kernel_thread_syscall_progress_changed_implies_u_step(&freed_k, &entered_k, thrd_ptr);
             if free_steps == start {

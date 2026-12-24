@@ -109,9 +109,9 @@ pub(super) proof fn thread_exit_trace_zombie_step(steps: &KernelSteps, before: S
 { reveal(thread_exit_zombify_step_pre); reveal(thread_exit_syscall_trace); }
 
 /// The K facts of `krnl` give the enter step precondition for the running `thrd_ptr` of `prc_ptr` in `ctn_ptr`, whose caller `caller`
-/// is a dangling thread exactly when `dangling`: the cpu, the process, the thread, its caller, and, for the root process, the container
-/// are unlocked, or, when `held`, write-locked by `cpu_id` with the cpu in a step, and then the dead caller's lock step leaves the
-/// projection as it is.
+/// is a dangling thread exactly when `dangling`: the process, the thread, and its caller are unlocked and the cpu is unlocked or, for
+/// the root process, write-locked by `cpu_id` in a step with the container; or, when `held`, all of them are write-locked by `cpu_id`
+/// with the cpu in a step, and then the dead caller's lock step leaves the projection as it is.
 pub(super) proof fn thread_exit_enter_step_pre_from_k(
     krnl: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, caller: Option<RwLockThreadPtr>, dangling: bool,
     held: bool,
@@ -123,16 +123,14 @@ pub(super) proof fn thread_exit_enter_step_pre_from_k(
             let c = cpu.view().view();
             let thread = krnl.thrd_mp.spec_index(thrd_ptr);
             let root = krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0;
-            &&& if held { cpu.wlocked_by_thread(cpu_id) && krnl.cpu_op.view().view()[cpu_id as int] is InStep } else { cpu.locking_thread() is None }
+            &&& if held || root { cpu.wlocked_by_thread(cpu_id) && krnl.cpu_op.view().view()[cpu_id as int] is InStep } else { cpu.locking_thread() is None }
             &&& c.state is Running
             &&& !cpu.being_killed()
             &&& c.current_prc == Some(prc_ptr)
             &&& c.current_thrd == Some(thrd_ptr)
             &&& c.owning_ctn == ctn_ptr
             &&& krnl.ctn_mp.dom().contains(ctn_ptr)
-            &&& root ==> if held {
-                krnl.ctn_mp.spec_index(ctn_ptr).wlocked_by_thread(cpu_id) && krnl.ctn_mp.spec_index(ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(0))
-            } else { krnl.ctn_mp.spec_index(ctn_ptr).locking_thread() is None }
+            &&& root ==> krnl.ctn_mp.spec_index(ctn_ptr).wlocked_by_thread(cpu_id) && krnl.ctn_mp.spec_index(ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(0))
             &&& root ==> !krnl.ctn_mp.spec_index(ctn_ptr).being_killed()
             &&& krnl.prc_mp.dom().contains(prc_ptr)
             &&& if held { krnl.prc_mp.spec_index(prc_ptr).wlocked_by_thread(cpu_id) } else { krnl.prc_mp.spec_index(prc_ptr).locking_thread() is None }
@@ -176,17 +174,14 @@ pub(super) proof fn thread_exit_enter_step_pre_from_k(
         let held_state = LockStateU::WriteLocked { writer: cpu_id };
         reveal(thread_exit_dangling_caller_locked_step);
         assert_seqs_equal!(u.cpu_arr, u.cpu_arr.update(cpu_id as int, CpuU { lock_state: held_state, op: CpuOpState::InStep, ..u.cpu_arr[cpu_id as int] }));
-        if u.prc_mp[prc_ptr].depth == 0 {
-            assert_maps_equal!(u.ctn_mp, u.ctn_mp.insert(ctn_ptr, ContainerU { lock_state: held_state, write_owner: Some(LockOwnerId::Some(0)), ..u.ctn_mp[ctn_ptr] }));
-        }
         assert_maps_equal!(u.prc_mp, u.prc_mp.insert(prc_ptr, ProcessU { lock_state: held_state, ..u.prc_mp[prc_ptr] }));
         assert_maps_equal!(u.thrd_mp, u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: held_state, ..u.thrd_mp[thrd_ptr] })
             .insert(caller_ptr, ThreadU { lock_state: held_state, ..u.thrd_mp[caller_ptr] }));
     }
 }
 
-/// Acquiring the caller's context locks, waking the live caller the thread serves, if any, and recording the progress is the enter
-/// step on `pre`/`post`.
+/// Acquiring the caller's context locks (the cpu, already held with the container by a root process, the process, and the thread),
+/// waking the live caller the thread serves, if any, and recording the progress is the enter step on `pre`/`post`.
 pub(super) proof fn thread_exit_enter_step_from_u(
     pre: KernelU, locked: KernelU, woken: KernelU, post: KernelU, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, caller: Option<RwLockThreadPtr>,
@@ -200,11 +195,6 @@ pub(super) proof fn thread_exit_enter_step_from_u(
         caller matches Some(caller_ptr) ==> !(pre.thrd_mp[caller_ptr].state is DANGLING),
         locked == (KernelU {
             cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..pre.cpu_arr[cpu_id as int] }),
-            ctn_mp: if pre.prc_mp[prc_ptr].depth == 0 {
-                pre.ctn_mp.insert(ctn_ptr, ContainerU {
-                    lock_state: LockStateU::WriteLocked { writer: cpu_id }, write_owner: Some(LockOwnerId::Some(pre.prc_mp[prc_ptr].depth)), ..pre.ctn_mp[ctn_ptr]
-                })
-            } else { pre.ctn_mp },
             prc_mp: pre.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.prc_mp[prc_ptr] }),
             thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp.spec_index(thrd_ptr) }),
             ..pre
@@ -230,8 +220,8 @@ pub(super) proof fn thread_exit_enter_step_from_u(
         thread_exit_enter_step(pre, post, cpu_id),
 { reveal(thread_exit_enter_step_pre); reveal(thread_exit_enter_step); }
 
-/// Locking the cpu, for the root process the container, the process, and the running thread, then the dead caller, is the lock step
-/// of a dead caller.
+/// Locking the cpu, already held with the container by a root process, the process, and the running thread, then the dead caller, is
+/// the lock step of a dead caller.
 pub(super) proof fn thread_exit_dangling_caller_locked_step_from_u(
     pre: KernelU, held: KernelU, locked: KernelU, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     caller_ptr: RwLockThreadPtr,
@@ -246,11 +236,6 @@ pub(super) proof fn thread_exit_dangling_caller_locked_step_from_u(
         pre.thrd_mp[caller_ptr].state is DANGLING,
         held == (KernelU {
             cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..pre.cpu_arr[cpu_id as int] }),
-            ctn_mp: if pre.prc_mp[prc_ptr].depth == 0 {
-                pre.ctn_mp.insert(ctn_ptr, ContainerU {
-                    lock_state: LockStateU::WriteLocked { writer: cpu_id }, write_owner: Some(LockOwnerId::Some(pre.prc_mp[prc_ptr].depth)), ..pre.ctn_mp[ctn_ptr]
-                })
-            } else { pre.ctn_mp },
             prc_mp: pre.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.prc_mp[prc_ptr] }),
             thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp.spec_index(thrd_ptr) }),
             ..pre
@@ -276,14 +261,10 @@ pub(super) proof fn thread_exit_enter_dangling_caller_step_from_u(
 {
     reveal(thread_exit_dangling_caller_locked_step); reveal(thread_exit_enter_step);
     let cpu = pre.cpu_arr[cpu_id as int];
-    let ctn_ptr = cpu.owning_ctn;
     let prc_ptr = cpu.current_prc->Some_0;
     let process = pre.prc_mp[prc_ptr];
     let locked = KernelU {
         cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
-        ctn_mp: if process.depth == 0 {
-            pre.ctn_mp.insert(ctn_ptr, ContainerU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, write_owner: Some(LockOwnerId::Some(process.depth)), ..pre.ctn_mp[ctn_ptr] })
-        } else { pre.ctn_mp },
         prc_mp: pre.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..process }),
         thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp[thrd_ptr] }),
         ..pre
@@ -424,8 +405,8 @@ pub(super) proof fn thread_exit_exit_step_pre_from_k(
     reveal(thread_exit_exit_step_pre);
 }
 
-/// Removing the exiting thread while releasing its cpu, its process, and, when `container_held`, its container is the exit step on
-/// `pre`/`post`.
+/// Removing the exiting thread while releasing its process and its cpu, or, for the root process (`container_held`), while its cpu and
+/// its container stay write-held for the release step that leaves `cpu_and_container_unlocked(post)`, is the exit step on `pre`/`post`.
 pub(super) proof fn thread_exit_exit_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     flushed_default_pcid: bool, container_held: bool,
@@ -436,6 +417,7 @@ pub(super) proof fn thread_exit_exit_step_from_u(
         pre.cpu_arr[cpu_id as int].current_prc == Some(prc_ptr),
         pre.cpu_arr[cpu_id as int].owning_ctn == ctn_ptr,
         container_held == (pre.prc_mp[prc_ptr].depth == 0),
+        container_held ==> container_release_step_pre(post, cpu_id),
         kernel_u_thread_exit_changed(KernelU {
             cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..pre.cpu_arr[cpu_id as int] }),
             ctn_mp: pre.ctn_mp.insert(ctn_ptr, ContainerU {
@@ -445,7 +427,7 @@ pub(super) proof fn thread_exit_exit_step_from_u(
             }),
             prc_mp: pre.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..pre.prc_mp[prc_ptr] }),
             ..pre
-        }, post, cpu_id, thrd_ptr, flushed_default_pcid),
+        }, if container_held { cpu_and_container_unlocked(post, cpu_id) } else { post }, cpu_id, thrd_ptr, flushed_default_pcid),
     ensures
         thread_exit_exit_step(pre, post, cpu_id),
 { reveal(thread_exit_exit_step); }
@@ -1240,7 +1222,8 @@ pub(super) proof fn thread_exit_refund_step_from_u(pre: KernelU, post: KernelU, 
     ensures thread_exit_refund_step(pre, post, cpu_id),
 { reveal(thread_exit_refund_step); }
 
-/// The exit step pushed after the partial trace that starts at `start` completes the trace of an exit.
+/// The exit step pushed after the partial trace that starts at `start` completes the trace from entering of an exit of a process other
+/// than its container's root process.
 pub(super) proof fn thread_exit_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId)
     requires
         0 <= start <= before.len(),
@@ -1249,10 +1232,60 @@ pub(super) proof fn thread_exit_trace_exit_step(steps: &KernelSteps, before: Seq
         thread_exit_exit_step_pre(finish_pre, cpu_id),
         thread_exit_exit_step(finish_pre, post, cpu_id),
     ensures
-        thread_exit_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id),
+        thread_exit_entered_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, false),
 {
-    reveal(thread_exit_partial_trace); reveal(thread_exit_syscall_trace); reveal(thread_exit_enter_step_pre);
-    assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int).push(KernelStep { old_u: finish_pre, new_u: post }));
+    reveal(thread_exit_entered_trace); reveal(thread_exit_partial_trace);
+    let trace = steps.view().subrange(start, steps.view().len() as int);
+    assert_seqs_equal!(trace, before.subrange(start, before.len() as int).push(KernelStep { old_u: finish_pre, new_u: post }));
+    assert_seqs_equal!(trace.drop_last(), before.subrange(start, before.len() as int));
+}
+
+/// The exit step of the container's root process, which keeps the cpu and the container held, and the container release step,
+/// pushed after the partial trace that starts at `start`, complete the trace from entering of its exit.
+pub(super) proof fn thread_exit_trace_release_step(
+    steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, exited: KernelU, release_pre: KernelU, post: KernelU, cpu_id: CpuId,
+)
+    requires
+        0 <= start <= before.len(),
+        thread_exit_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id),
+        steps.view() == before.push(KernelStep { old_u: finish_pre, new_u: exited }).push(KernelStep { old_u: release_pre, new_u: post }),
+        thread_exit_exit_step_pre(finish_pre, cpu_id),
+        thread_exit_exit_step(finish_pre, exited, cpu_id),
+        container_release_step_pre(release_pre, cpu_id),
+        container_release_step(release_pre, post, cpu_id),
+    ensures
+        thread_exit_entered_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, true),
+{
+    reveal(thread_exit_entered_trace); reveal(thread_exit_partial_trace);
+    let trace = steps.view().subrange(start, steps.view().len() as int);
+    assert_seqs_equal!(trace, before.subrange(start, before.len() as int).push(KernelStep { old_u: finish_pre, new_u: exited }).push(KernelStep { old_u: release_pre, new_u: post }));
+    assert_seqs_equal!(trace.subrange(0, trace.len() - 2), before.subrange(start, before.len() as int));
+}
+
+/// For the container's root process (`root`), the container lock step from the entry state `pre` followed by the trace from entering
+/// that starts at `mid`, and for any other process the trace from entering that starts at `pre`, is the complete trace of an exit.
+pub(super) proof fn thread_exit_trace_from_entered(trace: Seq<KernelStep>, pre: KernelU, mid: KernelU, post: KernelU, cpu_id: CpuId, root: bool)
+    requires
+        pre.cpu_arr[cpu_id as int].state is Running,
+        !pre.cpu_arr[cpu_id as int].being_killed,
+        thread_exit_syscall_result(pre, cpu_id) is CpuIdle,
+        root == (pre.prc_mp[pre.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0),
+        root ==> {
+            &&& 1 <= trace.len()
+            &&& trace[0].old_u == pre
+            &&& container_lock_step_pre(pre, cpu_id)
+            &&& container_lock_step(pre, trace[0].new_u, cpu_id)
+            &&& thread_exit_entered_trace(trace.subrange(1, trace.len() as int), mid, post, cpu_id, true)
+        },
+        !root ==> mid == pre && thread_exit_entered_trace(trace, pre, post, cpu_id, false),
+    ensures thread_exit_syscall_trace(trace, pre, post, cpu_id),
+{
+    reveal(thread_exit_syscall_trace);
+    if root {
+        let rest = trace.subrange(1, trace.len() as int);
+        reveal(thread_exit_entered_trace); reveal(thread_exit_partial_trace);
+        assert(rest.subrange(0, rest.len() - 2)[0] == trace[1]);
+    }
 }
 
 /// A call rejected on a cpu of `krnl` no longer Running or marked, or for a refused thread its killer has marked, records no step.
