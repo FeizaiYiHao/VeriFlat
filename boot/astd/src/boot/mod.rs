@@ -93,7 +93,8 @@ pub struct BootInfo {
 
     /// Every assigned memory BAR of every PCI function (type 0 headers: 6 registers, type 1: 2; a 64-bit BAR takes
     /// two), in B/D/F and BAR order: the PCI table's BAR slots, in the order of the kernel's BAR table:
-    /// slot `i` here is BAR-table index `i` of `map_pci_bar_4k/2m`. Nothing maps them at boot.
+    /// slot `i` here is BAR-table index `i` of `map_pci_bar_4k/2m`. Nothing maps them at boot. A register whose values
+    /// are not a memory BAR (the loader's `check_memory_bar`, such as a read-only pseudo-BAR) has no slot.
     pub bar_slots: ArrayVec<BarSlot, MAX_BAR_SLOTS>,
 
     /// The firmware memory map's RAM ranges as `(base, size)`, above 4 GiB too: usable, ACPI reclaim, ACPI NVS,
