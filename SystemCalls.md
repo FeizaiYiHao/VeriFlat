@@ -186,7 +186,7 @@ owner `Some(0)`.
 **R10 Container lock step.** The first recorded step of every call in R9 is
 `container_lock_step`: from `container_lock_step_pre` (the cpu Running,
 unmarked, running a process, the cpu and its container unlocked, the
-container unmarked) it write-locks the cpu, which enters its kernel step, and
+container unmarked, the thread the cpu runs not write-held by the cpu) it write-locks the cpu, which enters its kernel step, and
 the container with `write_owner == Some(Some(depth of the running
 process))`, and changes nothing else. Until the call releases them the cpu
 and `C` are held by the cpu (`cpu_and_container_held`); the call's next step
