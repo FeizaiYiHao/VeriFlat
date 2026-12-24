@@ -28,7 +28,7 @@
 # dom0 ERROR line, a panic, a wait that timed out), and the kernel counts at least the zombie threads dom0 says it produced.
 # The names to skip follow from the configuration, unless EXPECT_SKIP="name ..." gives them: the 2M BAR syscalls and io_high_bar
 # without an `ivshmem` device among the arguments; the six 1G syscalls with VERIFLAT_BOOT_1G_BLOCKS=0, with `-pdpe1gb` among the
-# arguments, or under KVM on a host CPU without pdpe1gb; orphan_pull with NO_TIMER=1.
+# arguments, or under KVM on a host CPU without pdpe1gb; orphan_pull and kill_stress with NO_TIMER=1.
 # Exit status: 1 when the boot passed; QEMU's status when it is not 1 (3: dom0 failed, 9: kernel panic); 2 when a build check
 # fails; 124 when the boot runs longer than BOOT_TIMEOUT seconds (default 900); 6 when QEMU exited with 1 but the log check failed.
 # BOOT_LOG=path keeps the guest log there; otherwise it goes to a temporary file, kept (and named) only when the boot fails.
@@ -61,7 +61,7 @@ else
     if [ "${VERIFLAT_BOOT_1G_BLOCKS:-1}" = 0 ] || [[ " $* " == *-pdpe1gb* ]] || { [ -w /dev/kvm ] && ! grep -qw pdpe1gb /proc/cpuinfo; }; then
         SKIP+=(alloc_quota_1g alloc_thread_quota_1g return_quota_1g return_thread_quota_1g mmap_1g unmap_1g)
     fi
-    [ -z "${NO_TIMER:-}" ] || SKIP+=(orphan_pull)
+    [ -z "${NO_TIMER:-}" ] || SKIP+=(orphan_pull kill_stress)
 fi
 
 if [ -w /dev/kvm ]; then

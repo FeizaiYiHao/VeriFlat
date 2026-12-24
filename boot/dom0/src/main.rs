@@ -14,8 +14,8 @@
 //! Nothing here waits for a timer tick, so the same binary passes on a `no-timer` kernel: threads
 //! that share a CPU take turns at blocking IPC and `sys_schedule`, and every CPU that has to run a
 //! thread is woken by the IPI of `cpu_online` and kept busy by a thread that only yields, since a
-//! halted idle CPU without the timer wakes at an IPI only. The one tick-driven check, the orphan pull
-//! of a busy CPU, first probes for ticks and is skipped without them.
+//! halted idle CPU without the timer wakes at an IPI only. The two tick-driven stages, the orphan pull
+//! of a busy CPU and the kill stress (`kill_stress`), use the result of one tick probe and are skipped without ticks.
 //!
 //! The plan: dom0 first logs every name it will report, in `self-test plan:` lines: the syscalls of `SYSCALLS` and the named checks
 //! of `CHECKS`. Each syscall logs `self-test: <name> ok` the first time it succeeds and each check once when it passed
@@ -44,6 +44,7 @@ macro_rules! checked {
 mod fp_test;
 mod selector_test;
 mod zombie_test;
+mod kill_stress;
 
 /// The verified syscalls (SystemCalls.md section 14) with the names the log uses.
 const SYSCALLS: [(usize, &str); 68] = [
@@ -80,14 +81,15 @@ const SYSCALLS_1G: [usize; 6] = [NR_ALLOC_QUOTA_1G, NR_ALLOC_THREAD_QUOTA_1G, NR
 const SYSCALLS_BAR_2M: [usize; 2] = [NR_MAP_PCI_BAR_2M, NR_UNMAP_PCI_BAR_2M];
 
 /// The named checks besides the syscalls, in the order they run, each logged once by [`checked!`] or [`check_skipped`].
-/// `io_high_bar` is skipped without an ivshmem BAR above 4 GiB, `orphan_pull` without timer ticks.
-const CHECKS: [&str; 45] = [
+/// `io_high_bar` is skipped without an ivshmem BAR above 4 GiB, `orphan_pull` and `kill_stress` without timer ticks.
+const CHECKS: [&str; 46] = [
     "debug_null", "pci_info", "pci_attach_unowned", "pci_bar_unowned", "pci_claim_twice", "pci_bar_bad_slot", "io_read", "iommu_io",
     "unmap_4k_io", "unmap_pci_bar_ram", "io_unmap", "io_high_bar", "page_fault_case0", "page_fault_case1", "page_fault_case2",
     "page_fault_case3", "page_fault_case4", "page_fault_case5", "pager", "ring3_exception", "exit_process", "io_send",
     "pci_bar_send_mapped", "pci_claim_child", "share_pcid_isolation", "pci_claim_after_kill", "orphan_pull", "exit_container",
     "zombie_stress", "fp_flag", "fp_nmi", "fp_initial_state", "fp_exit", "fp_switch", "fp_ipc", "fp_offline", "fp_no_flag",
-    "fp_kill_parked", "fp_page_fault", "fp_fault_exit", "fp_block", "fp_kill", "fp_after_kill", "fp_zombie", "kill_process_refund",
+    "fp_kill_parked", "fp_page_fault", "fp_fault_exit", "fp_block", "fp_kill", "fp_after_kill", "fp_zombie", "kill_stress",
+    "kill_process_refund",
 ];
 /// The check name of each `test_page_fault` case.
 const PAGE_FAULT_CHECKS: [&str; FAULT_CASES] =
@@ -102,6 +104,9 @@ static CHECK_SKIPPED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// The zombie threads the tests made the kernel produce for sure; the last line names them, and boot/run.sh checks the kernel's
 /// count against it.
 static ZOMBIES_EXPECTED: AtomicUsize = AtomicUsize::new(0);
+/// The CPUs QEMU gives the machine, counted at the start, and whether the tick probe of `test_containers` saw a tick.
+static NCPUS: AtomicUsize = AtomicUsize::new(0);
+static TICKS: AtomicBool = AtomicBool::new(false);
 /// Bit `n` is set once a dom0 thread ran on CPU `n`.
 static SEEN_CPUS: AtomicUsize = AtomicUsize::new(0);
 /// TSC cycles a wait may take before the test fails.
@@ -1340,6 +1345,7 @@ fn test_orphan_pull() {
 /// goes Off while a thread of the first one runs there (`test_orphan_pull`). Both are killed.
 fn test_containers() {
     let ticks = timer_ticks();
+    TICKS.store(ticks, Ordering::SeqCst);
     let (image, pages) = image_range();
     // Each container takes 2 of the thread's 2M quota: the one merge_2m left plus 3 of the boot's 4.
     fund(2 * (9 + CONTAINER_FUNDING + 3 * pages));
@@ -1376,6 +1382,13 @@ pub extern "C" fn _start() -> ! {
     }
     log::info!("Hello from dom0!");
     log_plan();
+    // Every CPU but this one is Off: an offline request fails without effect up to the first id without a processor, which the
+    // trap layer refuses.
+    let mut cpus = 1;
+    while error_name(unsafe { sys_cpu_offline_request(cpus) }) == "ErrorCpuAlreadyOff" {
+        cpus += 1;
+    }
+    NCPUS.store(cpus, Ordering::SeqCst);
     ok(NR_SCHEDULE, unsafe { sys_schedule() });
     if unsafe { sys_debug_null(false) } != 0 || unsafe { sys_debug_null(true) } != 0 {
         log::error!("self-test: debug_null failed");
@@ -1399,6 +1412,7 @@ pub extern "C" fn _start() -> ! {
     zombie_test::test_zombie_stress();
     fp_test::test_fp();
     selector_test::test_selectors();
+    kill_stress::test_kill_stress(TICKS.load(Ordering::SeqCst));
     test_kill_refund();
     // The plain child, the last child process.
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
