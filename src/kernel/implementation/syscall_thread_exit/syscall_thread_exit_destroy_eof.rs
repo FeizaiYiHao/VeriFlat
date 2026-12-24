@@ -605,6 +605,20 @@ pub(super) proof fn thread_exit_destroy_eof(
 }
 
 /// The destroy step, between the lock acquisitions that follow the step's start `start` and the releases that end the
+
+/// The exit's K change keeps the cpu's container `ctn_ptr` and changes the user view of the state the step starts from.
+pub(super) proof fn kernel_thread_exit_fields_implies_container_kept_and_u_changed(start: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr,
+    flushed_default_pcid: bool, cpu_held: bool, ctn_ptr: RwLockContainerPtr)
+    requires
+        kernel_thread_exit_fields(start, post, cpu_id, thrd_ptr, flushed_default_pcid, cpu_held),
+        start.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn == ctn_ptr,
+    ensures
+        post.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn == ctn_ptr,
+        kernel_k_to_kernel_u(*start) != kernel_k_to_kernel_u(*post),
+{
+    reveal(kernel_thread_exit_fields);
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(start); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+}
 /// step, gives the thread-exit fields from `start`.
 pub(super) proof fn thread_exit_destroy_eof_fields(
     start: KernelK, entry: KernelK, mid: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr,
