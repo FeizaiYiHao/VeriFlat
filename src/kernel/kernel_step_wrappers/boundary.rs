@@ -466,41 +466,56 @@ pub(super) proof fn kernel_thread2process_quota_2m_moved_implies_u_step(pre: &Ke
 
 /// K→U: setting one request bit of the caller container's table changes only that
 /// `ContainerU.cpu_offline_requests` entry.
-pub(super) proof fn kernel_cpu_offline_request_changed_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target_cpu_id: CpuId)
+pub(super) proof fn kernel_cpu_offline_request_changed_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target_cpu_id: CpuId, held: bool)
     requires
-        kernel_cpu_offline_request_changed(pre, post, cpu_id, ctn_ptr, target_cpu_id),
-        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)] pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u(),
+        kernel_cpu_offline_request_changed(pre, post, cpu_id, ctn_ptr, target_cpu_id, held),
+        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)]
+            pre.ctn_mp.dom().contains(p) && (!held || p != pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn) ==> post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u(),
     ensures
-        kernel_u_cpu_offline_request_changed(kernel_k_to_kernel_u_unfolded(*pre), kernel_k_to_kernel_u_unfolded(*post), cpu_id, ctn_ptr, target_cpu_id),
+        held ==> cpu_and_container_held(kernel_k_to_kernel_u_unfolded(*pre), cpu_id),
+        kernel_u_cpu_offline_request_changed(if held { cpu_and_container_unlocked(kernel_k_to_kernel_u_unfolded(*pre), cpu_id) } else { kernel_k_to_kernel_u_unfolded(*pre) },
+            kernel_k_to_kernel_u_unfolded(*post), cpu_id, ctn_ptr, target_cpu_id),
 {
     hide(kernel_k_to_kernel_u_unfolded);
     reveal(kernel_u_cpu_offline_request_changed); reveal(kernel_cpu_offline_request_changed);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
     kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
+    let owner = pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn;
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_cpu_user_projection_at(pre, target_cpu_id);
-    kernel_container_user_projection_at(pre, ctn_ptr); kernel_container_user_projection_at(pre, pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn);
+    kernel_container_user_projection_at(pre, ctn_ptr); kernel_container_user_projection_at(pre, owner);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
+    let base = if held { cpu_and_container_unlocked(pre_u, cpu_id) } else { pre_u };
     let container = pre_u.ctn_mp.spec_index(ctn_ptr);
     assert(container.cpu_offline_requests.len() == NUM_CPUS && !container.cpu_offline_requests[target_cpu_id as int]) by { reveal(cpu_offline_requests_of); };
-    assert_seqs_equal!(post_u.cpu_arr == pre_u.cpu_arr, i => { if 0 <= i < NUM_CPUS { kernel_cpu_user_projection_at(pre, i as usize); kernel_cpu_user_projection_at(post, i as usize); } });
-    kernel_cpu_offline_request_changed_implies_u_container_map(pre, post, cpu_id, ctn_ptr, target_cpu_id);
+    if held {
+        let prc_ptr = pre.cpu_arr.spec_index(cpu_id).value.view().view().current_prc->Some_0;
+        kernel_process_user_projection_at(pre, prc_ptr);
+    }
+    assert_seqs_equal!(post_u.cpu_arr == base.cpu_arr, i => { if 0 <= i < NUM_CPUS { kernel_cpu_user_projection_at(pre, i as usize); kernel_cpu_user_projection_at(post, i as usize); } });
+    kernel_cpu_offline_request_changed_implies_u_container_map(pre, post, cpu_id, ctn_ptr, target_cpu_id, held);
     assert(post_u.thrd_mp == pre_u.thrd_mp && post_u.edp_mp == pre_u.edp_mp && post_u.prc_mp == pre_u.prc_mp) by {
-        reveal(kernel_k_to_kernel_u); kernel_thread_map_unchanged_implies_u_thread_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post); kernel_process_maps_unchanged_implies_u_process_map(pre, post);
+        reveal(kernel_k_to_kernel_u); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post); kernel_process_maps_unchanged_implies_u_process_map(pre, post);
+        assert_maps_equal!(kernel_k_to_kernel_u(*post).thrd_mp, kernel_k_to_kernel_u(*pre).thrd_mp, t => {
+            if pre.thrd_mp.dom().contains(t) { thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, t); kernel_thread_unchanged_implies_u_thread_unchanged_at(pre, post, t); }
+        });
     };
 }
 
-/// K→U: setting one request bit of the caller container's table changes only that container's `cpu_offline_requests`
-/// in the container projection.
-proof fn kernel_cpu_offline_request_changed_implies_u_container_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target_cpu_id: CpuId)
+/// K→U: setting one request bit of the target container's table changes only that container's `cpu_offline_requests`
+/// in the container projection, after releasing the caller's container on the child path.
+proof fn kernel_cpu_offline_request_changed_implies_u_container_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target_cpu_id: CpuId, held: bool)
     requires
-        kernel_cpu_offline_request_changed(pre, post, cpu_id, ctn_ptr, target_cpu_id),
-        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)] pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u(),
+        kernel_cpu_offline_request_changed(pre, post, cpu_id, ctn_ptr, target_cpu_id, held),
+        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)]
+            pre.ctn_mp.dom().contains(p) && (!held || p != pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn) ==> post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u(),
     ensures
         ({
             let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+            let owner = pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn;
+            let base = if held { pre_u.ctn_mp.insert(owner, ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..pre_u.ctn_mp[owner] }) } else { pre_u.ctn_mp };
             let container = pre_u.ctn_mp.spec_index(ctn_ptr);
-            kernel_k_to_kernel_u_unfolded(*post).ctn_mp == pre_u.ctn_mp.insert(ctn_ptr, ContainerU {
+            kernel_k_to_kernel_u_unfolded(*post).ctn_mp == base.insert(ctn_ptr, ContainerU {
                 cpu_offline_requests: container.cpu_offline_requests.update(target_cpu_id as int, true), ..container
             })
         }),
@@ -510,33 +525,45 @@ proof fn kernel_cpu_offline_request_changed_implies_u_container_map(pre: &Kernel
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
+    let owner = pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn;
+    let base = if held { pre_u.ctn_mp.insert(owner, ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..pre_u.ctn_mp[owner] }) } else { pre_u.ctn_mp };
     let container = pre_u.ctn_mp.spec_index(ctn_ptr);
-    assert_maps_equal!(post_u.ctn_mp, pre_u.ctn_mp.insert(ctn_ptr, ContainerU {
+    assert_maps_equal!(post_u.ctn_mp, base.insert(ctn_ptr, ContainerU {
         cpu_offline_requests: container.cpu_offline_requests.update(target_cpu_id as int, true), ..container
     }), c => { if pre.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(pre, c); } if post.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(post, c); } });
 }
 
-/// K→U: publishing Idle on an Off cpu changes only that `CpuU.state`.
-pub(super) proof fn kernel_cpu_online_changed_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target_cpu_id: CpuId)
+/// K→U: publishing Idle on an Off cpu changes only that `CpuU.state`, after releasing the cpu and the caller's container
+/// on the child path.
+pub(super) proof fn kernel_cpu_online_changed_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target_cpu_id: CpuId, held: bool)
     requires
-        kernel_cpu_online_changed(pre, post, cpu_id, ctn_ptr, target_cpu_id),
-        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)] pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u(),
+        kernel_cpu_online_changed(pre, post, cpu_id, ctn_ptr, target_cpu_id, held),
+        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)]
+            pre.ctn_mp.dom().contains(p) && (!held || p != pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn) ==> post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u(),
     ensures
-        kernel_u_cpu_online_changed(kernel_k_to_kernel_u_unfolded(*pre), kernel_k_to_kernel_u_unfolded(*post), cpu_id, ctn_ptr, target_cpu_id),
+        held ==> cpu_and_container_held(kernel_k_to_kernel_u_unfolded(*pre), cpu_id),
+        kernel_u_cpu_online_changed(if held { cpu_and_container_unlocked(kernel_k_to_kernel_u_unfolded(*pre), cpu_id) } else { kernel_k_to_kernel_u_unfolded(*pre) },
+            kernel_k_to_kernel_u_unfolded(*post), cpu_id, ctn_ptr, target_cpu_id),
 {
     hide(kernel_k_to_kernel_u_unfolded);
     reveal(kernel_u_cpu_online_changed); reveal(kernel_cpu_online_changed); reveal(container_cpu_set_wf);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
     kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
+    let owner = pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn;
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_cpu_user_projection_at(pre, target_cpu_id);
-    kernel_container_user_projection_at(pre, ctn_ptr); kernel_container_user_projection_at(pre, pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn);
+    kernel_container_user_projection_at(pre, ctn_ptr); kernel_container_user_projection_at(pre, owner);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
-    let target_cpu = pre_u.cpu_arr[target_cpu_id as int];
-    assert_seqs_equal!(post_u.cpu_arr == pre_u.cpu_arr.update(target_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, ..target_cpu }), i => {
+    let base = if held { cpu_and_container_unlocked(pre_u, cpu_id) } else { pre_u };
+    if held {
+        let prc_ptr = pre.cpu_arr.spec_index(cpu_id).value.view().view().current_prc->Some_0;
+        kernel_process_user_projection_at(pre, prc_ptr);
+    }
+    let target_cpu = base.cpu_arr[target_cpu_id as int];
+    assert_seqs_equal!(post_u.cpu_arr == base.cpu_arr.update(target_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, ..target_cpu }), i => {
         if 0 <= i < NUM_CPUS { kernel_cpu_user_projection_at(pre, i as usize); kernel_cpu_user_projection_at(post, i as usize); }
     });
-    assert_maps_equal!(post_u.ctn_mp, pre_u.ctn_mp, c => { if pre.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(pre, c); } if post.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(post, c); } });
+    assert_maps_equal!(post_u.ctn_mp, base.ctn_mp, c => { if pre.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(pre, c); } if post.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(post, c); } });
     assert(post_u.thrd_mp == pre_u.thrd_mp && post_u.edp_mp == pre_u.edp_mp && post_u.prc_mp == pre_u.prc_mp) by {
         reveal(kernel_k_to_kernel_u); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post); kernel_process_maps_unchanged_implies_u_process_map(pre, post);
         assert_maps_equal!(kernel_k_to_kernel_u(*post).thrd_mp, kernel_k_to_kernel_u(*pre).thrd_mp, t => {
