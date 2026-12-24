@@ -111,6 +111,7 @@ pub(super) fn ipc_endpoint_copy_and_finish_transit(
         container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, current_thrd_ptr); container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, peer_thrd_ptr);
         krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), current_thrd_ptr);
         krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), peer_thrd_ptr);
+        held_cpu_projected_writer(&*krnl, &*lctx, cpu_id);
     }
     let (result, Tracked(payload_endpoint_lock_perm)) = ipc_endpoint_lock_and_copy(
         krnl, Tracked(&mut *lctx), cpu_id, prc_ptr, current_thrd_ptr, peer_thrd_ptr, receiver_thrd_ptr, payload_edp_ptr, source_edp_idx,

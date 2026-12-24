@@ -429,6 +429,7 @@ pub(super) fn ipc_finish_endpoint_transit(
         receiver_thrd_ptr == current_thrd_ptr || receiver_thrd_ptr == peer_thrd_ptr,
         edp_idx_valid(source_edp_idx),
         old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread() is Write,
+        old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread()->Write_thrd_id == cpu_id,
         old(steps).snapshot_k().thrd_mp.dom().contains(current_thrd_ptr),
         old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).locking_thread() is Write,
         old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IpcEndpoint {
