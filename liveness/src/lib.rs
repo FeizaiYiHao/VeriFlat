@@ -214,6 +214,10 @@
 //! `cpu_frame` / `cpu_locks_frame` describe. Hypothesis (1) counts a would-pull-nothing orphan tick only while the cpu is
 //! unmarked (S3); the scheduling proof's served-shard cpu is unmarked by `stuck_ctx_implies_shard_cpu_unmarked` (a marked cpu
 //! runs a marked thread, `kc_marks_ok`, which (3b) excludes).
+//! Round 40 (G37, G38, kernel side): `kc_kernel` proves from the kernel invariant that every container has room for the
+//! object pages a container kill's retire step credits to it and that the root process of a container with processes has no
+//! parent, and that with the kill invariants these give the G37 and G38 parts of `kc_allowed`. The restriction stays in
+//! `world_post_allowed` until `kernel_u_ownership_wf` carries the two facts.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;
@@ -246,6 +250,7 @@ pub mod kill_frame;
 pub mod kill_steps;
 pub mod kill_own;
 pub mod kill_container;
+pub mod kc_kernel;
 pub mod reclaim;
 pub mod reclaim_enabled;
 pub mod sharer_tables;

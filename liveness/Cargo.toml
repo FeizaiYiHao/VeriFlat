@@ -17,6 +17,7 @@ path = "src/lib.rs"
 [dependencies]
 vstd = { path = "../verus/source/vstd" }
 veriflat_kernel_core = { path = "../crates/veriflat_kernel_core" }
+veriflat_alloc_page = { path = "../crates/veriflat_alloc_page" }
 veriflat_u_facts = { path = "../noninterference/u_facts" }
 veriflat_map_4k = { path = "../crates/veriflat_map_4k" }
 veriflat_syscall_merge_2m = { path = "../crates/veriflat_syscall_merge_2m" }
