@@ -69,7 +69,13 @@ impl AtomicPcidCr3 {
     /// ran, returns to this cpu: the target acknowledges only in its idle loop and no longer touches that frame, which holds
     /// the target's hardware registers if it was in user mode and its saved frame otherwise. When the target's extended registers are enabled,
     /// it resets them to their initial content and disables them before it acknowledges; it does not save them, since the thread it ran never
-    /// runs again.
+    /// runs again. The IPI needs the Acquire phase: it opens the section that later clears the mark (`unkill`, which needs
+    /// Acquire too), never the section that set it (`mark_kill` needs Release). Everything the target does before it
+    /// acknowledges, its own-cpu acquisitions that return at once on the mark and its way to the idle loop, therefore lies
+    /// between a recorded state that shows the mark and the end of this section. The store of the target's hardware cr3/pcid
+    /// word, made in this Acquire phase, leaves a PCID for the default one, after the target loaded the default cr3: a
+    /// flusher that loads the new word skips a flush the target no longer needs, one that loads the old word sends a
+    /// spurious one (`TrustedAtomicUsize::store`).
     // TCB: the parking IPI and the store of the target's hardware cr3/pcid word, which hands back the target's sealed `TrapFramePerm`.
     #[verifier::external_body]
     pub(super) fn ipi_remote_running_to_idle_raw(
@@ -89,7 +95,7 @@ impl AtomicPcidCr3 {
             cpu_id != lctx.cpu_id(),
             page_ptr_valid(cr3),
             old(self).owner_cpu() == cpu_id,
-            lctx.lock_phase() is Release,
+            lctx.lock_phase() is Acquire,
         ensures
             final(hardware).wf(),
             final(hardware).cr3() == cr3,

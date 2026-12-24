@@ -268,7 +268,8 @@ pub open spec fn kernel_k_trap_return(pre: KernelK, post: KernelK, cpu_id: CpuId
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view().update(cpu_id as int, pre.cpu_trap_frame.view().view().spec_index(cpu_id).value())
 }
 
-/// Cpu `cpu_id`, marked by a killer, leaves its trap path for its idle loop at `restore_frame`; nothing else changes.
+/// Cpu `cpu_id`, marked by a killer, leaves its trap path for its idle loop: at `restore_frame` after the running-to-idle IPI,
+/// or into `run_idle` after a syscall, fault, or tick whose own-cpu lock returned at once on the mark; nothing else changes.
 pub open spec fn kernel_k_trap_divert(pre: KernelK, post: KernelK, cpu_id: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& pre.cpu_op.view().view().spec_index(cpu_id as int) is Trap

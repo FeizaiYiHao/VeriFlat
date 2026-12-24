@@ -513,6 +513,138 @@ pub(crate) fn kill_finish_marked_victim(
         Tracked(cpu_perm), Tracked(process_perm), Tracked(thread_perm), Tracked(victim_perm), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
 }
 
+/// Force the remote cpu that runs the marked first thread `victim_ptr` of the target from running to idle and kill the thread, in
+/// two recorded steps: the first write-locks and marks that cpu, the second sends the running-to-idle IPI, unmarks the cpu, and
+/// leaves it idle and released.
+#[inline(always)]
+fn kill_running_victim(
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
+    thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, Ghost(chain): Ghost<Seq<RwLockProcessPtr>>,
+    Tracked(chain_perms): Tracked<&Map<RwLockProcessPtr, LockPerm>>, Tracked(cpu_perm): Tracked<&LockPerm>, Tracked(process_perm): Tracked<&LockPerm>,
+    Tracked(thread_perm): Tracked<&LockPerm>, Tracked(victim_perm): Tracked<&LockPerm>, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(scope): Ghost<KillScope>, Ghost(ctx): Ghost<KillCall>,
+)
+    requires
+        old(krnl).inv(),
+        typed_lock_maps_aligned(old(krnl), old(lctx)),
+        old(lctx).lock_phase() is Acquire,
+        old(steps).snapshot_k() == *old(krnl),
+        0 <= start <= old(steps).view().len(),
+        kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, ctx),
+        kill_walk_state(*old(krnl), *old(lctx), cpu_id, scope, prc_ptr, thrd_ptr, chain, Some(victim_ptr), KillStage::Thread { thrd_ptr: victim_ptr }, *cpu_perm, *process_perm,
+            *thread_perm, *chain_perms),
+        0 < chain.len(),
+        target == chain[chain.len() - 1],
+        old(krnl).prc_mp.spec_index(target).view().owned_thrds.view().contains(victim_ptr),
+        old(krnl).thrd_mp.dom().contains(victim_ptr),
+        old(krnl).thrd_mp.spec_index(victim_ptr).being_killed(),
+        old(krnl).thrd_mp.spec_index(victim_ptr).view().syscall_progress.view() is None,
+        typed_lock_map_contains_mode(old(lctx).thread_lock_map(), victim_ptr, TypedLockMode::Write),
+        victim_perm.state() is WriteLock,
+        victim_perm.thread_id() == old(lctx).thread_id(),
+        victim_perm.token() == old(krnl).thrd_mp.spec_index(victim_ptr).locking_thread()->Write_lock_id,
+        old(krnl).thrd_mp.spec_index(victim_ptr).view().ctn_depth == old(krnl).prc_mp.spec_index(target).view_rodata().view().ctn_depth,
+        old(krnl).thrd_mp.spec_index(victim_ptr).view().prc_depth == old(krnl).prc_mp.spec_index(target).view_rodata().view().depth,
+        old(krnl).thrd_mp.spec_index(victim_ptr).view().state is RUNNING,
+    ensures
+        forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)]
+            old(lctx).process_lock_map().dom().contains(p) ==> final(krnl).prc_mp.dom().contains(p)
+                && final(krnl).prc_mp.spec_index(p).view().children == old(krnl).prc_mp.spec_index(p).view().children,
+        final(lctx).process_lock_map() == old(lctx).process_lock_map(),
+        final(krnl).inv(),
+        typed_lock_maps_aligned(final(krnl), final(lctx)),
+        final(lctx).thread_id() == old(lctx).thread_id(),
+        final(lctx).lock_phase() is Acquire,
+        final(steps).snapshot_k() == *final(krnl),
+        old(steps).view().len() <= final(steps).view().len(),
+        forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
+        kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
+        kill_walk_state(*final(krnl), *final(lctx), cpu_id, scope, prc_ptr, thrd_ptr, chain, Some(victim_ptr), KillStage::Thread { thrd_ptr: victim_ptr }, *cpu_perm, *process_perm,
+            *thread_perm, *chain_perms),
+        typed_lock_maps_unchanged(old(lctx), final(lctx)),
+        ({
+            &&& final(krnl).prc_mp.spec_index(target).view_lock() == old(krnl).prc_mp.spec_index(target).view_lock()
+            &&& final(krnl).prc_mp.spec_index(target).is_init() == old(krnl).prc_mp.spec_index(target).is_init()
+            &&& final(krnl).prc_mp.spec_index(target).view() == old(krnl).prc_mp.spec_index(target).view()
+            &&& final(krnl).prc_mp.spec_index(target).view_rodata() == old(krnl).prc_mp.spec_index(target).view_rodata()
+            &&& final(krnl).prc_mp.spec_index(target).locking_thread() == old(krnl).prc_mp.spec_index(target).locking_thread()
+            &&& final(krnl).prc_mp.spec_index(target).control() == old(krnl).prc_mp.spec_index(target).control()
+        }),
+        ({
+            &&& final(krnl).prc_mp.spec_index(prc_ptr).view_lock() == old(krnl).prc_mp.spec_index(prc_ptr).view_lock()
+            &&& final(krnl).prc_mp.spec_index(prc_ptr).is_init() == old(krnl).prc_mp.spec_index(prc_ptr).is_init()
+            &&& final(krnl).prc_mp.spec_index(prc_ptr).view() == old(krnl).prc_mp.spec_index(prc_ptr).view()
+            &&& final(krnl).prc_mp.spec_index(prc_ptr).view_rodata() == old(krnl).prc_mp.spec_index(prc_ptr).view_rodata()
+            &&& final(krnl).prc_mp.spec_index(prc_ptr).locking_thread() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()
+            &&& final(krnl).prc_mp.spec_index(prc_ptr).control() == old(krnl).prc_mp.spec_index(prc_ptr).control()
+        }),
+        final(krnl).thrd_mp.dom().contains(victim_ptr),
+        final(krnl).thrd_mp.spec_index(victim_ptr).view() == (Thread {
+            state: ThreadState::KILLED, pending_ret: final(krnl).thrd_mp.spec_index(victim_ptr).view().pending_ret, trap_frame: final(krnl).thrd_mp.spec_index(victim_ptr).view().trap_frame,
+            blocking_edp_ptr: final(krnl).thrd_mp.spec_index(victim_ptr).view().blocking_edp_ptr,
+            blocking_edp_idx: final(krnl).thrd_mp.spec_index(victim_ptr).view().blocking_edp_idx,
+            sched_linkedlist_node: final(krnl).thrd_mp.spec_index(victim_ptr).view().sched_linkedlist_node,
+            edp_linkedlist_node: final(krnl).thrd_mp.spec_index(victim_ptr).view().edp_linkedlist_node, ..old(krnl).thrd_mp.spec_index(victim_ptr).view()
+        }),
+        final(krnl).thrd_mp.spec_index(victim_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(victim_ptr).locking_thread(),
+        final(krnl).thrd_mp.spec_index(victim_ptr).being_killed(),
+        forall|c: RwLockContainerPtr| #![trigger old(lctx).container_lock_map().dom().contains(c)] old(lctx).container_lock_map().dom().contains(c) ==> {
+            &&& final(krnl).ctn_mp.dom().contains(c)
+            &&& final(krnl).ctn_mp.spec_index(c).locking_thread() == old(krnl).ctn_mp.spec_index(c).locking_thread()
+            &&& final(krnl).ctn_mp.spec_index(c).killer_info() == old(krnl).ctn_mp.spec_index(c).killer_info()
+            &&& final(krnl).ctn_mp.spec_index(c).view_rodata() == old(krnl).ctn_mp.spec_index(c).view_rodata()
+            &&& final(krnl).ctn_mp.spec_index(c).view().uppertree_seq == old(krnl).ctn_mp.spec_index(c).view().uppertree_seq
+            &&& typed_lock_map_contains_mode(old(lctx).container_lock_map(), c, TypedLockMode::Write) ==> final(krnl).ctn_mp.spec_index(c).view().root_prc_removed.view() == old(krnl).ctn_mp.spec_index(c).view().root_prc_removed.view()
+            &&& final(krnl).ctn_mp.spec_index(c).view().children == old(krnl).ctn_mp.spec_index(c).view().children
+        },
+        final(krnl).cpu_arr.spec_index(cpu_id).view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view(),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().control() == old(krnl).cpu_arr.spec_index(cpu_id).view().control(),
+{
+    let ghost before = *krnl;
+    let ghost before_lctx = *lctx;
+    let ghost before_steps = steps.view();
+    proof {
+        thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, victim_ptr);
+        kill_step_pre_from_k(&before, &before_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Thread { thrd_ptr: victim_ptr }, scope);
+        container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
+    }
+    // The section that marks the remote cpu ends at the mark; the next one opens with the running-to-idle IPI and the unmark.
+    let (remote_cpu_id, default_cr3, Tracked(cpu_lock_perm)) = kill_mark_running_victim_cpu(krnl, Tracked(&mut *lctx), victim_ptr, Tracked(victim_perm));
+    let ghost marked_k = *krnl;
+    proof {
+        let victim = before.thrd_mp.spec_index(victim_ptr).view();
+        kill_victim_pre_from_k(&before, &before_lctx, cpu_id, target, victim_ptr, victim.state, victim.owning_ctn, victim.blocking_edp_ptr);
+        kernel_remote_cpu_wlocked_and_marked_implies_u_step(&before, &marked_k, remote_cpu_id, cpu_id);
+        assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
+        krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
+        kill_process_mark_running_victim_cpu_step_from_u(kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(marked_k), cpu_id, victim_ptr, remote_cpu_id);
+        kill_trace_push(&*steps, before_steps, start, pre, kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(marked_k), cpu_id, ctx);
+    }
+    let ghost mid = *krnl;
+    let ghost mid_lctx = *lctx;
+    let ghost mid_steps = steps.view();
+    proof {
+        assert(kill_walk_state(mid, before_lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain, Some(victim_ptr), KillStage::Thread { thrd_ptr: victim_ptr }, *cpu_perm, *process_perm,
+            *thread_perm, *chain_perms));
+        krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), victim_ptr);
+        assert(lctx.cpu_lock_map().dom() =~= set![cpu_id, remote_cpu_id]);
+    }
+    kill_running_victim_cpu_to_idle(krnl, Tracked(&mut *lctx), victim_ptr, remote_cpu_id, default_cr3, Tracked(victim_perm), Tracked(cpu_lock_perm));
+    let ghost killed_k = *krnl;
+    proof {
+        let victim = mid.thrd_mp.spec_index(victim_ptr).view();
+        kill_step_pre_from_k(&mid, &mid_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Thread { thrd_ptr: victim_ptr }, scope);
+        kill_victim_pre_from_k(&mid, &mid_lctx, cpu_id, target, victim_ptr, victim.state, victim.owning_ctn, victim.blocking_edp_ptr);
+        kill_running_victim_cpu_held_pre_from_k(&mid, cpu_id, remote_cpu_id);
+        kernel_running_thread_cpu_to_idle_implies_u_step(&mid, &killed_k, victim_ptr, remote_cpu_id);
+        assert(lctx.cpu_lock_map() =~= before_lctx.cpu_lock_map());
+        assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
+        krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
+        kill_process_kill_running_victim_step_from_u(kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(killed_k), cpu_id, victim_ptr, remote_cpu_id);
+        kill_trace_push(&*steps, mid_steps, start, pre, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(killed_k), cpu_id, ctx);
+    }
+}
+
 /// Take the marked first thread `victim_ptr` of the target off the scheduler shard or endpoint queue it waits in, or
 /// force the remote cpu it runs on from running to idle, and kill it; a zombie is killed in place.
 pub(crate) fn kill_victim_off_cpu_or_queue(
@@ -627,19 +759,8 @@ pub(crate) fn kill_victim_off_cpu_or_queue(
             kill_trace_push(&*steps, before_steps, start, pre, kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(killed_k), cpu_id, ctx);
         }
     } else if running {
-        proof { container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); }
-        kill_running_victim_cpu_to_idle(krnl, Tracked(&mut *lctx), victim_ptr, Ghost(killer_info), Tracked(victim_perm));
-        let ghost killed_k = *krnl;
-        proof {
-            let victim = before.thrd_mp.spec_index(victim_ptr).view();
-            let remote_cpu_id = victim.state->RUNNING_cpu_id;
-            kill_victim_pre_from_k(&before, &before_lctx, cpu_id, target, victim_ptr, victim.state, victim.owning_ctn, victim.blocking_edp_ptr);
-            kernel_running_thread_cpu_to_idle_implies_u_step(&before, &killed_k, victim_ptr, remote_cpu_id);
-            assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
-            krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
-            kill_process_kill_running_victim_step_from_u(kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(killed_k), cpu_id, victim_ptr, remote_cpu_id);
-            kill_trace_push(&*steps, before_steps, start, pre, kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(killed_k), cpu_id, ctx);
-        }
+        kill_running_victim(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, target, victim_ptr, Ghost(chain), Tracked(chain_perms),
+            Tracked(cpu_perm), Tracked(process_perm), Tracked(thread_perm), Tracked(victim_perm), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
     } else if zombie {
         kill_zombie_victim(krnl, Tracked(&mut *lctx), victim_ptr, Tracked(victim_perm));
         let ghost killed_k = *krnl;
