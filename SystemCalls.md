@@ -355,9 +355,9 @@ Stutters: Off, a `being_killed` cpu (Idle), a killed running process or thread (
 `cpu_id` or a killed head (Idle or Continue). After Idle the trap layer runs
 `rebalance_pull` (§4c).
 
-## 4a. cpu_offline_request, cpu_online, and their child variants — one step each
+## 4a. cpu_offline_request, cpu_online, and their child variants — one step; the child variants lock, then step or release
 
-Status: conforms, including R9 on the child variants (Batch 2 validation, §2).
+Status: conforms, including R9 and R10 on the child variants.
 
 All four are issued by a running thread of container `P`
 (`cpu.owning_ctn`). The own variants `cpu_offline_request(target)` and
@@ -369,16 +369,22 @@ progress, so their pres name `cpu.owning_ctn` directly (R3).
 
 - Arguments: `target`, and the child index `i` for the child variants. An
   invalid `target` rejects before any lock.
-- Each call is one atomic section with two-phase locking. In lock order:
+- The own variants are one atomic section with two-phase locking. The child
+  variants first write-lock `cpu` and `P` in a section of their own, which
+  ends with the container lock step (R10); `P` keeps `P.children` stable
+  until the second section, which takes the remaining locks and releases `P`
+  first (R9). In lock order:
   - `cpu`;
-  - on the child variants, `P` (`wlock_container_unless_killed`), which keeps
-    `P.children` stable;
+  - on the child variants, `P` (`wlock_own_container_and_end_step`), then the
+    step boundary;
   - on cpu_offline_request, the non-U request cell `F(C, target)` of `C`'s
     offline request table (lock major 104);
   - `CS(C)`;
   - on cpu_online, `cpu_arr[target]` (Off, terminal lock major).
 
-  The request cell, `CS(C)`, `P`, and `cpu` are all released inside the step.
+  The request cell, `CS(C)`, `P`, and `cpu` are all released inside the last step.
+  On cpu_online_child `P` is released right after `cpu_arr[target]` is locked,
+  before the cpu set is updated and `target` is woken.
 
 **cpu_offline_request step** (`cpu_offline_request_step`,
 `cpu_offline_request_child_step`)
@@ -387,11 +393,12 @@ progress, so their pres name `cpu.owning_ctn` directly (R3).
   present, `Unlocked(cpu)`, `Unlocked(CS(C))`;
   `cpu_arr[target].owning_ctn == C`; `!(cpu_arr[target].state is Off)`;
   `!C.cpu_offline_requests[target]`.
-- The child pre names `C` as `cpu_arr[target].owning_ctn` and adds:
-  `P` present, `Unlocked(P)`, `!P.being_killed`, `!P.zombie`, and `C.parent == Some(P)`.
+- The child pre replaces `Unlocked(cpu)` by `cpu_and_container_held` (R10),
+  names `C` as `cpu_arr[target].owning_ctn` and adds: `!P.being_killed`,
+  `!P.zombie`, and `C.parent == Some(P)`.
 - Effect: `C.cpu_offline_requests[target] = true`
-  (`kernel_u_cpu_offline_request_changed`). On the child variant, the lock of
-  `P` is released inside the step, so `P` is unchanged in U. No IPI is sent: `target` finds
+  (`kernel_u_cpu_offline_request_changed`); on the child variant from
+  `cpu_and_container_unlocked`, so the step also releases `cpu` and `P`. No IPI is sent: `target` finds
   the bit at its next `cpu_offline_check` (§4b), whose step consumes it.
 
 Stutters:
@@ -405,12 +412,18 @@ Stutters:
 - CpuAlreadyOff;
 - Success, when the bit was already set.
 
+On the child variant the first four are read from the state at entry and
+record no step; the later ones are read from `mid`, the state the second
+section starts from, and record the lock and release steps.
+
 **cpu_online step** (`cpu_online_step`, `cpu_online_child_step`)
 
 - Pre: `index_valid` for `cpu_id` and `target`, `cpu.state is Running`, `C`
   present, `Unlocked(cpu)`, `Unlocked(CS(C))`, `Unlocked(cpu_arr[target])`;
   `cpu_arr[target].owning_ctn == C`; `cpu_arr[target].state is Off`.
-  The child pre adds the same `P` conditions as the child request.
+  The child pre replaces `Unlocked(cpu)` by `cpu_and_container_held` and adds
+  the same `P` conditions as the child request; its effect starts from
+  `cpu_and_container_unlocked`.
 - Effect: `cpu_arr[target].state = Idle` and `op = Idle`
   (`kernel_u_cpu_online_changed`); the request bit of an Off cpu is already
   clear. In K the caller, still holding `cpu_arr[target]`, wakes `target`
@@ -422,7 +435,8 @@ Stutters (in this order, `cpu_online_syscall_result` and `cpu_online_child_sysca
 CpuOwnerMismatch for an invalid `target` index; CpuIdle (cpu not Running or killed); child variant
 only, ContainerKilled, ContainerLockOrderConflict (R9), and ContainerZombie at `P`; CpuOwnerMismatch
 for a `target` that `C` does not own, or on the child variant `i >= P.children.len()` or a `target`
-that `P.children[i]` does not own; CpuNotOff.
+that `P.children[i]` does not own; CpuNotOff. On the child variant the checks after ContainerLockOrderConflict
+read `mid` and record the lock and release steps.
 
 ## 4b. cpu_offline_check — one step before each schedule
 
