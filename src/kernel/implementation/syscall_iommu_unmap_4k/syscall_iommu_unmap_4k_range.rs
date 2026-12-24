@@ -13,7 +13,7 @@ pub(super) fn iommu_unmap_4k_hide_range(
     Tracked(thread_perm): Tracked<&LockPerm>,
 )
     requires
-        old(krnl).inv(),
+        old(lctx).cpu_id() == cpu_id, old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Acquire,
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),

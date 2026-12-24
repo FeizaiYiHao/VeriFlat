@@ -321,7 +321,7 @@ pub proof fn current_process_tlb_va_flush_snapshot_pre_from_k(snap: &KernelK, en
 pub proof fn current_process_tlb_va_flush_steps_from_k(steps: Seq<KernelStep>, start: int, snaps: Seq<KernelK>, entry: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr,
     pagetable: RwLockPageTableRoot, ctn_ptr: RwLockContainerPtr, start_va: VAddr, len: usize, stride_2m: bool, count: int)
     requires
-        0 <= start,
+        lctx.cpu_id() == cpu_id, 0 <= start,
         0 <= count <= snaps.len(),
         start + snaps.len() <= steps.len(),
         entry.inv(),
@@ -473,7 +473,7 @@ pub proof fn current_process_tlb_flush_snapshot_pre_from_k(snap: &KernelK, entry
 pub proof fn current_process_tlb_flush_steps_from_k(steps: Seq<KernelStep>, start: int, snaps: Seq<KernelK>, entry: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr,
     pagetable: RwLockPageTableRoot, ctn_ptr: RwLockContainerPtr, pcid: Pcid, count: int)
     requires
-        0 <= start,
+        lctx.cpu_id() == cpu_id, 0 <= start,
         0 <= count <= snaps.len(),
         start + snaps.len() <= steps.len(),
         entry.inv(),

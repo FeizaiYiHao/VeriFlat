@@ -19,7 +19,7 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
     Tracked(cpu_perm): Tracked<&LockPerm>, Tracked(thread_perm): Tracked<&LockPerm>, Tracked(pagetable_perm): Tracked<&LockPerm>, Tracked(window_perm): Tracked<&LockPerm>,
 )
     requires
-        index_valid(NUM_CPUS, cpu_id),
+        old(lctx).cpu_id() == cpu_id, index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,

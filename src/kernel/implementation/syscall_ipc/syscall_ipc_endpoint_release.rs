@@ -17,7 +17,7 @@ pub(super) fn ipc_finish_endpoint_transit_release_and_end_step(
     Tracked(peer_scheduler_lock_perm): Tracked<LockPerm>,
 )
     requires
-        old(krnl).inv(),
+        old(lctx).cpu_id() == cpu_id, old(krnl).inv(),
         receiver_thrd_ptr == current_thrd_ptr || receiver_thrd_ptr == peer_thrd_ptr,
         edp_idx_valid(source_edp_idx),
         edp_idx_valid(target_edp_idx),

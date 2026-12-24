@@ -14,7 +14,7 @@ pub(super) fn iommu_unmap_4k_unlock_and_exit(
     Tracked(thread_perm): Tracked<LockPerm>, Tracked(process_perm): Tracked<LockPerm>, Tracked(container_perm): Tracked<LockPerm>, Tracked(cpu_perm): Tracked<LockPerm>,
 )
     requires
-        old(krnl).inv(),
+        old(lctx).cpu_id() == cpu_id, old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         index_valid(NUM_CPUS, cpu_id),
         old(lctx).cpu_id() == cpu_id,
