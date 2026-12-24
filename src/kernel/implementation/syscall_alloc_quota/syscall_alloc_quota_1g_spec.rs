@@ -2,62 +2,71 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// The result of `syscall_alloc_quota_1g` from the state at entry, in the implementation's check order:
-/// a cpu no longer Running or marked by a killer, a killed container, a container write-held by a live owner below the running
-/// process's depth, a zombie container, a killed process, and too little container 1G quota.
-pub open spec fn alloc_quota_1g_syscall_result(pre: KernelU, cpu_id: CpuId, alloc_amount: usize) -> RetValueType {
+/// The result of `syscall_alloc_quota_1g`, in the implementation's check order: from the state at entry `pre`, a cpu no
+/// longer Running or marked by a killer, a killed container, and a container write-held by a live owner below the running
+/// process's depth; from `mid`, the state the call's second section starts from once its container lock step holds the
+/// container, a zombie container, a killed process, and too little container 1G quota.
+pub open spec fn alloc_quota_1g_syscall_result(pre: KernelU, mid: KernelU, cpu_id: CpuId, alloc_amount: usize) -> RetValueType {
     let cpu = pre.cpu_arr.spec_index(cpu_id as int);
     let container = pre.ctn_mp.spec_index(cpu.owning_ctn);
     let process = pre.prc_mp.spec_index(cpu.current_prc->Some_0);
+    let held_container = mid.ctn_mp.spec_index(cpu.owning_ctn);
+    let mid_process = mid.prc_mp.spec_index(cpu.current_prc->Some_0);
     if !(cpu.state is Running) || cpu.being_killed { RetValueType::CpuIdle }
     else if container.being_killed { RetValueType::ErrorContainerKilled }
     else if container.write_owner is Some && container.write_owner->Some_0 < LockOwnerId::Some(process.depth) { RetValueType::ErrorContainerLockOrderConflict }
-    else if container.zombie { RetValueType::ErrorContainerZombie }
-    else if process.being_killed { RetValueType::ErrorProcessKilled }
-    else if container.quota_1g < alloc_amount { RetValueType::ErrorContainerQuotaInsufficient }
+    else if held_container.zombie { RetValueType::ErrorContainerZombie }
+    else if mid_process.being_killed { RetValueType::ErrorProcessKilled }
+    else if held_container.quota_1g < alloc_amount { RetValueType::ErrorContainerQuotaInsufficient }
     else { RetValueType::Success }
 }
 
-/// The cpu, the running process, and its container are unlocked, exist, are alive, and can move `alloc_amount` 1G quota from the container to the process without overflow.
+/// The cpu and its container are held by the cpu since the container lock step; the container is alive, the running
+/// process is unlocked and alive, and `alloc_amount` 1G quota can move from the container to the process without overflow.
 #[verifier::opaque]
 pub open spec fn alloc_quota_1g_step_pre(old_u: KernelU, cpu_id: CpuId, alloc_amount: usize) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
     let prc_ptr = cpu.current_prc->Some_0;
     let ctn_ptr = cpu.owning_ctn;
-    &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is Unlocked
+    &&& cpu_and_container_held(old_u, cpu_id)
     &&& cpu.state is Running
-    &&& cpu.current_prc is Some
-    &&& old_u.ctn_mp.dom().contains(ctn_ptr)
-    &&& old_u.ctn_mp.spec_index(ctn_ptr).lock_state is Unlocked
     &&& !old_u.ctn_mp.spec_index(ctn_ptr).being_killed
     &&& !old_u.ctn_mp.spec_index(ctn_ptr).zombie
     &&& old_u.ctn_mp.spec_index(ctn_ptr).quota_1g >= alloc_amount
-    &&& old_u.prc_mp.dom().contains(prc_ptr)
     &&& old_u.prc_mp.spec_index(prc_ptr).lock_state is Unlocked
     &&& !old_u.prc_mp.spec_index(prc_ptr).being_killed
     &&& old_u.prc_mp.spec_index(prc_ptr).quota_1g + alloc_amount <= usize::MAX
     &&& alloc_amount > 0
 }
 
-/// The container's 1G quota decreases by `alloc_amount` and the running process's increases by it.
+/// The cpu and its container are released, the container's 1G quota decreases by `alloc_amount`, and the running process's
+/// increases by it.
 pub open spec fn alloc_quota_1g_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, alloc_amount: usize) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
-    kernel_u_container2process_quota_1g_moved(old_u, new_u, cpu_id, cpu.current_prc->Some_0, cpu.owning_ctn, alloc_amount as int)
+    kernel_u_container2process_quota_1g_moved(cpu_and_container_unlocked(old_u, cpu_id), new_u, cpu_id, cpu.current_prc->Some_0, cpu.owning_ctn, alloc_amount as int)
 }
-/// Complete trace of the call: one quota step when it succeeds with a nonzero `alloc_amount`; a rejection or a zero amount records
-/// no step and leaves the state unchanged.
+/// Complete trace of the call: a rejection at the cpu or the container records no step and leaves the state unchanged;
+/// otherwise the container lock step, then the quota step when the call succeeds with a nonzero `alloc_amount`, or else the
+/// release step.
 #[verifier::opaque]
 pub open spec fn alloc_quota_1g_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType) -> bool {
-    if ret is Success && alloc_amount > 0 {
-        &&& trace.len() == 1
-        &&& trace.spec_index(0).old_u == pre
-        &&& trace.spec_index(0).new_u == post
-        &&& alloc_quota_1g_step_pre(pre, cpu_id, alloc_amount)
-        &&& alloc_quota_1g_step(pre, post, cpu_id, alloc_amount)
-    } else {
+    if ret is CpuIdle || ret is ErrorContainerKilled || ret is ErrorContainerLockOrderConflict {
         &&& trace.len() == 0
         &&& post == pre
+    } else {
+        let last = trace.spec_index(1);
+        &&& trace.len() == 2
+        &&& trace.spec_index(0).old_u == pre
+        &&& container_lock_step_pre(pre, cpu_id)
+        &&& container_lock_step(pre, trace.spec_index(0).new_u, cpu_id)
+        &&& last.new_u == post
+        &&& if ret is Success && alloc_amount > 0 {
+            &&& alloc_quota_1g_step_pre(last.old_u, cpu_id, alloc_amount)
+            &&& alloc_quota_1g_step(last.old_u, post, cpu_id, alloc_amount)
+        } else {
+            &&& container_release_step_pre(last.old_u, cpu_id)
+            &&& container_release_step(last.old_u, post, cpu_id)
+        }
     }
 }
 
@@ -120,7 +129,7 @@ pub open spec fn alloc_thread_quota_1g_syscall_trace(trace: Seq<KernelStep>, pre
 /// The result and the complete trace of `syscall_alloc_quota_1g`.
 pub open spec fn alloc_quota_1g_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType) -> bool {
     &&& alloc_quota_1g_syscall_trace(trace, pre, post, cpu_id, alloc_amount, ret)
-    &&& ret == alloc_quota_1g_syscall_result(pre, cpu_id, alloc_amount)
+    &&& ret == alloc_quota_1g_syscall_result(pre, second_section_state(trace, pre), cpu_id, alloc_amount)
 }
 
 /// The result and the complete trace of `syscall_alloc_thread_quota_1g`.

@@ -813,8 +813,8 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
         ret
     }
 
-    /// Release this thread's live dynamic write acquisition of `key`; the typed held-lock map loses the entry under the
-    /// id it was acquired with.
+    /// Release this thread's live dynamic write acquisition of `key` as the first release of the caller's section; the typed
+    /// held-lock map loses the entry under the id it was acquired with.
     pub fn dynamic_wunlock(&mut self, key: usize, Tracked(lctx): Tracked<&mut LocalContext>, lock_perm: Tracked<LockPerm>, obj_id: Ghost<KernelObjId>)
         requires
             old(self).perms_wf(),
@@ -822,6 +822,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).spec_index(key).view_rodata().process_source() is Dynamic,
             !old(self).spec_index(key).being_killed(),
             old(self).spec_index(key).wlocked_by(old(lctx)),
+            old(lctx).lock_phase() is Acquire,
             old(self).spec_index(key).inv(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),

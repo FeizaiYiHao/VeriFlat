@@ -5,8 +5,8 @@ use crate::*;
 
 verus! {
 impl KernelK {
-    /// Dynamically write-lock the running context's container for the concrete process owner `write_owner`: the existing
-    /// kill record, or a shallower live dynamic holder, is reported without any change.
+    /// Dynamically write-lock the running context's container for the concrete process owner `write_owner`, which ends the
+    /// caller's Acquire phase: the existing kill record, or a shallower live dynamic holder, is reported without any change.
     pub fn wlock_container_unless_killed(&mut self, ctn_ptr: RwLockContainerPtr, write_owner: LockOwnerId,
         Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: DynamicWLockResult)
         requires
@@ -62,9 +62,7 @@ impl KernelK {
             // ---- ctn_mp: only the targeted entry's lock state (success) or nothing at all (failure) changed ----
             final(self).ctn_mp.unchanged_except(&old(self).ctn_mp, ctn_ptr),
             final(self).ctn_mp.perms_wf(),
-            // ---- LocalContext phase preservation ----
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).lock_phase() == old(lctx).lock_phase(),
             // ---- Killed or depth conflict: complete no-op ----
             !(ret is Acquired) ==> {
                 &&& final(self).ctn_mp.spec_index(ctn_ptr) == old(self).ctn_mp.spec_index(ctn_ptr)
@@ -93,6 +91,7 @@ impl KernelK {
                 &&& ret->Acquired_0.view().lock_id() == lock_id
                 &&& ret->Acquired_0.view().thread_id() == final(lctx).thread_id()
                 &&& final(self).ctn_mp.lock_id_by_key(ctn_ptr) == lock_id
+                &&& final(lctx).lock_phase() is Release
                 &&& typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Container(ctn_ptr), TypedHeldLock { lock_id, mode: TypedLockMode::Write })
             },
     {
@@ -203,8 +202,8 @@ impl KernelK {
         res
     }
 
-    /// Release this thread's live dynamic write acquisition of a live container through `LockedMap::dynamic_wunlock` and
-    /// re-establish `inv()`. The entry becomes unlocked with a clear control word and unchanged payload, rodata, and
+    /// Release this thread's live dynamic write acquisition of a live container through `LockedMap::dynamic_wunlock`, as the
+    /// first release of the caller's section, and re-establish `inv()`. The entry becomes unlocked with a clear control word and unchanged payload, rodata, and
     /// ghost state (`dynamic_wunlock_ensures`); every other entry and `KernelK` field is unchanged, and the typed
     /// held-lock maps lose the container entry (`unlock_ensures`).
     pub fn wunlock_container(&mut self, ctn_ptr: RwLockContainerPtr, Tracked(lctx): Tracked<&mut LocalContext>, lock_perm: Tracked<LockPerm>)
@@ -212,6 +211,7 @@ impl KernelK {
             old(self).inv(),
             old(self).ctn_mp.dom().contains(ctn_ptr),
             old(self).ctn_mp.spec_index(ctn_ptr).being_killed() == false,
+            old(lctx).lock_phase() is Acquire,
             forall|c: RwLockContainerPtr| #![trigger old(lctx).container_lock_map().dom().contains(c)] old(lctx).container_lock_map().dom().contains(c) && old(self).ctn_mp.spec_index(c).killer_info() is Some
                 ==> old(self).ctn_mp.spec_index(c).view_rodata().view().parent != Some(ctn_ptr),
             !old(self).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
