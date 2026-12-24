@@ -31,6 +31,8 @@
 # benchmark reads when the host CPU has no CPUID leaf 16H.
 # NVME_BLOCK_SIZE=4096 (default 512) formats the emulated NVMe namespace with that logical block size.
 # VERIFLAT_PARALLEL picks the parallel timings of a NO_TIMER dom0 (see boot/bench/README.md).
+# VERIFLAT_SHOOTDOWN_CYCLE=1 starts the TLB shootdown check of section 2 with both of its threads on CPU 0 (a sitter thread keeps
+# CPU 1 busy until then), so its CPU Off / On cycling branch runs; dom0 fails if it did not.
 # `-append fp_save=xsaveopt` (test only) makes every CPU save the extended registers with `xsaveopt` even where `xsavec` exists.
 set -euo pipefail
 cd "$(dirname "$0")/.."

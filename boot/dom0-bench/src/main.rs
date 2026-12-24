@@ -50,6 +50,15 @@ static WORKER_STOPPED: AtomicBool = AtomicBool::new(false);
 static PAUSE_WORKER: AtomicBool = AtomicBool::new(false);
 static WORKER_PAUSED: AtomicBool = AtomicBool::new(false);
 static WORKER_CPU: AtomicUsize = AtomicUsize::new(usize::MAX);
+/// Build variable VERIFLAT_SHOOTDOWN_CYCLE: the TLB shootdown check of section 2 starts with the worker and dom0's thread both on
+/// CPU 0, so its CPU Off / On cycling branch runs (the default boot reaches that branch only when CPU 1 pulled neither thread,
+/// which it never did in 23 bench boots). A sitter thread keeps CPU 1 busy, so that CPU 1 pulls nothing, until the branch has
+/// asked for CPU 1 to go Off; then it blocks for good, CPU 1 goes Off at its idle loop's offline check, and once online again
+/// pulls one of the two threads.
+const SHOOTDOWN_CYCLE: bool = option_env!("VERIFLAT_SHOOTDOWN_CYCLE").is_some();
+static SITTER_CPU: AtomicUsize = AtomicUsize::new(usize::MAX);
+static SITTER_STOP: AtomicBool = AtomicBool::new(false);
+static mut SITTER_STACK: [u8; 16384] = [0; 16384];
 
 /// TSC cycles a wait loop may spin before the test fails.
 const WAIT_LIMIT: u64 = 20_000_000_000;
@@ -262,6 +271,20 @@ extern "C" fn worker_thread() -> ! {
     WORKER_STOPPED.store(true, Ordering::SeqCst);
     // Descriptor 0 of this thread is `PARK_ENDPOINT`.
     check("worker receive_empty on the park endpoint", unsafe { sys_receive_empty(0) });
+    loop {
+        unsafe { sys_schedule() };
+    }
+}
+
+/// The sitter of VERIFLAT_SHOOTDOWN_CYCLE, holding the park endpoint in descriptor 0: spins on CPU 1 without a syscall (CPU 1 is
+/// busy, so it pulls no thread) until the cycling branch asked for CPU 1 to go Off, then blocks on the park endpoint for good.
+extern "C" fn sitter_thread() -> ! {
+    while !SITTER_STOP.load(Ordering::SeqCst) {
+        note_cpu();
+        SITTER_CPU.store(current_cpu(), Ordering::SeqCst);
+        core::hint::spin_loop();
+    }
+    check("sitter receive_empty on the park endpoint", unsafe { sys_receive_empty(0) });
     loop {
         unsafe { sys_schedule() };
     }
@@ -3187,11 +3210,24 @@ pub extern "C" fn _start() -> ! {
 
     // 2. SMP, before any other thread exists: CPU 1 comes online and pulls the worker, unmapping
     // a page the worker touched there flushes CPU 1's TLB, and CPU 1 goes Off and comes back.
+    // With VERIFLAT_SHOOTDOWN_CYCLE the sitter is the only queued thread when CPU 1 comes online, so CPU 1 pulls it.
+    if SHOOTDOWN_CYCLE {
+        check("alloc_quota_4k (sitter)", unsafe { sys_alloc_quota_4k(1) });
+        check("alloc_thread_quota_4k (sitter)", unsafe { sys_alloc_thread_quota_4k(1) });
+        check("new_endpoint (park)", unsafe { sys_new_endpoint(PARK_ENDPOINT) });
+        let sp = (&raw const SITTER_STACK) as usize + 16384 - 8;
+        check("new_thread_with_endpoint (sitter)", unsafe { sys_new_thread_with_endpoint(PARK_ENDPOINT, sitter_thread as *const () as usize, sp, false) });
+    }
     check("cpu_online(1)", unsafe { sys_cpu_online(1) });
     expect_error("cpu_online(1) while online", unsafe { sys_cpu_online(1) }, "ErrorCpuNotOff");
     expect_error("cpu_online(99)", unsafe { sys_cpu_online(99) }, "InvalidArgument");
+    if SHOOTDOWN_CYCLE {
+        wait_for("the sitter on CPU 1", || SITTER_CPU.load(Ordering::SeqCst) == 1);
+    }
     check("mmap_4k", unsafe { sys_mmap_4k(TEST_VA, 1) });
-    check("new_endpoint (park)", unsafe { sys_new_endpoint(PARK_ENDPOINT) });
+    if !SHOOTDOWN_CYCLE {
+        check("new_endpoint (park)", unsafe { sys_new_endpoint(PARK_ENDPOINT) });
+    }
     let sp = (&raw const WORKER_STACK) as usize + 64 * 1024 - 8;
     check("new_thread_with_endpoint (worker)", unsafe { sys_new_thread_with_endpoint(PARK_ENDPOINT, worker_thread as *const () as usize, sp, false) });
     wait_for("a dom0 thread on CPU 1", || SEEN_CPUS.load(Ordering::SeqCst) & 0b11 == 0b11);
@@ -3203,13 +3239,17 @@ pub extern "C" fn _start() -> ! {
     // when it wakes, so if both threads share CPU 0, CPU 1 is cycled Off and On to make it pull
     // one of them: the paused worker, or this thread when a tick on CPU 0 queued it instead.
     let mut remote_rounds = 0;
+    let mut cycles = 0;
     for _ in 0..16 {
         PAUSE_WORKER.store(true, Ordering::SeqCst);
         wait_for("the worker to pause", || WORKER_PAUSED.load(Ordering::SeqCst));
         if current_cpu() == 0 && WORKER_CPU.load(Ordering::SeqCst) == 0 {
             check("cpu_offline_request(1) to move the worker", unsafe { sys_cpu_offline_request(1) });
+            SITTER_STOP.store(true, Ordering::SeqCst);
             online_after_offline("cpu_online(1) to move the worker", || unsafe { sys_cpu_online(1) });
             wait_for("the worker and this thread on two CPUs", || current_cpu() != WORKER_CPU.load(Ordering::SeqCst));
+            log::info!("shootdown round: the worker and this thread were both on CPU 0; CPU 1 went Off and online again and pulled one");
+            cycles += 1;
         }
         let (here, there) = (current_cpu(), WORKER_CPU.load(Ordering::SeqCst));
         log::info!("shootdown round: unmapping on CPU {}, worker paused on CPU {}", here, there);
@@ -3228,7 +3268,11 @@ pub extern "C" fn _start() -> ! {
         log::error!("no round replaced the page from a CPU other than the worker's");
         unsafe { sys_debug_exit(1) };
     }
-    log::info!("TLB shootdown: the worker wrote the remapped page in every round ({} remote)", remote_rounds);
+    if SHOOTDOWN_CYCLE && cycles == 0 {
+        log::error!("VERIFLAT_SHOOTDOWN_CYCLE: the CPU Off / On cycling branch of the shootdown check did not run");
+        unsafe { sys_debug_exit(1) };
+    }
+    log::info!("TLB shootdown: the worker wrote the remapped page in every round ({} remote, {} CPU Off / On cycles)", remote_rounds, cycles);
     STOP_WORKER.store(true, Ordering::SeqCst);
     wait_for("the worker to stop", || WORKER_STOPPED.load(Ordering::SeqCst));
     check("unmap_4k", unsafe { sys_unmap_4k(TEST_VA, 1) });
