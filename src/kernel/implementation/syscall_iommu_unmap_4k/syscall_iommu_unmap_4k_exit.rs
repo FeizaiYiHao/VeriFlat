@@ -5,8 +5,8 @@ use super::syscall_iommu_unmap_4k_spec::*;
 use super::syscall_iommu_unmap_4k_trace::*;
 
 verus! {
-/// After the range is hidden, flushed and refunded: clear the progress, release the IOMMU table, the thread, the process, the
-/// container and the cpu, and record the exit step that completes the syscall trace.
+/// After the range is hidden, flushed and refunded: clear the progress, release the container first, then the IOMMU table, the
+/// thread, the process, and the cpu, and record the exit step that completes the syscall trace.
 #[inline(always)]
 pub(super) fn iommu_unmap_4k_unlock_and_exit(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, iova: VAddr, len: usize,
@@ -19,7 +19,8 @@ pub(super) fn iommu_unmap_4k_unlock_and_exit(
         index_valid(NUM_CPUS, cpu_id),
         old(lctx).cpu_id() == cpu_id,
         old(steps).snapshot_k() == *old(krnl),
-        len + 2 <= old(steps).view().len() <= len + MAX_CONTAINER_TREE_DEPTH + 3,
+        old(lctx).lock_phase() is Acquire,
+        len + 3 <= old(steps).view().len() <= len + MAX_CONTAINER_TREE_DEPTH + 4,
         iommu_unmap_4k_partial_trace(old(steps).view(), cpu_id, spec_va_range_4k(iova, len)),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id] && old(lctx).container_lock_map().dom() =~= set![ctn_ptr],
         old(lctx).process_lock_map().dom() =~= set![prc_ptr] && old(lctx).thread_lock_map().dom() =~= set![thrd_ptr],
@@ -75,16 +76,18 @@ pub(super) fn iommu_unmap_4k_unlock_and_exit(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
         final(steps).view()[0] == old(steps).view()[0],
+        final(steps).view()[1] == old(steps).view()[1],
+        final(steps).view().len() == old(steps).view().len() + 1,
         iommu_unmap_4k_syscall_trace(final(steps).view(), cpu_id, iova, len),
 {
     let ghost exit_start = *krnl;
     let ghost exit_before = steps.view();
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(None), Tracked(&*lctx), Tracked(&thread_perm));
+    proof { assert(!krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); }; }
+    krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_perm));
     krnl.wunlock_iommu_table(iommu_table, Tracked(&mut *lctx), Tracked(iommu_table_perm));
     krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_perm));
     krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_perm));
-    proof { assert(!krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); }; }
-    krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_perm));
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
     proof {
         let exit_k = *krnl;

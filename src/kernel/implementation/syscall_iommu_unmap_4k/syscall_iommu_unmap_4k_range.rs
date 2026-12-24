@@ -54,7 +54,7 @@ pub(super) fn iommu_unmap_4k_hide_range(
         forall|v: VAddr| #![trigger old(krnl).it_mp.spec_index(iommu_table).view().mapping_4k().dom().contains(v)]
             old(krnl).it_mp.spec_index(iommu_table).view().mapping_4k().dom().contains(v) && !iova_range.view().contains(v) ==> old(krnl).it_mp.spec_index(iommu_table).view().mapping_4k()[v].present,
         iommu_unmap_4k_partial_trace(old(steps).view(), cpu_id, *iova_range),
-        1 <= old(steps).view().len(),
+        2 <= old(steps).view().len(),
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -95,6 +95,7 @@ pub(super) fn iommu_unmap_4k_hide_range(
         iommu_unmap_4k_partial_trace(final(steps).view(), cpu_id, *iova_range),
         final(steps).view().len() == old(steps).view().len() + iova_range.len,
         final(steps).view()[0] == old(steps).view()[0],
+        final(steps).view()[1] == old(steps).view()[1],
 {
     let ghost r = *iova_range;
     let mut k = 0usize;
@@ -122,7 +123,7 @@ pub(super) fn iommu_unmap_4k_hide_range(
             old(krnl).prc_mp.dom().contains(prc_ptr),
             old(krnl).thrd_mp.dom().contains(thrd_ptr),
             old(krnl).it_mp.dom().contains(iommu_table),
-            1 <= old(steps).view().len(),
+            2 <= old(steps).view().len(),
             thread_perm.state() is WriteLock,
             thread_perm.thread_id() == old(lctx).thread_id(),
             thread_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
@@ -173,6 +174,7 @@ pub(super) fn iommu_unmap_4k_hide_range(
             iommu_unmap_4k_partial_trace(steps.view(), cpu_id, r),
             steps.view().len() == old(steps).view().len() + k,
             steps.view()[0] == old(steps).view()[0],
+            steps.view()[1] == old(steps).view()[1],
         decreases iova_range.len - k,
     {
         let v = iova_range.index(k);

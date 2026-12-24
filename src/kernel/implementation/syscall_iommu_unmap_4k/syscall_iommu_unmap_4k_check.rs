@@ -5,10 +5,12 @@ use super::syscall_iommu_unmap_4k_trace::*;
 use super::syscall_iommu_unmap_4k_reject::{iommu_unmap_4k_unlock_rejected, iommu_unmap_4k_unlock_thread_rejected};
 
 verus! {
-/// Validates the arguments, write-locks cpu `cpu_id`, its running thread's container, process, and thread, and the process's
-/// IOMMU table, and checks that every iova of the range is a present user 4K leaf of it. A rejected call releases every lock,
-/// records no step, and returns `iommu_unmap_4k_syscall_result` of the entry state; otherwise the five locks are held, nothing
-/// else changed, and the result is Success.
+/// Validates the arguments, write-locks cpu `cpu_id` and its running thread's container and records the container lock step,
+/// then write-locks the process, the thread, and the process's IOMMU table, and checks that every iova of the range is a present
+/// user 4K leaf of it. A call rejected before the container lock records no step; one rejected after it releases the container
+/// first and records the release step. Either returns `iommu_unmap_4k_syscall_result` over the entry state and the state the
+/// second section started from. Otherwise the five locks are held, the enter step is recorded after the lock step, and the
+/// result is Success.
 pub(super) fn iommu_unmap_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, iova: VAddr, range: usize)
     -> (ret: Result<(Unmap4kLocked, RwLockPageTableRoot, Tracked<LockPerm>), RetValueType>)
     requires
@@ -28,13 +30,18 @@ pub(super) fn iommu_unmap_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): T
         final(lctx).thread_id() == old(lctx).thread_id(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         ret is Err ==> ({
-            &&& ret->Err_0 == iommu_unmap_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, iova, range)
-            &&& !(ret->Err_0 is Success)
+            let r = ret->Err_0;
+            let pre = kernel_k_to_kernel_u(*old(krnl));
+            let trace = final(steps).view();
+            let before_lock = r is Error || r is CpuIdle || r is ErrorContainerKilled || r is ErrorContainerLockOrderConflict;
+            &&& r == iommu_unmap_4k_syscall_result(pre, second_section_state(trace, pre), cpu_id, iova, range)
+            &&& !(r is Success)
             &&& final(lctx).lock_phase() is Release
             &&& final(lctx).no_locks_held()
             &&& final(krnl).all_objects_unlocked(final(lctx))
             &&& final(steps).snapshot_k() == *final(krnl)
-            &&& final(steps).view().len() == 0
+            &&& before_lock ==> trace.len() == 0
+            &&& !before_lock ==> iommu_unmap_4k_rejected_trace(trace, pre, cpu_id)
         }),
         ret is Ok ==> ({
             let e = ret->Ok_0.0;
@@ -43,9 +50,9 @@ pub(super) fn iommu_unmap_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): T
             let iova_range = spec_va_range_4k(iova, range);
             let table = final(krnl).it_mp.spec_index(iommu_table);
             let thread = final(krnl).thrd_mp.spec_index(e.thrd_ptr);
-            &&& RetValueType::Success == iommu_unmap_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, iova, range)
+            &&& RetValueType::Success == iommu_unmap_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), final(steps).view()[1].old_u, cpu_id, iova, range)
             &&& final(steps).snapshot_k() == *final(krnl)
-            &&& final(steps).view().len() == 1
+            &&& final(steps).view().len() == 2
             &&& final(steps).view()[0].old_u == kernel_k_to_kernel_u(*old(krnl))
             &&& iommu_unmap_4k_partial_trace(final(steps).view(), cpu_id, iova_range)
             &&& final(lctx).lock_phase() is Acquire
@@ -90,23 +97,14 @@ pub(super) fn iommu_unmap_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): T
             &&& e.cpu_lock_perm.view().state() is WriteLock && e.cpu_lock_perm.view().thread_id() == final(lctx).thread_id()
             &&& final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: e.cpu_lock_perm.view().token() })
             &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None
-            &&& !old(krnl).ctn_mp.spec_index(e.ctn_ptr).locked()
             &&& final(krnl).ctn_mp.spec_index(e.ctn_ptr).locking_thread() == (RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: e.ctn_lock_perm.view().token() })
             &&& final(krnl).ctn_mp.spec_index(e.ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(final(krnl).prc_mp.spec_index(e.prc_ptr).view_rodata().view().depth))
-            &&& final(krnl).ctn_mp.spec_index(e.ctn_ptr).view() == old(krnl).ctn_mp.spec_index(e.ctn_ptr).view()
-            &&& final(krnl).ctn_mp.spec_index(e.ctn_ptr).view_rodata() == old(krnl).ctn_mp.spec_index(e.ctn_ptr).view_rodata()
-            &&& final(krnl).ctn_mp.spec_index(e.ctn_ptr).being_killed() == old(krnl).ctn_mp.spec_index(e.ctn_ptr).being_killed()
             &&& e.ctn_lock_perm.view().state() is WriteLock
             &&& e.ctn_lock_perm.view().thread_id() == final(lctx).thread_id()
             &&& final(krnl).prc_mp.spec_index(e.prc_ptr).locking_thread() == (RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: e.prc_lock_perm.view().token() })
-            &&& final(krnl).prc_mp.spec_index(e.prc_ptr).view() == old(krnl).prc_mp.spec_index(e.prc_ptr).view()
-            &&& final(krnl).prc_mp.spec_index(e.prc_ptr).view_rodata() == old(krnl).prc_mp.spec_index(e.prc_ptr).view_rodata()
-            &&& final(krnl).prc_mp.spec_index(e.prc_ptr).control() == old(krnl).prc_mp.spec_index(e.prc_ptr).control()
-            &&& !old(krnl).prc_mp.spec_index(e.prc_ptr).locked()
             &&& e.prc_lock_perm.view().state() is WriteLock
             &&& e.prc_lock_perm.view().thread_id() == final(lctx).thread_id()
-            &&& e.prc_lock_perm.view().lock_id() == old(krnl).prc_mp.lock_id_by_key(e.prc_ptr)
-            &&& wlock_ensures(old(krnl).it_mp.spec_index(iommu_table), table, old(krnl).it_mp.lock_id_by_key(iommu_table), final(lctx), iommu_table_perm)
+            &&& table.locking_thread() == (RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: iommu_table_perm.token() })
             &&& thread.locking_thread() == (RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: e.thrd_lock_perm.view().token() })
             &&& e.thrd_lock_perm.view().state() is WriteLock
             &&& e.thrd_lock_perm.view().thread_id() == final(lctx).thread_id()
@@ -136,10 +134,16 @@ pub(super) fn iommu_unmap_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): T
         proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_unchanged(&*krnl, &*lctx); }
         return Err(RetValueType::Error);
     }
-    let locked = match unmap_4k_lock_running_thread(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id) {
+    let (locked_res, Ghost(mid)) = unmap_4k_lock_running_thread(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id);
+    let locked = match locked_res {
         Ok(e) => e,
         Err(r) => {
-            proof { iommu_unmap_4k_result_from_k(&*old(krnl), cpu_id, iova, range, r); }
+            proof {
+                iommu_unmap_4k_result_from_k(&*old(krnl), &mid, cpu_id, iova, range, r);
+                if !(r is CpuIdle || r is ErrorContainerKilled || r is ErrorContainerLockOrderConflict) {
+                    iommu_unmap_4k_trace_rejected(steps.view(), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(mid), cpu_id);
+                }
+            }
             return Err(r);
         },
     };
@@ -154,7 +158,10 @@ pub(super) fn iommu_unmap_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): T
     if iommu_table_opt.is_none() {
         iommu_unmap_4k_unlock_thread_rejected(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, Tracked(cpu_perm), Tracked(container_perm),
             Tracked(process_perm), Tracked(thread_perm));
-        proof { iommu_unmap_4k_result_from_k(&*old(krnl), cpu_id, iova, range, RetValueType::ErrorPciNoIommuTable); }
+        proof {
+            iommu_unmap_4k_result_from_k(&*old(krnl), &mid, cpu_id, iova, range, RetValueType::ErrorPciNoIommuTable);
+            iommu_unmap_4k_trace_rejected(steps.view(), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(mid), cpu_id);
+        }
         return Err(RetValueType::ErrorPciNoIommuTable);
     }
     let iommu_table = iommu_table_opt.unwrap();
@@ -169,12 +176,19 @@ pub(super) fn iommu_unmap_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): T
         it.mapping_4k_va_range_present(&iova_range)
     };
     if !present {
+        proof {
+            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+        }
         iommu_unmap_4k_unlock_rejected(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, iommu_table, Tracked(cpu_perm),
             Tracked(container_perm), Tracked(process_perm), Tracked(thread_perm), Tracked(iommu_table_perm));
-        proof { iommu_unmap_4k_result_from_k(&*old(krnl), cpu_id, iova, range, RetValueType::ErrorIommuIovaNotMapped); }
+        proof {
+            iommu_unmap_4k_result_from_k(&*old(krnl), &mid, cpu_id, iova, range, RetValueType::ErrorIommuIovaNotMapped);
+            iommu_unmap_4k_trace_rejected(steps.view(), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(mid), cpu_id);
+        }
         return Err(RetValueType::ErrorIommuIovaNotMapped);
     }
-    proof { iommu_unmap_4k_result_from_k(&*old(krnl), cpu_id, iova, range, RetValueType::Success); }
+    proof { iommu_unmap_4k_result_from_k(&*old(krnl), &mid, cpu_id, iova, range, RetValueType::Success); }
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::IommuUnmap4k { iova_range: spec_va_range_4k(iova, range), unmapped: 0, flushed: false })), Tracked(&*lctx),
         Tracked(&thread_perm));
     proof {
@@ -182,8 +196,8 @@ pub(super) fn iommu_unmap_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): T
         let before = steps.view();
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
-        iommu_unmap_4k_enter_step_from_k(&*old(krnl), &entered_k, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, iommu_table, iova, range, &*krnl);
-        iommu_unmap_4k_trace_enter_step(before, steps.view(), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(entered_k), cpu_id, spec_va_range_4k(iova, range));
+        iommu_unmap_4k_enter_step_from_k(&*old(krnl), &mid, &entered_k, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, iommu_table, iova, range, &*krnl);
+        iommu_unmap_4k_trace_enter_step(before, steps.view(), kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(entered_k), cpu_id, spec_va_range_4k(iova, range));
     }
     Ok((Unmap4kLocked {
         ctn_ptr, prc_ptr, thrd_ptr, cpu_lock_perm: Tracked(cpu_perm), ctn_lock_perm: Tracked(container_perm), prc_lock_perm: Tracked(process_perm),

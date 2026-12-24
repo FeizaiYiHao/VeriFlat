@@ -118,8 +118,8 @@ pub fn syscall_cpu_offline_request(krnl: &mut KernelK, Tracked(lctx): Tracked<&m
     proof {
         let ghost request_before = steps.view();
         assert(krnl.cpu_op.view().view() =~= steps.snapshot_k().cpu_op.view().view());
-        assert(kernel_cpu_offline_request_changed(&steps.snapshot_k(), &*krnl, cpu_id, ctn_ptr, target_cpu_id)) by { reveal(kernel_cpu_offline_request_changed); };
-        steps.end_kernel_step_cpu_offline_request_changed(&*krnl, &*lctx, cpu_id, ctn_ptr, target_cpu_id);
+        assert(kernel_cpu_offline_request_changed(&steps.snapshot_k(), &*krnl, cpu_id, ctn_ptr, target_cpu_id, false)) by { reveal(kernel_cpu_offline_request_changed); };
+        steps.end_kernel_step_cpu_offline_request_changed(&*krnl, &*lctx, cpu_id, ctn_ptr, target_cpu_id, false);
         assert({
             &&& cpu_offline_request_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*krnl), cpu_id, target_cpu_id, RetValueType::Success)
         }) by {

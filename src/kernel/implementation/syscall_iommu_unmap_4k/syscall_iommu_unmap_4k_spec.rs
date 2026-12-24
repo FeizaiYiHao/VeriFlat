@@ -2,27 +2,31 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// The result of `syscall_iommu_unmap_4k` from the state at entry, in the implementation's check order: malformed
-/// arguments, a cpu no longer Running or marked by a killer, a killed container, a container write-held by a live owner
-/// below the running process's depth, a zombie container, a killed process or thread, a process without an IOMMU table,
-/// and then a range below the first user L4 index or with an iova that has no present 4K leaf.
-pub open spec fn iommu_unmap_4k_syscall_result(pre: KernelU, cpu_id: CpuId, iova: VAddr, len: usize) -> RetValueType {
+/// The result of `syscall_iommu_unmap_4k`, in the implementation's check order: from the state at entry `pre`, malformed
+/// arguments, a cpu no longer Running or marked by a killer, a killed container, and a container write-held by a live owner
+/// below the running process's depth; from `mid`, the state the call's second section starts from once its container lock
+/// step holds the container, a zombie container, a killed process or thread, a process without an IOMMU table, and then a
+/// range below the first user L4 index or with an iova that has no present 4K leaf.
+pub open spec fn iommu_unmap_4k_syscall_result(pre: KernelU, mid: KernelU, cpu_id: CpuId, iova: VAddr, len: usize) -> RetValueType {
     let cpu = pre.cpu_arr.spec_index(cpu_id as int);
     let thread = pre.thrd_mp.spec_index(cpu.current_thrd->Some_0);
     let process = pre.prc_mp.spec_index(thread.owning_prc);
     let container = pre.ctn_mp.spec_index(thread.owning_ctn);
-    let mapping = process.it->Some_0.mapping_4k;
     let lock_owner = container.write_owner;
+    let held_container = mid.ctn_mp.spec_index(thread.owning_ctn);
+    let mid_process = mid.prc_mp.spec_index(thread.owning_prc);
+    let mid_thread = mid.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let mapping = mid_process.it->Some_0.mapping_4k;
     let iova_range = spec_va_range_4k(iova, len);
     if len == 0 || len > usize::MAX / 4096 || !spec_va_4k_valid(iova) || iova >= usize::MAX - len * 4096 || !spec_va_4k_range_valid(iova, len) { RetValueType::Error }
     else if !(cpu.state is Running) || cpu.being_killed { RetValueType::CpuIdle }
     else if container.being_killed { RetValueType::ErrorContainerKilled }
     else if lock_owner is Some && lock_owner->Some_0 < LockOwnerId::Some(process.depth) { RetValueType::ErrorContainerLockOrderConflict }
-    else if container.zombie { RetValueType::ErrorContainerZombie }
-    else if process.being_killed { RetValueType::ErrorProcessKilled }
-    else if thread.being_killed { RetValueType::ErrorThreadKilled }
-    else if process.it is None { RetValueType::ErrorPciNoIommuTable }
-    else if user_va_range(pre, iova_range) && forall|j: int| #![trigger iova_range.view().spec_index(j)] 0 <= j < len ==> mapping.dom().contains(iova_range.view().spec_index(j)) {
+    else if held_container.zombie { RetValueType::ErrorContainerZombie }
+    else if mid_process.being_killed { RetValueType::ErrorProcessKilled }
+    else if mid_thread.being_killed { RetValueType::ErrorThreadKilled }
+    else if mid_process.it is None { RetValueType::ErrorPciNoIommuTable }
+    else if user_va_range(mid, iova_range) && forall|j: int| #![trigger iova_range.view().spec_index(j)] 0 <= j < len ==> mapping.dom().contains(iova_range.view().spec_index(j)) {
         RetValueType::Success
     } else { RetValueType::ErrorIommuIovaNotMapped }
 }
@@ -52,9 +56,9 @@ pub open spec fn iommu_unmap_4k_table_locked(u: KernelU, cpu_id: CpuId) -> bool 
     &&& process.it->Some_0.lock_state is WriteLocked
 }
 
-/// The cpu runs a live thread of a live process and container with no multi-step syscall in progress; the cpu, the
-/// thread, its process, and container are unlocked; the process has an unlocked IOMMU table; and every iova of the
-/// valid, non-empty user range is mapped in it.
+/// The cpu runs a live thread of a live process and container with no multi-step syscall in progress; the cpu and its
+/// container are held by the cpu since the container lock step; the thread and its process are unlocked; the process has an
+/// unlocked IOMMU table; and every iova of the valid, non-empty user range is mapped in it.
 #[verifier::opaque]
 pub open spec fn iommu_unmap_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, iova_range: VaRange4k) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
@@ -63,14 +67,13 @@ pub open spec fn iommu_unmap_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, io
     let container = old_u.ctn_mp.spec_index(thread.owning_ctn);
     let iommu_table = process.it->Some_0;
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
-    &&& cpu.lock_state is Unlocked
+    &&& cpu_and_container_held(old_u, cpu_id)
     &&& thread.lock_state is Unlocked
     &&& process.lock_state is Unlocked
     &&& !process.being_killed
     &&& process.it is Some
     &&& iommu_table.lock_state is Unlocked
     &&& old_u.ctn_mp.dom().contains(thread.owning_ctn)
-    &&& container.lock_state is Unlocked
     &&& !container.being_killed
     &&& !container.zombie
     &&& iova_range.wf()
@@ -79,8 +82,8 @@ pub open spec fn iommu_unmap_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, io
     &&& forall|i: int| #![trigger iommu_table.mapping_4k.dom().contains(iova_range.view().spec_index(i))] 0 <= i < iova_range.len ==> iommu_table.mapping_4k.dom().contains(iova_range.view().spec_index(i))
 }
 
-/// Entering write-locks the cpu, its running thread, the thread's process and container, recording the process depth as
-/// the container's write owner, and the process's IOMMU table, and starts progress at the first iova.
+/// Entering write-locks the running thread, the thread's process, and the process's IOMMU table, and starts progress at the
+/// first iova; the cpu and the container stay held.
 #[verifier::opaque]
 pub open spec fn iommu_unmap_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, iova_range: VaRange4k) -> bool {
     let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
@@ -88,10 +91,6 @@ pub open spec fn iommu_unmap_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_i
     let process = old_u.prc_mp.spec_index(thread.owning_prc);
     let progress = SyscallProgress::IommuUnmap4k { iova_range, unmapped: 0, flushed: false };
     new_u == (KernelU {
-        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_arr.spec_index(cpu_id as int) }),
-        ctn_mp: old_u.ctn_mp.insert(thread.owning_ctn, ContainerU {
-            lock_state: LockStateU::WriteLocked { writer: cpu_id }, write_owner: Some(LockOwnerId::Some(process.depth)), ..old_u.ctn_mp.spec_index(thread.owning_ctn)
-        }),
         prc_mp: old_u.prc_mp.insert(thread.owning_prc, ProcessU {
             lock_state: LockStateU::WriteLocked { writer: cpu_id }, it: Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..process.it->Some_0 }), ..process
         }),
@@ -229,37 +228,54 @@ pub open spec fn iommu_unmap_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_id
     })
 }
 
-/// The partial trace after entering: the enter step followed by `trace.len() - 1` middle steps. Like the other syscalls'
-/// partial traces it bounds only the length from below; the exec contracts count the appended steps, and
+/// The partial trace after entering: the container lock step, the enter step, and `trace.len() - 2` middle steps. Like the
+/// other syscalls' partial traces it bounds only the length from below; the exec contracts count the appended steps, and
 /// `iommu_unmap_4k_syscall_trace` states the bound of the finished trace.
 #[verifier::opaque]
 pub open spec fn iommu_unmap_4k_partial_trace(trace: Seq<KernelStep>, cpu_id: CpuId, iova_range: VaRange4k) -> bool {
-    &&& 1 <= trace.len()
-    &&& iommu_unmap_4k_enter_step_pre(trace.spec_index(0).old_u, cpu_id, iova_range)
-    &&& iommu_unmap_4k_enter_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id, iova_range)
-    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() ==> iommu_unmap_4k_middle_step(trace.spec_index(j), cpu_id)
+    &&& 2 <= trace.len()
+    &&& container_lock_step_pre(trace.spec_index(0).old_u, cpu_id)
+    &&& container_lock_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id)
+    &&& iommu_unmap_4k_enter_step_pre(trace.spec_index(1).old_u, cpu_id, iova_range)
+    &&& iommu_unmap_4k_enter_step(trace.spec_index(1).old_u, trace.spec_index(1).new_u, cpu_id, iova_range)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] 1 < j < trace.len() ==> iommu_unmap_4k_middle_step(trace.spec_index(j), cpu_id)
 }
 
-/// The full trace of a successful IOMMU unmap: one enter step; one step per hidden leaf; one flush step; at most one
-/// refund step per container level plus the direct refund; and one exit step.
+/// The full trace of a successful IOMMU unmap: the container lock step; one enter step; one step per hidden leaf; one flush
+/// step; at most one refund step per container level plus the direct refund; and one exit step.
 #[verifier::opaque]
 pub open spec fn iommu_unmap_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, iova: VAddr, len: usize) -> bool {
     let iova_range = spec_va_range_4k(iova, len);
-    // enter + one leaf per page + flush + up to one refund per container level and one direct refund + exit
-    &&& len + 3 <= trace.len() <= len + MAX_CONTAINER_TREE_DEPTH + 4
-    &&& iommu_unmap_4k_enter_step_pre(trace.spec_index(0).old_u, cpu_id, iova_range)
-    &&& iommu_unmap_4k_enter_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id, iova_range)
-    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() - 1 ==> iommu_unmap_4k_middle_step(trace.spec_index(j), cpu_id)
+    // container lock + enter + one leaf per page + flush + up to one refund per container level and one direct refund + exit
+    &&& len + 4 <= trace.len() <= len + MAX_CONTAINER_TREE_DEPTH + 5
+    &&& container_lock_step_pre(trace.spec_index(0).old_u, cpu_id)
+    &&& container_lock_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id)
+    &&& iommu_unmap_4k_enter_step_pre(trace.spec_index(1).old_u, cpu_id, iova_range)
+    &&& iommu_unmap_4k_enter_step(trace.spec_index(1).old_u, trace.spec_index(1).new_u, cpu_id, iova_range)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] 1 < j < trace.len() - 1 ==> iommu_unmap_4k_middle_step(trace.spec_index(j), cpu_id)
     &&& iommu_unmap_4k_exit_step_pre(trace.last().old_u, cpu_id)
     &&& iommu_unmap_4k_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }
 
-/// The result and the complete trace of `syscall_iommu_unmap_4k`: on success steps that start at `pre`; a rejection records no
-/// step.
+/// The trace of a call rejected after its container lock: the container lock step from `pre` and the release step.
+#[verifier::opaque]
+pub open spec fn iommu_unmap_4k_rejected_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId) -> bool {
+    &&& trace.len() == 2
+    &&& trace.spec_index(0).old_u == pre
+    &&& container_lock_step_pre(pre, cpu_id)
+    &&& container_lock_step(pre, trace.spec_index(0).new_u, cpu_id)
+    &&& container_release_step_pre(trace.spec_index(1).old_u, cpu_id)
+    &&& container_release_step(trace.spec_index(1).old_u, trace.spec_index(1).new_u, cpu_id)
+}
+
+/// The result and the complete trace of `syscall_iommu_unmap_4k`: on success steps that start at `pre`; a rejection before the
+/// container lock records no step, a later one the container lock and release steps.
 pub open spec fn iommu_unmap_4k_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, iova: VAddr, len: usize, ret: RetValueType) -> bool {
-    &&& ret == iommu_unmap_4k_syscall_result(pre, cpu_id, iova, len)
+    let before_lock = ret is Error || ret is CpuIdle || ret is ErrorContainerKilled || ret is ErrorContainerLockOrderConflict;
+    &&& ret == iommu_unmap_4k_syscall_result(pre, second_section_state(trace, pre), cpu_id, iova, len)
     &&& ret is Success ==> trace.spec_index(0).old_u == pre
     &&& ret is Success ==> iommu_unmap_4k_syscall_trace(trace, cpu_id, iova, len)
-    &&& !(ret is Success) ==> trace.len() == 0
+    &&& before_lock ==> trace.len() == 0
+    &&& !(ret is Success) && !before_lock ==> iommu_unmap_4k_rejected_trace(trace, pre, cpu_id)
 }
 } // verus!

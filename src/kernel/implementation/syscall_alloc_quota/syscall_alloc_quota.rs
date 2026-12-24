@@ -91,12 +91,8 @@ verus! {
             };
             let container = krnl.ctn_mp.borrow_typed(ctn_ptr, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(&container_lock_perm));
             if container.zombie {
-                krnl.wunlock_container(ctn_ptr, Tracked(lctx), Tracked(container_lock_perm));
-                krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));
+                release_container_and_cpu_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, Tracked(container_lock_perm), Tracked(cpu_lock_perm), Ghost(None));
                 proof {
-                    assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-                    assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-                    steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
                     alloc_quota_4k_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, alloc_amount, RetValueType::ErrorContainerZombie);
                     alloc_quota_4k_result_from_k(&*old(krnl), &mid, cpu_id, alloc_amount, RetValueType::ErrorContainerZombie);
                 }
@@ -108,12 +104,8 @@ verus! {
 
             let process_res = krnl.wlock_process_unless_killed(prc_ptr, Ghost(cpu_id), Tracked(lctx));
             if process_res.is_none() {
-                krnl.wunlock_container(ctn_ptr, Tracked(lctx), Tracked(container_lock_perm));
-                krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));
+                release_container_and_cpu_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, Tracked(container_lock_perm), Tracked(cpu_lock_perm), Ghost(Some(prc_ptr)));
                 proof {
-                    assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-                    assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-                    steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
                     alloc_quota_4k_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, alloc_amount, RetValueType::ErrorProcessKilled);
                     alloc_quota_4k_result_from_k(&*old(krnl), &mid, cpu_id, alloc_amount, RetValueType::ErrorProcessKilled);
                 }
@@ -363,12 +355,8 @@ verus! {
             };
             let container = krnl.ctn_mp.borrow_typed(ctn_ptr, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(&container_lock_perm));
             if container.zombie {
-                krnl.wunlock_container(ctn_ptr, Tracked(lctx), Tracked(container_lock_perm));
-                krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));
+                release_container_and_cpu_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, Tracked(container_lock_perm), Tracked(cpu_lock_perm), Ghost(None));
                 proof {
-                    assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-                    assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-                    steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
                     alloc_quota_2m_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, alloc_amount, RetValueType::ErrorContainerZombie);
                     alloc_quota_2m_result_from_k(&*old(krnl), &mid, cpu_id, alloc_amount, RetValueType::ErrorContainerZombie);
                 }
@@ -380,12 +368,8 @@ verus! {
 
             let process_res = krnl.wlock_process_unless_killed(prc_ptr, Ghost(cpu_id), Tracked(lctx));
             if process_res.is_none() {
-                krnl.wunlock_container(ctn_ptr, Tracked(lctx), Tracked(container_lock_perm));
-                krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));
+                release_container_and_cpu_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, Tracked(container_lock_perm), Tracked(cpu_lock_perm), Ghost(Some(prc_ptr)));
                 proof {
-                    assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-                    assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-                    steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
                     alloc_quota_2m_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, alloc_amount, RetValueType::ErrorProcessKilled);
                     alloc_quota_2m_result_from_k(&*old(krnl), &mid, cpu_id, alloc_amount, RetValueType::ErrorProcessKilled);
                 }

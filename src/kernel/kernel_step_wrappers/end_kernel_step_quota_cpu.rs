@@ -331,15 +331,19 @@ impl KernelSteps {
         self.end_kernel_step_raw(krnl, lctx);
     }
 
-    /// Records the offline-request step of `syscall_cpu_offline_request` or `syscall_cpu_offline_request_child`.
-    pub proof fn end_kernel_step_cpu_offline_request_changed(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target_cpu_id: CpuId)
+    /// Records the offline-request step of `syscall_cpu_offline_request` or, with the cpu and the caller's container
+    /// write-held since the previous step and released now (`held`), of `syscall_cpu_offline_request_child`.
+    pub proof fn end_kernel_step_cpu_offline_request_changed(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr,
+        target_cpu_id: CpuId, held: bool)
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
             lctx.pcid_allocator_lock_map().dom().is_empty(),
             lctx.pcid_counter_lock_map().dom().is_empty(),
-            kernel_cpu_offline_request_changed(&old(self).snapshot_k(), krnl, cpu_id, ctn_ptr, target_cpu_id),
-            forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).write_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).write_owner_u(),
+            kernel_cpu_offline_request_changed(&old(self).snapshot_k(), krnl, cpu_id, ctn_ptr, target_cpu_id, held),
+            forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)]
+                old(self).snapshot_k().ctn_mp.dom().contains(p) && (!held || p != old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn)
+                ==> krnl.ctn_mp.spec_index(p).write_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).write_owner_u(),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
             final(self).view() == old(self).view().push(KernelStep { old_u: old(self).snapshot_u(), new_u: kernel_k_to_kernel_u(*krnl) }),
@@ -347,10 +351,12 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
-            kernel_u_cpu_offline_request_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, target_cpu_id),
-            {
-                let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
+            held ==> cpu_and_container_held(kernel_k_to_kernel_u(old(self).snapshot_k()), cpu_id),
+            ({
+                let snap_u = kernel_k_to_kernel_u(old(self).snapshot_k());
+                let old_u = if held { cpu_and_container_unlocked(snap_u, cpu_id) } else { snap_u };
                 let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+                &&& kernel_u_cpu_offline_request_changed(old_u, kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, target_cpu_id)
                 &&& index_valid(NUM_CPUS, cpu_id)
                 &&& old_u.cpu_arr[cpu_id as int].lock_state is Unlocked
                 &&& old_u.cpu_arr[cpu_id as int].state is Running
@@ -363,39 +369,51 @@ impl KernelSteps {
                 &&& old_u.cpu_arr[target_cpu_id as int].owning_ctn == ctn_ptr
                 &&& !(old_u.cpu_arr[target_cpu_id as int].state is Off)
                 &&& !old_u.ctn_mp[ctn_ptr].cpu_offline_requests[target_cpu_id as int]
-            },
+            }),
     {
         hide(kernel_k_to_kernel_u_unfolded);
         reveal(kernel_u_cpu_offline_request_changed);
         use_type_invariant(&*self);
+        let snap = self.snapshot_k();
+        let owner_k = snap.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn;
         assert({
-            let pre_u = kernel_k_to_kernel_u(self.snapshot_k());
+            let snap_u = kernel_k_to_kernel_u(snap);
+            let pre_u = if held { cpu_and_container_unlocked(snap_u, cpu_id) } else { snap_u };
             let owner = pre_u.cpu_arr[cpu_id as int].owning_ctn;
             &&& pre_u.cpu_arr[cpu_id as int].lock_state is Unlocked
             &&& pre_u.ctn_mp[ctn_ptr].cpu_set_lock is Unlocked
-            &&& owner == self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn
+            &&& owner == owner_k
             &&& owner != ctn_ptr ==> pre_u.ctn_mp[owner].lock_state is Unlocked
         }) by {
-            reveal(kernel_cpu_offline_request_changed); kernel_cpu_projection_at(&self.snapshot_k(), cpu_id);
-            if self.snapshot_k().ctn_mp.dom().contains(ctn_ptr) { kernel_container_projection_at(&self.snapshot_k(), ctn_ptr); }
-            if self.snapshot_k().ctn_mp.dom().contains(self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn) { kernel_container_projection_at(&self.snapshot_k(), self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn); }
+            reveal(kernel_cpu_offline_request_changed); kernel_cpu_projection_at(&snap, cpu_id);
+            if snap.ctn_mp.dom().contains(ctn_ptr) { kernel_container_projection_at(&snap, ctn_ptr); }
+            if snap.ctn_mp.dom().contains(owner_k) { kernel_container_projection_at(&snap, owner_k); }
+            kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&snap);
         };
-        assert(kernel_u_cpu_offline_request_changed(self.snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, target_cpu_id)) by {
-            kernel_cpu_offline_request_changed_implies_u_step(&self.snapshot_k(), krnl, cpu_id, ctn_ptr, target_cpu_id);
+        assert(held ==> cpu_and_container_held(kernel_k_to_kernel_u(snap), cpu_id)) by {
+            kernel_cpu_offline_request_changed_implies_u_step(&snap, krnl, cpu_id, ctn_ptr, target_cpu_id, held);
             reveal(kernel_k_to_kernel_u);
         };
+        assert(kernel_u_cpu_offline_request_changed(if held { cpu_and_container_unlocked(self.snapshot_u(), cpu_id) } else { self.snapshot_u() }, kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, target_cpu_id)) by {
+            kernel_cpu_offline_request_changed_implies_u_step(&snap, krnl, cpu_id, ctn_ptr, target_cpu_id, held);
+            reveal(kernel_k_to_kernel_u);
+        };
+        kernel_cpu_projection_at(&snap, cpu_id); kernel_cpu_projection_at(krnl, cpu_id);
         self.end_kernel_step_raw(krnl, lctx);
     }
-
-    /// Records the online step of `syscall_cpu_online` or `syscall_cpu_online_child`.
-    pub proof fn end_kernel_step_cpu_online_changed(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target_cpu_id: CpuId)
+    /// Records the online step of `syscall_cpu_online` or, with the cpu and the caller's container write-held since the
+    /// previous step and released now (`held`), of `syscall_cpu_online_child`.
+    pub proof fn end_kernel_step_cpu_online_changed(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr,
+        target_cpu_id: CpuId, held: bool)
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
             lctx.pcid_allocator_lock_map().dom().is_empty(),
             lctx.pcid_counter_lock_map().dom().is_empty(),
-            kernel_cpu_online_changed(&old(self).snapshot_k(), krnl, cpu_id, ctn_ptr, target_cpu_id),
-            forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).write_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).write_owner_u(),
+            kernel_cpu_online_changed(&old(self).snapshot_k(), krnl, cpu_id, ctn_ptr, target_cpu_id, held),
+            forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)]
+                old(self).snapshot_k().ctn_mp.dom().contains(p) && (!held || p != old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn)
+                ==> krnl.ctn_mp.spec_index(p).write_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).write_owner_u(),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
             final(self).view() == old(self).view().push(KernelStep { old_u: old(self).snapshot_u(), new_u: kernel_k_to_kernel_u(*krnl) }),
@@ -403,10 +421,12 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
-            kernel_u_cpu_online_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, target_cpu_id),
-            {
-                let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
+            held ==> cpu_and_container_held(kernel_k_to_kernel_u(old(self).snapshot_k()), cpu_id),
+            ({
+                let snap_u = kernel_k_to_kernel_u(old(self).snapshot_k());
+                let old_u = if held { cpu_and_container_unlocked(snap_u, cpu_id) } else { snap_u };
                 let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+                &&& kernel_u_cpu_online_changed(old_u, kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, target_cpu_id)
                 &&& index_valid(NUM_CPUS, cpu_id)
                 &&& old_u.cpu_arr[cpu_id as int].lock_state is Unlocked
                 &&& old_u.cpu_arr[cpu_id as int].state is Running
@@ -419,26 +439,34 @@ impl KernelSteps {
                 &&& index_valid(NUM_CPUS, target_cpu_id)
                 &&& old_u.cpu_arr[target_cpu_id as int].owning_ctn == ctn_ptr
                 &&& old_u.cpu_arr[target_cpu_id as int].state is Off
-            },
+            }),
     {
         hide(kernel_k_to_kernel_u_unfolded);
         reveal(kernel_u_cpu_online_changed);
         use_type_invariant(&*self);
+        let snap = self.snapshot_k();
+        let owner_k = snap.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn;
         assert({
-            let pre_u = kernel_k_to_kernel_u(self.snapshot_k());
+            let snap_u = kernel_k_to_kernel_u(snap);
+            let pre_u = if held { cpu_and_container_unlocked(snap_u, cpu_id) } else { snap_u };
             let owner = pre_u.cpu_arr[cpu_id as int].owning_ctn;
             &&& pre_u.cpu_arr[cpu_id as int].lock_state is Unlocked
             &&& pre_u.cpu_arr[target_cpu_id as int].lock_state is Unlocked
             &&& pre_u.ctn_mp[ctn_ptr].cpu_set_lock is Unlocked
-            &&& owner == self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn
+            &&& owner == owner_k
             &&& owner != ctn_ptr ==> pre_u.ctn_mp[owner].lock_state is Unlocked
         }) by {
-            reveal(kernel_cpu_online_changed); kernel_cpu_projection_at(&self.snapshot_k(), cpu_id); kernel_cpu_projection_at(&self.snapshot_k(), target_cpu_id);
-            if self.snapshot_k().ctn_mp.dom().contains(ctn_ptr) { kernel_container_projection_at(&self.snapshot_k(), ctn_ptr); }
-            if self.snapshot_k().ctn_mp.dom().contains(self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn) { kernel_container_projection_at(&self.snapshot_k(), self.snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn); }
+            reveal(kernel_cpu_online_changed); kernel_cpu_projection_at(&snap, cpu_id); kernel_cpu_projection_at(&snap, target_cpu_id);
+            if snap.ctn_mp.dom().contains(ctn_ptr) { kernel_container_projection_at(&snap, ctn_ptr); }
+            if snap.ctn_mp.dom().contains(owner_k) { kernel_container_projection_at(&snap, owner_k); }
+            kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&snap);
         };
-        assert(kernel_u_cpu_online_changed(self.snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, target_cpu_id)) by {
-            kernel_cpu_online_changed_implies_u_step(&self.snapshot_k(), krnl, cpu_id, ctn_ptr, target_cpu_id);
+        assert(held ==> cpu_and_container_held(kernel_k_to_kernel_u(snap), cpu_id)) by {
+            kernel_cpu_online_changed_implies_u_step(&snap, krnl, cpu_id, ctn_ptr, target_cpu_id, held);
+            reveal(kernel_k_to_kernel_u);
+        };
+        assert(kernel_u_cpu_online_changed(if held { cpu_and_container_unlocked(self.snapshot_u(), cpu_id) } else { self.snapshot_u() }, kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, target_cpu_id)) by {
+            kernel_cpu_online_changed_implies_u_step(&snap, krnl, cpu_id, ctn_ptr, target_cpu_id, held);
             reveal(kernel_k_to_kernel_u);
         };
         self.end_kernel_step_raw(krnl, lctx);
