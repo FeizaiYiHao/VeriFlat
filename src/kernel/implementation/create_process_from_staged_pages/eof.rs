@@ -52,7 +52,8 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
         #![trigger new_table.cells.spec_index(other)]
         #![trigger old_table.cells.spec_index(other)]
         other != pcid && pcid_valid(other) ==> new_table.cells.spec_index(other) == old_table.cells.spec_index(other)
-    &&& forall|table: RwLockPcidCountersPtr, c: Pcid, p: RwLockProcessPtr| #![trigger post.pcid_counters_mp.spec_index(table).cells.spec_index(c).view().view().holders.view().contains(p)]
+    &&& forall|table: RwLockPcidCountersPtr, c: Pcid, p: RwLockProcessPtr|
+        #![trigger post.pcid_counters_mp.spec_index(table).cells.spec_index(c).view().view().holders.view().contains(p)]
         pre.pcid_counters_mp.dom().contains(table) && pcid_valid(c) && !(table == pcid_counters_table_ptr && c == pcid)
             ==> post.pcid_counters_mp.spec_index(table).cells.spec_index(c).view().view().holders.view().contains(p) == pre.pcid_counters_mp.spec_index(table).cells.spec_index(c).view().view().holders.view().contains(p)
     &&& post.cpu_tlb == pre.cpu_tlb
