@@ -4,8 +4,8 @@ use super::syscall_new_endpoint_spec::*;
 use super::syscall_new_endpoint_trace::*;
 
 verus! {
-/// Creates the endpoint on the staged page, releases every held lock, and ends the exit step of the trace that starts at
-/// `start` on `pre`.
+/// Creates the endpoint on the staged page, releases the endpoint, the page, the thread, and the process, and ends the exit
+/// step of the trace that starts at `start` on `pre`; then releases the container first and the cpu in the release step.
 pub(super) fn finish_new_endpoint_commit(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
     ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, edp_idx: EndpointIdx, pg_ptr: PagePtr,
@@ -24,6 +24,7 @@ pub(super) fn finish_new_endpoint_commit(
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None,
+        old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
@@ -32,6 +33,7 @@ pub(super) fn finish_new_endpoint_commit(
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
         typed_lock_map_contains_mode(old(lctx).container_lock_map(), ctn_ptr, TypedLockMode::Write),
         old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed() == false,
+        old(krnl).ctn_mp.spec_index(ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().prc_depth)),
         old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(prc_ptr),
         container_lock_perm.state() is WriteLock && container_lock_perm.thread_id() == old(lctx).thread_id(),
         container_lock_perm.token() == old(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread()->Write_lock_id,
@@ -84,13 +86,14 @@ pub(super) fn finish_new_endpoint_commit(
         old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
     ensures
-        final(steps).view().len() == old(steps).view().len() + 1,
+        final(steps).view().len() == old(steps).view().len() + 2,
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).no_locks_held(),
-        new_endpoint_syscall_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, kernel_k_to_kernel_u(*final(krnl)), cpu_id, edp_idx, true),
+        new_endpoint_syscall_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, kernel_k_to_kernel_u(*final(krnl)), cpu_id, edp_idx, RetValueType::Success),
+        second_section_state(final(steps).view().subrange(start, final(steps).view().len() as int), pre) == old(steps).view()[start + 1].old_u,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
 {
     let pg_idx = page_ptr2page_index(pg_ptr);
@@ -103,21 +106,31 @@ pub(super) fn finish_new_endpoint_commit(
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(None), Tracked(&*lctx), Tracked(&thread_lock_perm));
     krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_lock_perm));
     krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_lock_perm));
-    krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_lock_perm));
-    krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
+    let ghost finish_k = steps.snapshot_k();
+    let ghost finish_before = steps.view();
+    let ghost exited_k = *krnl;
     proof {
-        let ghost finish_k = steps.snapshot_k();
-        let ghost finish_before = steps.view();
+        let exit_lctx = *lctx;
         assert(kernel_new_endpoint_fields(&finish_k, krnl, ctn_ptr, thrd_ptr, edp_idx, pg_ptr, None)) by {
             reveal(kernel_new_endpoint_fields); reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_process_nonlock_fields_unchanged);
         };
-        steps.end_kernel_step_new_endpoint(&*krnl, &*lctx, ctn_ptr, thrd_ptr, edp_idx, pg_ptr);
-        assert(new_endpoint_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx, true)) by {
-            cpu_op_wf_at(finish_k.cpu_op.view().view(), finish_k.cpu_arr, cpu_id);
-            kernel_new_endpoint_fields_and_unlocks_implies_u_step(&finish_k, &*krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, edp_idx, pg_ptr);
-            new_endpoint_exit_step_from_u(kernel_k_to_kernel_u(finish_k), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, edp_idx, pg_ptr);
-            new_endpoint_trace_exit_step(&*steps, finish_before, start, pre, kernel_k_to_kernel_u(finish_k), kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx);
-        };
+        kernel_new_endpoint_fields_and_process_thread_unlocks_implies_u_step(&finish_k, &*krnl, ctn_ptr, prc_ptr, thrd_ptr, edp_idx, pg_ptr);
+        new_endpoint_exit_step_from_u(kernel_k_to_kernel_u(finish_k), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, edp_idx, pg_ptr);
+        krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
+        assert(exit_lctx.cpu_lock_map().dom().contains(cpu_id) && exit_lctx.container_lock_map().dom().contains(ctn_ptr));
+        assert(krnl.cpu_arr.spec_index(cpu_id).value.wlocked_by_thread(cpu_id)) by { reveal(LockedArray::typed_lock_map_aligned); };
+        krnl.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), ctn_ptr);
+        process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
+    }
+    let ghost release_k = *krnl;
+    krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_lock_perm));
+    krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
+    proof {
+        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&release_k, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+        assert(kernel_container_nonlock_fields_and_quotas_unchanged(&release_k, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+        steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
+        new_endpoint_trace_exit_step(&*steps, finish_before, start, pre, kernel_k_to_kernel_u(finish_k), kernel_k_to_kernel_u(exited_k), kernel_k_to_kernel_u(release_k),
+            kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx);
     }
 }
 } // verus!
