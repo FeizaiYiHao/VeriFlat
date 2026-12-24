@@ -132,7 +132,6 @@ proof fn staged_4k_page_container_transfer_eof_page_object_owner(
     requires
         page_object_owner_wf(pre.ctn_mp, pre.thrd_mp, pre.pg_arr),
         container_owned_pages_wf(pre.ctn_mp, pre.pg_arr),
-        page_array_wf(pre.pg_arr),
         page_ptr_valid(pg_ptr),
         parent != child,
         pre.ctn_mp.dom().contains(parent),

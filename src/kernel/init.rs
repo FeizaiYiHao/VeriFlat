@@ -556,7 +556,6 @@ proof fn boot_layout_implies_process_object_pages_owner_wf(
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         krnl.prc_mp.dom() =~= set![layout.root_prc],
         krnl.prc_mp.spec_index(layout.root_prc).view_rodata().view().owning_ctn == layout.root_ctn,
-        process_pages_wf(krnl.prc_mp, krnl.pg_arr),
         pagetable_pages_wf(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr),
         iommu_table_pages_wf(krnl.it_mp, krnl.pg_arr),
         process_pagetable_wf(krnl.prc_mp, krnl.pt_mp),

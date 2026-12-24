@@ -230,7 +230,6 @@ proof fn create_thread_from_staged_page_eof_page_object_owner_wf(
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: staging_thrd_ptr }),
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         create_thread_from_staged_page_eof_transition_framing(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr),
-        page_array_wf(post.pg_arr),
         container_objects_wf(post.ctn_mp),
         process_objects_wf(post.prc_mp),
         thread_objects_wf(post.thrd_mp),
@@ -444,7 +443,6 @@ proof fn create_thread_from_staged_page_eof_thread_cpu_wf(
         process_objects_wf(post.prc_mp),
         thread_objects_wf(post.thrd_mp),
         scheduler_objects_wf(post.sched_mp),
-        process_thread_wf(post.prc_mp, post.thrd_mp),
         thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp),
     ensures
         process_emptied_threads_wf(post.prc_mp, post.thrd_mp),
