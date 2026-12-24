@@ -628,17 +628,40 @@ pub(crate) fn kill_victim_off_cpu_or_queue(
         }
     } else if running {
         proof { container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); }
-        kill_running_victim_cpu_to_idle(krnl, Tracked(&mut *lctx), victim_ptr, Ghost(killer_info), Tracked(victim_perm));
-        let ghost killed_k = *krnl;
+        // The section that marks the remote cpu ends at the mark; the next one opens with the running-to-idle IPI and the unmark.
+        let (remote_cpu_id, default_cr3, Tracked(cpu_lock_perm)) = kill_mark_running_victim_cpu(krnl, Tracked(&mut *lctx), victim_ptr, Tracked(victim_perm));
+        let ghost marked_k = *krnl;
         proof {
             let victim = before.thrd_mp.spec_index(victim_ptr).view();
-            let remote_cpu_id = victim.state->RUNNING_cpu_id;
             kill_victim_pre_from_k(&before, &before_lctx, cpu_id, target, victim_ptr, victim.state, victim.owning_ctn, victim.blocking_edp_ptr);
-            kernel_running_thread_cpu_to_idle_implies_u_step(&before, &killed_k, victim_ptr, remote_cpu_id);
+            kernel_remote_cpu_wlocked_and_marked_implies_u_step(&before, &marked_k, remote_cpu_id, cpu_id);
             assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
             krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
-            kill_process_kill_running_victim_step_from_u(kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(killed_k), cpu_id, victim_ptr, remote_cpu_id);
-            kill_trace_push(&*steps, before_steps, start, pre, kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(killed_k), cpu_id, ctx);
+            kill_process_mark_running_victim_cpu_step_from_u(kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(marked_k), cpu_id, victim_ptr, remote_cpu_id);
+            kill_trace_push(&*steps, before_steps, start, pre, kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(marked_k), cpu_id, ctx);
+        }
+        let ghost mid = *krnl;
+        let ghost mid_lctx = *lctx;
+        let ghost mid_steps = steps.view();
+        proof {
+            assert(kill_walk_state(mid, before_lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain, Some(victim_ptr), KillStage::Thread { thrd_ptr: victim_ptr }, *cpu_perm, *process_perm,
+                *thread_perm, *chain_perms));
+            krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), victim_ptr);
+            assert(lctx.cpu_lock_map().dom() =~= set![cpu_id, remote_cpu_id]);
+        }
+        kill_running_victim_cpu_to_idle(krnl, Tracked(&mut *lctx), victim_ptr, remote_cpu_id, default_cr3, Tracked(victim_perm), Tracked(cpu_lock_perm));
+        let ghost killed_k = *krnl;
+        proof {
+            let victim = mid.thrd_mp.spec_index(victim_ptr).view();
+            kill_step_pre_from_k(&mid, &mid_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Thread { thrd_ptr: victim_ptr }, scope);
+            kill_victim_pre_from_k(&mid, &mid_lctx, cpu_id, target, victim_ptr, victim.state, victim.owning_ctn, victim.blocking_edp_ptr);
+            kill_running_victim_cpu_held_pre_from_k(&mid, cpu_id, remote_cpu_id);
+            kernel_running_thread_cpu_to_idle_implies_u_step(&mid, &killed_k, victim_ptr, remote_cpu_id);
+            assert(lctx.cpu_lock_map() =~= before_lctx.cpu_lock_map());
+            assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
+            krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
+            kill_process_kill_running_victim_step_from_u(kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(killed_k), cpu_id, victim_ptr, remote_cpu_id);
+            kill_trace_push(&*steps, mid_steps, start, pre, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(killed_k), cpu_id, ctx);
         }
     } else if zombie {
         kill_zombie_victim(krnl, Tracked(&mut *lctx), victim_ptr, Tracked(victim_perm));

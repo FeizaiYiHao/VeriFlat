@@ -130,10 +130,26 @@ pub(crate) open spec fn kill_zombie_victim_eof_transition_framing(pre: KernelK, 
     &&& after_victim.view() == (Thread { state: ThreadState::KILLED, ..victim.view() })
 }
 
-/// The write-held remote cpu `remote_cpu_id` running the write-held marked thread `victim_ptr` is forced from running to idle:
-/// the cpu loads the default page table with the default PCID and goes idle, its running state becomes Idle, its
-/// trap-frame slot is emptied, and the thread becomes killed with that slot's frame (the hardware registers if the cpu was
-/// in user mode).
+/// The write-held remote cpu `remote_cpu_id` is marked with `killer_info`; nothing else changes.
+#[verifier::opaque]
+pub(crate) open spec fn kill_mark_running_victim_cpu_eof_transition_framing(pre: KernelK, post: KernelK, remote_cpu_id: CpuId, killer_info: KillerInfo) -> bool {
+    let before = pre.cpu_arr.spec_index(remote_cpu_id).view();
+    let after = post.cpu_arr.spec_index(remote_cpu_id).view();
+    &&& post == (KernelK { cpu_arr: post.cpu_arr, ..pre })
+    &&& post.cpu_arr.inv()
+    &&& post.cpu_arr.view().len() == pre.cpu_arr.view().len()
+    &&& post.cpu_arr.unchanged_except(&pre.cpu_arr, remote_cpu_id)
+    &&& after.is_init() == before.is_init()
+    &&& after.locking_thread() == before.locking_thread()
+    &&& after.view_rodata() == before.view_rodata()
+    &&& after.view_ghost() == before.view_ghost()
+    &&& after.killer_info() == Some(killer_info)
+}
+
+/// The write-held marked remote cpu `remote_cpu_id` running the write-held marked thread `victim_ptr` is forced from running to
+/// idle and unmarked: the cpu loads the default page table with the default PCID and goes idle, its running state becomes
+/// Idle, its trap-frame slot is emptied, and the thread becomes killed with that slot's frame (the hardware registers if the
+/// cpu was in user mode).
 #[verifier::opaque]
 pub(crate) open spec fn kill_cpu_to_idle_eof_transition_framing(pre: KernelK, post: KernelK, victim_ptr: RwLockThreadPtr, remote_cpu_id: CpuId, default_cr3: PageTableRoot) -> bool {
     let victim = pre.thrd_mp.spec_index(victim_ptr);
@@ -164,7 +180,7 @@ pub(crate) open spec fn kill_cpu_to_idle_eof_transition_framing(pre: KernelK, po
     &&& after.is_init()
     &&& after.view().wf()
     &&& after.locking_thread() == before.locking_thread()
-    &&& after.killer_info() == before.killer_info()
+    &&& !after.being_killed()
     &&& after.view_rodata() == before.view_rodata()
     &&& after.view_ghost() == before.view_ghost()
     &&& after.view().kernel_call_perm() == before.view().kernel_call_perm()

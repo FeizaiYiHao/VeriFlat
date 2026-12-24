@@ -323,7 +323,6 @@ proof fn kill_cpu_to_idle_eof_cpu_relations(pre: KernelK, post: KernelK, victim_
         pre.thrd_mp.spec_index(victim_ptr).locking_thread() is Write,
         pre.thrd_mp.spec_index(victim_ptr).view().state == (ThreadState::RUNNING { cpu_id: remote_cpu_id }),
         default_cr3 == pre.dflt_pt.view().cr3,
-        !pre.cpu_arr.spec_index(remote_cpu_id).view().being_killed(),
     ensures
         container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr),
         process_cpu_wf(post.prc_mp, post.cpu_arr),
@@ -333,6 +332,37 @@ proof fn kill_cpu_to_idle_eof_cpu_relations(pre: KernelK, post: KernelK, victim_
     reveal(cpu_array_wf); reveal(thread_cpu_wf);
     assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_set_wf); reveal(container_cpu_wf); };
     assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); };
+}
+
+/// The remote cpu `remote_cpu_id` that runs the thread `victim_ptr`, write-held by the thread that write-holds `victim_ptr`
+/// and now marked with that thread's killer `killer_info`, keeps the kernel invariant.
+pub(crate) proof fn kill_mark_running_victim_cpu_eof(pre: KernelK, post: KernelK, victim_ptr: RwLockThreadPtr, remote_cpu_id: CpuId, killer_info: KillerInfo)
+    requires
+        pre.inv(),
+        kill_mark_running_victim_cpu_eof_transition_framing(pre, post, remote_cpu_id, killer_info),
+        index_valid(NUM_CPUS, remote_cpu_id),
+        pre.thrd_mp.dom().contains(victim_ptr),
+        pre.thrd_mp.spec_index(victim_ptr).view().state == (ThreadState::RUNNING { cpu_id: remote_cpu_id }),
+        pre.thrd_mp.spec_index(victim_ptr).locking_thread() is Write,
+        pre.thrd_mp.spec_index(victim_ptr).killer_info() == Some(killer_info),
+        pre.cpu_arr.spec_index(remote_cpu_id).view().wlocked_by_thread(pre.thrd_mp.spec_index(victim_ptr).locking_thread()->Write_thrd_id),
+        pre.cpu_arr.spec_index(remote_cpu_id).view().view_ghost() != Some(remote_cpu_id),
+    ensures post.inv(),
+{
+    reveal(kill_mark_running_victim_cpu_eof_transition_framing);
+    thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, victim_ptr);
+    assert(post.subsystems_inv()) by {
+        assert(cpu_array_wf(post.cpu_arr, post.dflt_pt.view())) by { reveal(cpu_array_wf); };
+        reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); reveal(cpu_fp_wf);
+    };
+    assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
+    assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
+    assert(post.process_management_inv()) by { reveal(container_cpu_set_wf); reveal(container_cpu_wf); reveal(process_cpu_wf); reveal(thread_cpu_wf); };
+    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
+        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match);
+    };
+    assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
+    assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
 }
 
 /// The killed thread whose remote cpu was forced to idle on the default page table keeps the kernel invariant.
@@ -346,7 +376,6 @@ pub(crate) proof fn kill_cpu_to_idle_eof(pre: KernelK, post: KernelK, victim_ptr
         pre.thrd_mp.spec_index(victim_ptr).view().state == (ThreadState::RUNNING { cpu_id: remote_cpu_id }),
         pre.thrd_mp.spec_index(victim_ptr).view().syscall_progress.view() is None,
         default_cr3 == pre.dflt_pt.view().cr3,
-        !pre.cpu_arr.spec_index(remote_cpu_id).view().being_killed(),
         pre.cpu_arr.spec_index(remote_cpu_id).view().view().kernel_call_perm() == Some(remote_cpu_id),
         post.thrd_mp.perms_wf(),
         post.thrd_mp.spec_index(victim_ptr).view().inv(),
