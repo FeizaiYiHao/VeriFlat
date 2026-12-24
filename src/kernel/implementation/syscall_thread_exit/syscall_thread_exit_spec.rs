@@ -141,7 +141,7 @@ pub open spec fn thread_exit_drop_step_pre(old_u: KernelU, cpu_id: CpuId) -> boo
     let prc_ptr = cpu.current_prc->Some_0;
     let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_prc is Some
     &&& cpu.current_thrd is Some
     &&& old_u.ctn_mp.dom().contains(ctn_ptr)
@@ -204,7 +204,7 @@ pub open spec fn thread_exit_lock_table_step_pre(old_u: KernelU, cpu_id: CpuId) 
     let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
     let process = old_u.prc_mp.spec_index(thread.owning_prc);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_thrd is Some
     &&& old_u.thrd_mp.dom().contains(cpu.current_thrd->Some_0)
     &&& thread.lock_state is WriteLocked
@@ -432,7 +432,7 @@ pub open spec fn thread_exit_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> boo
     let process = old_u.prc_mp.spec_index(prc_ptr);
     let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_prc is Some
     &&& cpu.current_thrd is Some
     &&& old_u.ctn_mp.dom().contains(ctn_ptr)

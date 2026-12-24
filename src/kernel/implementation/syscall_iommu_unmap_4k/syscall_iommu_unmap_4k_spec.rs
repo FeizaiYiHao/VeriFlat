@@ -37,7 +37,7 @@ pub open spec fn iommu_unmap_4k_locked(u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = cpu.current_thrd->Some_0;
     let thread = u.thrd_mp.spec_index(thrd_ptr);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_thrd is Some
     &&& u.thrd_mp.dom().contains(thrd_ptr)
     &&& thread.lock_state is WriteLocked

@@ -8,7 +8,7 @@ pub open spec fn current_process_pagetable_op_locked(u: KernelU, cpu_id: CpuId) 
     let thrd_ptr = cpu.current_thrd->Some_0;
     let prc_ptr = u.thrd_mp.spec_index(thrd_ptr).owning_prc;
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_thrd is Some
     &&& u.thrd_mp.dom().contains(thrd_ptr)
     &&& u.thrd_mp.spec_index(thrd_ptr).lock_state is WriteLocked

@@ -78,7 +78,7 @@ pub open spec fn new_thread_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool
     let edp_idx = thread.syscall_progress->Some_0->NewThread_edp_idx;
     let edp_ptr = thread.edp_descriptors.spec_index(edp_idx->Some_0 as int)->Some_0;
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_prc is Some
     &&& cpu.current_thrd is Some
     &&& old_u.prc_mp.dom().contains(prc_ptr)

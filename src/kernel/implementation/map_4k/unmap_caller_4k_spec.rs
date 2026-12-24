@@ -13,7 +13,7 @@ pub open spec fn caller_process_pagetable_op_in_progress(u: KernelU, cpu_id: Cpu
     let thread = u.thrd_mp.spec_index(thrd_ptr);
     let caller_thread = u.thrd_mp.spec_index(thread.caller->Some_0);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_thrd is Some
     &&& u.thrd_mp.dom().contains(thrd_ptr)
     &&& thread.lock_state is WriteLocked

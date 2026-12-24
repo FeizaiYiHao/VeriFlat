@@ -99,7 +99,7 @@ pub open spec fn kill_process_middle_step_pre(old_u: KernelU, cpu_id: CpuId) -> 
     let progress = killer_thread.syscall_progress->Some_0;
     let target_process = old_u.prc_mp.spec_index(kill_process_target(old_u, cpu_id));
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_prc is Some
     &&& cpu.current_thrd is Some
     &&& old_u.prc_mp.dom().contains(cpu.current_prc->Some_0)
@@ -754,7 +754,7 @@ pub open spec fn kill_process_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
     let prc_ptr = cpu.current_prc->Some_0;
     let thrd_ptr = cpu.current_thrd->Some_0;
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_prc is Some
     &&& cpu.current_thrd is Some
     &&& old_u.prc_mp.dom().contains(prc_ptr)

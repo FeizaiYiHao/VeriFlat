@@ -71,7 +71,7 @@ pub open spec fn new_endpoint_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
     let prc_ptr = cpu.current_prc->Some_0;
     let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_prc is Some
     &&& cpu.current_thrd is Some
     &&& old_u.ctn_mp.dom().contains(ctn_ptr)
