@@ -121,7 +121,7 @@ pub open spec fn world_base_inv(u: KernelU) -> bool {
 }
 
 /// The world invariant: the base invariant and the kill invariants.
-pub open spec fn world_inv(u: KernelU) -> bool { world_base_inv(u) && kill_world_inv(u) && exit_locks_held(u) }
+pub open spec fn world_inv(u: KernelU) -> bool { world_base_inv(u) && kill_world_inv(u) && exit_locks_held(u) && victim_cpus_held(u) }
 
 /// No cpu is inside a syscall or runs a thread that records syscall progress, every Off cpu is unlocked, every pagetable
 /// and window is unlocked, and no process is marked, as after boot.
@@ -153,7 +153,10 @@ pub proof fn world_quiescent_implies_world_inv(u: KernelU)
 /// A world step keeps every other cpu, and `d` is outside every syscall or inside the one of the step's family after it.
 pub proof fn world_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d),
-    ensures others_kept(u, u2, d), env_label(l) && !cpu_outside(u, d) ==> tlbs_only_changed(u, u2),
+    ensures
+        others_kept(u, u2, d),
+        env_label(l) && (u.cpu_arr[d as int].lock_state == (LockStateU::WriteLocked { writer: d }) || !index_valid(NUM_CPUS, d) && !cpu_outside(u, d))
+            ==> tlbs_only_changed(u, u2),
 {
     if traced_label(l) { traced_step_implies_others_kept(u, u2, l, d); }
     else if alloc_label(l) { alloc_step_implies_frame(u, u2, l, d); }
@@ -181,13 +184,112 @@ pub proof fn world_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabe
     else { env_step_implies_frame(u, u2, l, d); }
 }
 
-/// Every write-locked cpu other than `d` is kept, and `d` is outside after the step or runs inside its kernel step.
+/// Every cpu write-locked by itself other than `d` was so before and is kept, and `d`, write-locked by itself after the
+/// step, runs inside its kernel step: before the step it was outside or inside a syscall, or it is the cpu of a running
+/// victim, which stays write-held by its killer.
 proof fn op_in_step_kept_implies_locked_cpus_in_step(u: KernelU, u2: KernelU, d: CpuId)
-    requires locked_cpus_in_step(u), others_kept(u, u2, d), op_in_step_kept(u, u2, d),
+    requires
+        locked_cpus_in_step(u), others_kept(u, u2, d), op_in_step_kept(u, u2, d) || cpu_held_victim(u2, d), cpu_locks_frame(u, u2, d),
+        victim_cpus_held(u), cpu_held_victim(u, d) ==> u2.cpu_arr[d as int].lock_state != (LockStateU::WriteLocked { writer: d }),
     ensures locked_cpus_in_step(u2),
 {
-    assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && !cpu_outside(u2, x) implies u2.cpu_arr[x as int].op is InStep by {
-        if x != d { assert(cpu_kept(u, u2, x)); } else { assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]); }
+    assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && u2.cpu_arr[x as int].lock_state == (LockStateU::WriteLocked { writer: x })
+        implies u2.cpu_arr[x as int].op is InStep by {
+        assert(u.cpu_arr[x as int] == u.cpu_arr[x as int]);
+        if x != d { assert(!victim_cpu_of(u, x, d)); assert(cpu_kept(u, u2, x)); }
+    };
+}
+
+/// The cpu `d` of a running victim, which another cpu write-holds, is inside no syscall, so only an environment event steps
+/// it, which keeps it so.
+proof fn held_victim_step_is_env(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d), cpu_held_victim(u, d),
+    ensures
+        env_label(l) && victim_env_frame(u, u2, d)
+        // A U-level go-off step needs the cpu write-locked by anyone; it unlocks the cpu.
+        || l is CpuOfflineCheck && u2.cpu_arr[d as int].lock_state is Unlocked,
+{
+    if traced_label(l) { traced_step_implies_others_kept(u, u2, l, d); }
+    else if alloc_label(l) { alloc_step_implies_frame(u, u2, l, d); }
+    else if new_thread_label(l) { new_thread_step_implies_others_kept(u, u2, l, d); }
+    else if cpu_label(l) { cpu_step_implies_frame(u, u2, l, d); }
+    else if pci_label(l) { pci_step_implies_frame(u, u2, l, d); }
+    else if schedule_label(l) { schedule_step_implies_frame(u, u2, l, d); }
+    else if split_merge_label(l) { split_merge_step_implies_frame(u, u2, l, d); }
+    else if kill_label(l) || kc_label(l) { kill_step_implies_own_post(u, u2, l, d); }
+    else if share_caller_step(u, l, d) { share_caller_step_implies_frame(u, u2, l, d); }
+    else if ipc_pages_step(u, l, d) { ipc_pages_step_implies_frame(u, u2, l, d); }
+    else if new_container_step(u, l, d) { new_container_step_implies_others_kept(u, u2, l, d); }
+    else if reply_dangling_label(l) { reply_dangling_step_implies_own_post(u, u2, l, d); }
+    else if new_process_label(l) { new_process_step_implies_others_kept(u, u2, l, d); }
+    else if exit_label(l) { exit_step_implies_own_post(u, u2, l, d); }
+    else if offline_label(l) { offline_step_implies_frame(u, u2, l, d); }
+    else if ipc_label(l) { ipc_step_implies_frame(u, u2, l, d); }
+    else if call_reply_label(l) { call_reply_step_implies_frame(u, u2, l, d); }
+    else if map_1g_label(l) { map_1g_step_implies_frame(u, u2, l, d); }
+    else if pci_bar_label(l) { pci_bar_step_implies_frame(u, u2, l, d); }
+    else if map_2m_label(l) { map_2m_step_implies_frame(u, u2, l, d); }
+    else if iommu_label(l) { iommu_step_implies_frame(u, u2, l, d); }
+    else if unmap_caller_label(l) { unmap_caller_step_implies_frame(u, u2, l, d); }
+    else if ipc_endpoint_label(l) { ipc_endpoint_step_implies_frame(u, u2, l, d); }
+    else { env_step_implies_frame(u, u2, l, d); }
+}
+
+/// An environment event of the cpu of a running victim keeps the base invariant: it changes that cpu's mode and its thread's
+/// registers, and that cpu is inside no syscall before or after.
+proof fn victim_env_step_implies_world_inv_kept(u: KernelU, u2: KernelU, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), world_base_inv(u), victim_cpus_held(u), victim_env_frame(u, u2, d), empty_held_procs_kept(u, u2, d), kill_frame(u, u2, d),
+        iommu_tables_kept(u, u2, d), off_cpus_frame(u, u2, d), outside_progress_none(u2), cpu_locks_frame(u, u2, d),
+    ensures world_base_inv(u2),
+{
+    off_cpus_frame_implies_unlocked_kept(u, u2, d);
+    op_in_step_kept_implies_locked_cpus_in_step(u, u2, d);
+    object_locks_same_implies_foreign_holds_kept(u, u2, d);
+    frame_implies_new_endpoint_locks_held_kept(u, u2, d);
+    frame_implies_new_thread_locks_held_kept(u, u2, d);
+    frame_implies_new_process_locks_held_kept(u, u2, d);
+    tables_kept_implies_table_invariants_kept(u, u2, d);
+    tables_kept_implies_fill_quota_kept(u, u2, d);
+    tables_kept_implies_fill_quota_2m_kept(u, u2, d);
+    frame_implies_iommu_ops_hold_kept(u, u2, d);
+    kill_frames_implies_held_threads_kept(u, u2, d);
+    frame_implies_unmap_callers_hold_kept(u, u2, d);
+    frame_implies_ipc_endpoints_hold_kept(u, u2, d);
+    frame_implies_share_callers_hold_kept(u, u2, d);
+    frame_implies_ipc_pages_hold_kept(u, u2, d);
+    frame_implies_new_container_locks_held_kept(u, u2, d);
+}
+
+/// A world step keeps every cpu that another cpu write-holds marked, outside a kernel step, and running a thread without
+/// progress: a held cpu keeps its lock, mark, thread, and mode but at its own environment events, which keep them so; the
+/// only step that makes a cpu write-held by another is the kill's mark step, from an unlocked cpu, whose thread therefore
+/// records no progress.
+proof fn world_step_implies_victim_cpus_held_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), world_inv(u), labeled_step(l, u, u2, d), cpu_frame(u, u2, l, d),
+        cpu_held_victim(u, d) ==> victim_env_frame(u, u2, d) || u2.cpu_arr[d as int].lock_state is Unlocked,
+    ensures victim_cpus_held(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_running_thread_cpu_wf);
+    assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && u2.cpu_arr[x as int].lock_state is WriteLocked
+        && u2.cpu_arr[x as int].lock_state->WriteLocked_writer != x implies cpu_held_victim(u2, x) && u2.cpu_arr[x as int].being_killed by {
+        assert(u.cpu_arr[x as int] == u.cpu_arr[x as int]);
+        if u2.cpu_arr[x as int].lock_state == u.cpu_arr[x as int].lock_state {
+            assert(cpu_held_victim(u, x) && u.cpu_arr[x as int].being_killed);
+            if x != d {
+                let t = u.cpu_arr[x as int].current_thrd->Some_0;
+                assert(u.thrd_mp.dom().contains(t) && u.thrd_mp[t].state == (ThreadState::RUNNING { cpu_id: x }));
+                assert(u2.cpu_arr[x as int].current_thrd == Some(t));
+                assert(u2.thrd_mp.dom().contains(t));
+            }
+        } else {
+            assert(l is KillProcessMarkCpu);
+            reveal(kill_process_mark_running_victim_cpu_step);
+            let v = kill_process_stage(u, d)->Thread_thrd_ptr;
+            assert(u.cpu_arr[x as int].lock_state is Unlocked);
+            assert(u.cpu_arr[x as int].current_thrd == Some(v));
+        }
     };
 }
 
@@ -267,8 +369,8 @@ proof fn tlbs_only_changed_implies_creation_locks_held_kept(u: KernelU, u2: Kern
 /// A step of a one-step family keeps the base invariant.
 proof fn single_step_frame_implies_world_inv_kept(u: KernelU, u2: KernelU, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), world_base_inv(u), single_step_frame(u, u2, d), empty_held_procs_kept(u, u2, d), kill_frame(u, u2, d),
-        iommu_tables_kept(u, u2, d), off_cpus_frame(u, u2, d), outside_progress_none(u2),
+        kernel_u_ownership_wf(u), world_base_inv(u), victim_cpus_held(u), single_step_frame(u, u2, d), empty_held_procs_kept(u, u2, d), kill_frame(u, u2, d),
+        iommu_tables_kept(u, u2, d), off_cpus_frame(u, u2, d), outside_progress_none(u2), cpu_locks_frame(u, u2, d),
     ensures world_base_inv(u2),
 {
     off_cpus_frame_implies_unlocked_kept(u, u2, d);
@@ -300,8 +402,8 @@ proof fn table_family_step_implies_world_inv_kept(u: KernelU, u2: KernelU, d: Cp
         !in_new_endpoint(u2, d), !in_new_thread(u2, d), !in_new_process(u2, d), !in_exit(u2, d),
         in_iommu(u2, d) ==> iommu_op_holds(u2, d), in_unmap_caller(u2, d) ==> unmap_caller_holds(u2, d), in_ipc_endpoint(u2, d) ==> ipc_endpoint_holds(u2, d),
         in_share_caller(u2, d) ==> share_caller_holds(u2, d), in_ipc_pages(u2, d) ==> ipc_pages_holds(u2, d), !in_new_container(u2, d),
-        off_cpus_frame(u, u2, d), outside_progress_none(u2),
-    ensures world_inv(u2),
+        off_cpus_frame(u, u2, d), outside_progress_none(u2), cpu_locks_frame(u, u2, d), cpu_held_victim(u, d) ==> u2.cpu_arr[d as int].lock_state != (LockStateU::WriteLocked { writer: d }),
+    ensures world_base_inv(u2), kill_world_inv(u2), exit_locks_held(u2),
 {
     off_cpus_frame_implies_unlocked_kept(u, u2, d);
     kill_frame_implies_empty_held_procs_kept(u, u2, d);
@@ -327,7 +429,7 @@ proof fn table_family_step_implies_world_inv_kept(u: KernelU, u2: KernelU, d: Cp
 proof fn kill_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), world_inv(u), kc_allowed(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
-        off_cpus_frame(u, u2, d), outside_progress_none(u2),
+        off_cpus_frame(u, u2, d), outside_progress_none(u2), cpu_locks_frame(u, u2, d), !cpu_held_victim(u, d),
     ensures world_base_inv(u2), kill_world_inv(u2), others_kept(u, u2, d),
 {
     off_cpus_frame_implies_unlocked_kept(u, u2, d);
@@ -361,7 +463,9 @@ proof fn kill_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepL
 /// An exit step keeps the base invariant: the exiting cpu is outside every other syscall, and the tables are kept or
 /// change only at its own process.
 proof fn exit_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), world_inv(u), exit_label(l), labeled_step(l, u, u2, d), off_cpus_frame(u, u2, d), outside_progress_none(u2),
+    requires
+        kernel_u_ownership_wf(u), world_inv(u), exit_label(l), labeled_step(l, u, u2, d), off_cpus_frame(u, u2, d), outside_progress_none(u2),
+        cpu_locks_frame(u, u2, d), !cpu_held_victim(u, d),
     ensures world_base_inv(u2), kill_world_inv(u2), exit_locks_held(u2), others_kept(u, u2, d),
 {
     off_cpus_frame_implies_unlocked_kept(u, u2, d);
@@ -397,8 +501,8 @@ proof fn exit_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepL
 proof fn reply_dangling_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), world_inv(u), reply_dangling_label(l), labeled_step(l, u, u2, d), off_cpus_frame(u, u2, d),
-        outside_progress_none(u2),
-    ensures world_inv(u2),
+        outside_progress_none(u2), cpu_locks_frame(u, u2, d), cpu_held_victim(u, d) ==> u2.cpu_arr[d as int].lock_state != (LockStateU::WriteLocked { writer: d }),
+    ensures world_base_inv(u2), kill_world_inv(u2), exit_locks_held(u2),
 {
     off_cpus_frame_implies_unlocked_kept(u, u2, d);
     reply_dangling_step_implies_own_post(u, u2, l, d);
@@ -444,7 +548,8 @@ proof fn world_step_implies_outside_progress_none_kept(u: KernelU, u2: KernelU, 
     assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && !(u2.cpu_arr[x as int].lock_state is WriteLocked)
         && u2.cpu_arr[x as int].current_thrd is Some && u2.thrd_mp.dom().contains(u2.cpu_arr[x as int].current_thrd->Some_0)
         implies cur_thread(u2, x).syscall_progress is None by {
-        if x != d {
+        if x != d && victim_cpu_step(u, u2, x, d) {
+        } else if x != d {
             assert(cpu_kept(u, u2, x));
             assert(u.cpu_arr[x as int] == u.cpu_arr[x as int]);
             let t = u.cpu_arr[x as int].current_thrd->Some_0;
@@ -461,12 +566,25 @@ proof fn world_step_implies_outside_progress_none_kept(u: KernelU, u2: KernelU, 
 
 /// Every world step keeps the world invariant.
 pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d),
     ensures world_inv(u2),
 {
     world_step_implies_cpu_frame(u, u2, l, d);
-    off_cpus_frame_implies_unlocked_kept(u, u2, d);
+    if cpu_held_victim(u, d) { held_victim_step_is_env(u, u2, l, d); }
     world_step_implies_outside_progress_none_kept(u, u2, l, d);
+    world_step_implies_world_inv_core_kept(u, u2, l, d);
+    world_step_implies_victim_cpus_held_kept(u, u2, l, d);
+}
+
+/// Every world step keeps the base, kill, and exit invariants.
+proof fn world_step_implies_world_inv_core_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d),
+        off_cpus_frame(u, u2, d), cpu_locks_frame(u, u2, d), outside_progress_none(u2),
+        cpu_held_victim(u, d) ==> env_label(l) && victim_env_frame(u, u2, d) || l is CpuOfflineCheck && u2.cpu_arr[d as int].lock_state is Unlocked,
+    ensures world_base_inv(u2), kill_world_inv(u2), exit_locks_held(u2),
+{
+    off_cpus_frame_implies_unlocked_kept(u, u2, d);
     if kill_label(l) || kc_label(l) {
         kill_step_implies_world_base_inv_kept(u, u2, l, d);
         kill_step_implies_kill_world_inv_kept(u, u2, l, d);
@@ -573,12 +691,20 @@ pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepL
         env_step_implies_frame(u, u2, l, d);
         env_step_implies_kill_frame(u, u2, l, d);
         kill_frame_implies_empty_held_procs_kept(u, u2, d);
-        if cpu_outside(u, d) {
+        if cpu_held_victim(u, d) {
+            env_offline_ipc_step_implies_iommu_tables_kept(u, u2, l, d);
+            victim_env_step_implies_world_inv_kept(u, u2, d);
+        } else if cpu_outside(u, d) {
             env_offline_ipc_step_implies_iommu_tables_kept(u, u2, l, d);
             single_step_frame_implies_world_inv_kept(u, u2, d);
-        } else { tlbs_only_changed_implies_world_inv_kept(u, u2); }
+        } else {
+            assert(u.cpu_arr[d as int].lock_state == (LockStateU::WriteLocked { writer: d }) || !index_valid(NUM_CPUS, d)) by {
+                assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
+            };
+            tlbs_only_changed_implies_world_inv_kept(u, u2);
+        }
         kill_frame_implies_held_procs_kept(u, u2, d);
-        if !cpu_outside(u, d) {
+        if u.cpu_arr[d as int].lock_state == (LockStateU::WriteLocked { writer: d }) {
             assert(u2.cpu_arr == u.cpu_arr && u2.thrd_mp == u.thrd_mp && u2.prc_mp == u.prc_mp);
             assert(u2.ctn_mp == u.ctn_mp && u2.edp_mp == u.edp_mp);
             if in_exit(u, d) { exit_holds_at(u, d); }

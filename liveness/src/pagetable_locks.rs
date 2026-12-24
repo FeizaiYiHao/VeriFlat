@@ -547,7 +547,11 @@ pub proof fn cpus_and_refs_kept_implies_others_unchanged(u: KernelU, u2: KernelU
     ensures others_unchanged(u, u2, d),
 {
     assert forall|x: CpuId| #![trigger other_cpu_unchanged(u, u2, x)] x != d implies other_cpu_unchanged(u, u2, x) by {
-        if index_valid(NUM_CPUS, x) { cpu_and_refs_kept_implies_other_cpu_unchanged(u, u2, d, x); }
+        if index_valid(NUM_CPUS, x) {
+            // The cpu of `d`'s running victim runs no thread with progress before or after: it has no table status.
+            if victim_cpu_step(u, u2, x, d) { assert(!table_op(u, x) && !table_op(u2, x) && !table_sharer(u, x) && !table_sharer(u2, x)); }
+            else { cpu_and_refs_kept_implies_other_cpu_unchanged(u, u2, d, x); }
+        }
     };
 }
 

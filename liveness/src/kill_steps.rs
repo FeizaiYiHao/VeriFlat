@@ -16,6 +16,16 @@ use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_sp
 verus! {
 pub open spec fn held_by_other(l: LockStateU, d: CpuId) -> bool { l is WriteLocked && l->WriteLocked_writer != d }
 
+/// The cpu `x` of `d`'s running victim becomes write-locked by `d` and marked (the mark step), or idle without a thread,
+/// unmarked and released (the cpu-to-idle step).
+pub open spec fn victim_cpu_changed(u: KernelU, u2: KernelU, x: CpuId, d: CpuId) -> bool {
+    let c = u.cpu_arr[x as int];
+    let c2 = u2.cpu_arr[x as int];
+    ||| c.lock_state is Unlocked && c2 == (CpuU { lock_state: LockStateU::WriteLocked { writer: d }, being_killed: true, ..c }) && !(c.op is InStep)
+    ||| c.lock_state == (LockStateU::WriteLocked { writer: d }) && c2.lock_state is Unlocked && !c2.being_killed && c2.current_thrd is None && c2.current_prc is None
+        && !(c2.op is InStep)
+}
+
 /// Every thread of `tp` runs on and is write-held by a cpu that holds no page table, so no cpu holding page tables works on,
 /// shares from, or shares into the page table of `tp` through a thread of it.
 pub open spec fn table_unworked(u: KernelU, tp: RwLockProcessPtr) -> bool {
@@ -31,9 +41,10 @@ pub open spec fn table_unworked(u: KernelU, tp: RwLockProcessPtr) -> bool {
 pub open spec fn proc_kview(p: ProcessU) -> ProcessU { ProcessU { subtree_set: Set::empty(), ..p } }
 
 /// What a kill step of `d` leaves alone: no process appears, ancestors, depths, and parents stay, a marked process not held
-/// by `d` stays marked and held, objects other cpus hold stay, container and endpoint locks stay, and every cpu but `d` stays
-/// or is an unlocked cpu outside a kernel step; a zombie stays a zombie or becomes killed, and a killed thread stays killed
-/// or, when `d` write-holds it, is removed (a killed-thread reclaim step).
+/// by `d` stays marked and held, objects other cpus hold stay, container and endpoint locks stay, and every cpu but `d` stays,
+/// or is an unlocked cpu outside a kernel step, or is the cpu of `d`'s running victim, which `d` write-locks and marks or
+/// forces to idle, unmarked and released; a zombie stays a zombie or becomes killed, and a killed thread stays killed or, when
+/// `d` write-holds it, is removed (a killed-thread reclaim step).
 pub open spec fn kill_d_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     &&& u2.prc_mp.dom().subset_of(u.prc_mp.dom())
     &&& forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u2.prc_mp.dom().contains(p) ==> {
@@ -67,6 +78,7 @@ pub open spec fn kill_d_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
         && u2.ctn_mp[c].lock_state != (LockStateU::WriteLocked { writer: d }) ==> u.ctn_mp[c].being_killed && u2.ctn_mp[c].lock_state == u.ctn_mp[c].lock_state
     &&& forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && x != d
         ==> u2.cpu_arr[x as int] == u.cpu_arr[x as int] || cpu_outside(u, x) && cpu_outside(u2, x) && !(u2.cpu_arr[x as int].op is InStep)
+            || victim_cpu_of(u, x, d) && victim_cpu_changed(u, u2, x, d)
     &&& u2.kernel_l4_end == u.kernel_l4_end
 }
 
@@ -170,6 +182,24 @@ pub proof fn table_holder_implies_not_unworked_proc(u: KernelU, d: CpuId, c: Cpu
     if ipc_pages_tables_holder(u, c) { assert(u.prc_mp[u.thrd_mp[peer].owning_prc].owned_thrds.contains(peer)); }
 }
 
+/// The cpu of `d`'s running victim, write-locked after the step, keeps that victim, whose progress the step keeps.
+pub proof fn victim_cpu_changed_implies_no_progress(u: KernelU, u2: KernelU, x: CpuId, d: CpuId)
+    requires kernel_u_ownership_wf(u), kill_d_frame(u, u2, d), index_valid(NUM_CPUS, x), x != d, victim_cpu_of(u, x, d),
+    ensures
+        !cpu_outside(u2, x) ==> u2.cpu_arr[x as int].current_thrd == u.cpu_arr[x as int].current_thrd
+            && cur_thread(u2, x).syscall_progress is None && u2.thrd_mp.dom().contains(u.cpu_arr[x as int].current_thrd->Some_0),
+        !in_kill(u2, x),
+        u2.cpu_arr[x as int] != u.cpu_arr[x as int] && !cpu_outside(u, x) ==> victim_cpu_step(u, u2, x, d),
+        u2.cpu_arr[x as int] != u.cpu_arr[x as int] && !cpu_outside(u2, x) ==> victim_cpu_step(u, u2, x, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    let t = u.cpu_arr[x as int].current_thrd->Some_0;
+    assert(u.thrd_mp.dom().contains(t) && u.thrd_mp[t].state == (ThreadState::RUNNING { cpu_id: x }));
+    if index_valid(NUM_CPUS, d) && u.cpu_arr[d as int].current_thrd == Some(t) { assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]); }
+    assert(u2.cpu_arr[x as int] == u.cpu_arr[x as int] || cpu_outside(u, x) && cpu_outside(u2, x) && !(u2.cpu_arr[x as int].op is InStep)
+        || victim_cpu_of(u, x, d) && victim_cpu_changed(u, u2, x, d));
+}
+
 /// The kill frame of `d` keeps every other cpu, every foreign hold, and every other killer's holds and marks.
 pub proof fn kill_d_frame_implies_others_kept(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_d_frame(u, u2, d),
@@ -197,7 +227,8 @@ pub proof fn kill_d_frame_implies_others_kept(u: KernelU, u2: KernelU, d: CpuId)
         },
 {
     reveal(kernel_u_cpu_ownership_wf);
-    assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by {
+    assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d && !victim_cpu_step(u, u2, x, d) implies cpu_kept(u, u2, x) by {
+        if victim_cpu_of(u, x, d) { victim_cpu_changed_implies_no_progress(u, u2, x, d); }
         assert(u2.cpu_arr[x as int] == u.cpu_arr[x as int] || cpu_outside(u, x) && cpu_outside(u2, x));
         if u2.cpu_arr[x as int] == u.cpu_arr[x as int] && !cpu_outside(u, x) && u.cpu_arr[x as int].current_thrd is Some {
             let t = u.cpu_arr[x as int].current_thrd->Some_0;
@@ -213,11 +244,14 @@ pub proof fn kill_d_frame_implies_others_kept(u: KernelU, u2: KernelU, d: CpuId)
         &&& cpu_outside(u2, x) ==> !(u2.cpu_arr[x as int].op is InStep)
         &&& !cpu_outside(u2, x) && u2.cpu_arr[x as int].current_thrd is Some ==> cur_thread(u2, x).lock_state == (LockStateU::WriteLocked { writer: x }) || cur_thread(u2, x).syscall_progress is None
     } by {
-        assert(cpu_kept(u, u2, x));
+        if victim_cpu_of(u, x, d) { victim_cpu_changed_implies_no_progress(u, u2, x, d); }
+        if !victim_cpu_step(u, u2, x, d) { assert(cpu_kept(u, u2, x)); }
         assert(u.cpu_arr[x as int] == u.cpu_arr[x as int]);
     };
     assert(foreign_holds_kept(u, u2, d));
     assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] x != d && in_kill(u2, x) implies kill_holds(u2, x) by {
+        if victim_cpu_of(u, x, d) { victim_cpu_changed_implies_no_progress(u, u2, x, d); }
+        assert(!victim_cpu_step(u, u2, x, d));
         assert(cpu_kept(u, u2, x));
         assert(in_kill(u, x));
         kill_holds_at(u, x);

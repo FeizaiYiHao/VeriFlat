@@ -12,7 +12,8 @@ verus! {
 /// Cpu `x` keeps its entry, the syscall progress of its running thread, and, when that thread records progress or `x`
 /// write-holds it, the whole thread, unless `x` is write-locked on neither side; every cpu inside a syscall is
 /// write-locked and holds its thread, so this keeps every cpu inside. A cpu in its offline-check window holds no thread,
-/// which other cpus may lock and mark.
+/// which other cpus may lock and mark. The cpu of a killer's running victim, which the killer write-holds, is kept by every
+/// step but its killer's mark and cpu-to-idle steps (`others_kept`) and its own environment events (`victim_env_frame`).
 pub open spec fn cpu_kept(u: KernelU, u2: KernelU, x: CpuId) -> bool {
     (u.cpu_arr[x as int].lock_state is WriteLocked || u2.cpu_arr[x as int].lock_state is WriteLocked) ==> {
         &&& u2.cpu_arr[x as int] == u.cpu_arr[x as int]
@@ -25,16 +26,43 @@ pub open spec fn cpu_kept(u: KernelU, u2: KernelU, x: CpuId) -> bool {
 }
 
 /// `c` is write-locked but holds no running thread: between the hold step of `cpu_offline_check` and its release or offline
-/// step, the only stretch in which a write-locked cpu does not write-hold its running thread.
+/// step, and while a killer write-holds the cpu of its running victim (`cpu_held_victim`).
 pub open spec fn cpu_unbound(u: KernelU, c: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, c)
     &&& u.cpu_arr[c as int].lock_state is WriteLocked
     &&& u.cpu_arr[c as int].current_thrd is None || cur_thread(u, c).lock_state != (LockStateU::WriteLocked { writer: c })
 }
 
-/// Every cpu but `d` is kept.
+/// Cpu `x` does not write-hold itself and runs a thread that `d` write-holds and that records no syscall progress: before a
+/// kill step of `d`, the cpu of its running victim, which the mark and cpu-to-idle steps change.
+pub open spec fn victim_cpu_of(u: KernelU, x: CpuId, d: CpuId) -> bool {
+    &&& u.cpu_arr[x as int].lock_state != (LockStateU::WriteLocked { writer: x })
+    &&& u.cpu_arr[x as int].current_thrd is Some
+    &&& cur_thread(u, x).lock_state == (LockStateU::WriteLocked { writer: d })
+    &&& cur_thread(u, x).syscall_progress is None
+}
+
+/// The step of `d` changes the cpu `x` of its running victim: `x` is a victim cpu of `d` before, does not write-hold itself
+/// after, and runs no thread or a thread without progress after.
+pub open spec fn victim_cpu_step(u: KernelU, u2: KernelU, x: CpuId, d: CpuId) -> bool {
+    &&& victim_cpu_of(u, x, d)
+    &&& u2.cpu_arr[x as int].lock_state != (LockStateU::WriteLocked { writer: x })
+    &&& u2.cpu_arr[x as int].current_thrd is None || cur_thread(u2, x).syscall_progress is None
+}
+
+/// Every cpu but `d` and the cpu of a running victim of `d` that the step changes is kept.
 pub open spec fn others_kept(u: KernelU, u2: KernelU, d: CpuId) -> bool {
-    forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d ==> cpu_kept(u, u2, x)
+    forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d && !victim_cpu_step(u, u2, x, d) ==> cpu_kept(u, u2, x)
+}
+
+/// `c` is write-locked by another cpu, runs a thread that records no syscall progress, and runs outside a kernel step: the
+/// cpu of a killer's running victim between the kill's mark and cpu-to-idle steps, inside no syscall.
+pub open spec fn cpu_held_victim(u: KernelU, c: CpuId) -> bool {
+    &&& u.cpu_arr[c as int].lock_state is WriteLocked
+    &&& u.cpu_arr[c as int].lock_state->WriteLocked_writer != c
+    &&& u.cpu_arr[c as int].current_thrd is Some
+    &&& cur_thread(u, c).syscall_progress is None
+    &&& !(u.cpu_arr[c as int].op is InStep)
 }
 
 /// `c` is not write-locked, so it is inside no syscall.
@@ -73,6 +101,18 @@ pub open spec fn tables_kept(u: KernelU, u2: KernelU) -> bool {
 pub open spec fn single_step_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     &&& others_kept(u, u2, d)
     &&& cpu_outside(u, d) && cpu_outside(u2, d)
+    &&& object_locks_same(u, u2)
+    &&& tables_kept(u, u2)
+    &&& !table_op(u, d) && !table_op(u2, d)
+}
+
+/// The frame of an environment event of the cpu `d` of a running victim, which its killer write-holds: every other cpu, every
+/// lock, and every pagetable are kept, and `d` keeps its lock, mark, thread, and process and stays a held victim cpu.
+pub open spec fn victim_env_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
+    &&& others_kept(u, u2, d)
+    &&& cpu_held_victim(u, d) && cpu_held_victim(u2, d)
+    &&& u2.cpu_arr[d as int].lock_state == u.cpu_arr[d as int].lock_state && u2.cpu_arr[d as int].being_killed == u.cpu_arr[d as int].being_killed
+    &&& u2.cpu_arr[d as int].current_thrd == u.cpu_arr[d as int].current_thrd && u2.cpu_arr[d as int].current_prc == u.cpu_arr[d as int].current_prc
     &&& object_locks_same(u, u2)
     &&& tables_kept(u, u2)
     &&& !table_op(u, d) && !table_op(u2, d)

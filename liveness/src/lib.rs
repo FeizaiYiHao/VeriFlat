@@ -194,6 +194,16 @@
 //! Round 37 (kernel e298a4e3e, G41; stronger form 5108a9ccd): `Thread::inv` states that only a running thread records
 //! progress, so a thread waiting for its reply records none, and `kernel_u_ownership_wf` carries it as
 //! `kernel_u_progress_only_running_wf`, so `reply_waiters_idle` leaves `world_post_allowed`.
+//! Round 38 (draft `cpu-mark-contract`, the cpu kill mark at commit points): the kill forces a running victim's cpu to idle
+//! in two steps, `KillProcessMarkCpu` (write-lock and mark the cpu) and `KillProcessCpuToIdle` (unmark, idle, release), and
+//! the cpu stays write-held by the killer and marked between them while it runs the victim outside a kernel step and takes
+//! trap and register events. `kill_label` lists the mark step; a running victim's wanted cpu is unlocked or write-held by its
+//! killer (`kill_victim_wanted`). Only a cpu write-held by itself runs inside its kernel step (`locked_cpus_in_step`); a cpu
+//! write-held by another is the marked cpu of a running victim (`victim_cpus_held`, part of `world_inv`), stepped only by its
+//! environment events (`victim_env_frame`) and its killer's two steps, which `others_kept` and `kill_d_frame` exempt and
+//! `cpu_frame` / `cpu_locks_frame` describe. Hypothesis (1) counts a would-pull-nothing orphan tick only while the cpu is
+//! unmarked (S3). Open: the scheduling proof's served-shard cpu is unmarked only by `stuck_ctx_implies_shard_cpu_unmarked`,
+//! unproved (see there; proposed S3').
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

@@ -611,6 +611,35 @@ proof fn env_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: 
     }
 }
 
+/// The mark step changes only the victim's cpu, which it write-locks and marks.
+proof fn kill_mark_cpu_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), l is KillProcessMarkCpu, labeled_step(l, u, u2, d),
+    ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
+{
+    reveal(kill_process_mark_running_victim_cpu_step); reveal(kill_process_middle_step_pre);
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_running_thread_cpu_wf);
+    let v = kill_process_stage(u, d)->Thread_thrd_ptr;
+    let r = u.thrd_mp[v].state->RUNNING_cpu_id;
+    assert(u.cpu_arr[r as int].state is Running);
+    assert(u2.cpu_arr[r as int].lock_state == (LockStateU::WriteLocked { writer: d }));
+    assert(u2.thrd_mp == u.thrd_mp && u2.ctn_mp == u.ctn_mp && u2.prc_mp == u.prc_mp);
+    assert forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] index_valid(NUM_CPUS, c) && c != r implies u2.cpu_arr[c as int] == u.cpu_arr[c as int] by {};
+}
+
+/// The cpu-to-idle step changes the victim's cpu, which it releases unmarked and idle, and kills the victim.
+proof fn kill_cpu_to_idle_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), l is KillProcessCpuToIdle, labeled_step(l, u, u2, d),
+    ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
+{
+    reveal(kill_process_kill_running_victim_step); reveal(kill_process_middle_step_pre);
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_running_thread_cpu_wf);
+    let v = kill_process_stage(u, d)->Thread_thrd_ptr;
+    let r = u.thrd_mp[v].state->RUNNING_cpu_id;
+    assert(u.cpu_arr[r as int].state is Running);
+    assert(u.cpu_arr[r as int].lock_state == (LockStateU::WriteLocked { writer: d }) && u2.cpu_arr[r as int].lock_state is Unlocked);
+    assert forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] index_valid(NUM_CPUS, c) && c != r implies u2.cpu_arr[c as int] == u.cpu_arr[c as int] by {};
+}
+
 /// The kill's steps other than the dequeue touch no run queue; the victims they change are killed.
 proof fn kill_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
@@ -642,11 +671,8 @@ proof fn kill_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
         },
         StepLabel::KillProcessMarkThread => { reveal(kill_process_mark_thread_step); },
         StepLabel::KillProcessDequeueEndpoint => { reveal(kill_process_kill_waiting_victim_step); },
-        StepLabel::KillProcessCpuToIdle => {
-            reveal(kill_process_kill_running_victim_step); reveal(kernel_u_running_thread_cpu_wf);
-            let v = kill_process_stage(u, d)->Thread_thrd_ptr;
-            assert(u.cpu_arr[u.thrd_mp[v].state->RUNNING_cpu_id as int].state is Running);
-        },
+        StepLabel::KillProcessMarkCpu => { kill_mark_cpu_implies_sched_frame(u, u2, l, d); },
+        StepLabel::KillProcessCpuToIdle => { kill_cpu_to_idle_implies_sched_frame(u, u2, l, d); },
         StepLabel::KillProcessZombieVictim => { reveal(kill_process_kill_zombie_victim_step); },
         StepLabel::KillProcessUnlink => { reveal(kill_process_unlink_step); },
         StepLabel::KillProcessLockTable => { reveal(kill_process_lock_table_step); },

@@ -424,6 +424,16 @@ pub proof fn ipc_pages_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLa
         labeled_step(l, u, u2, d),
     ensures in_ipc_pages(u2, d) ==> ipc_pages_holds(u2, d),
 {
+    if l is IpcPagesEnter { ipc_pages_enter_implies_own_holds(u, u2, l, d); } else { ipc_pages_other_step_implies_own_holds(u, u2, l, d); }
+}
+
+/// `ipc_pages_step_implies_own_holds` for the enter step.
+proof fn ipc_pages_enter_implies_own_holds(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d), l is IpcPagesEnter,
+        labeled_step(l, u, u2, d),
+    ensures in_ipc_pages(u2, d) ==> ipc_pages_holds(u2, d),
+{
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
     ipc_pages_step_implies_start(u, u2, l, d);
     ipc_pages_step_implies_moved_idle(u, u2, l, d);
@@ -440,29 +450,42 @@ pub proof fn ipc_pages_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLa
             assert(prog->IpcPages_source_range.wf() && prog->IpcPages_target_range.wf());
             assert(ipc_pages_channel_held(u2, d, channel_index));
         },
-        _ => {
-            let i = choose|i: EndpointIdx| #[trigger] ipc_pages_channel_held(u, d, i);
-            assert(ipc_pages_channel_held(u, d, i));
-            let ep = cur_thread(u, d).edp_descriptors[i as int]->Some_0;
-            assert(u.edp_mp.dom().contains(ep));
-            if table_sharer(u, d) { assert(sharer_holds_tables(u, d)); }
-            match l {
-                StepLabel::IpcPagesLockTables { channel_index, tables } => { reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_lock_tables_step); },
-                StepLabel::IpcPagesCheck { channel_index } => { reveal(ipc_pages_check_step_pre); reveal(ipc_pages_check_step); },
-                StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step_pre); reveal(ipc_pages_downgrade_step); },
-                StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step_pre); reveal(ipc_pages_unlock_tables_step); },
-                StepLabel::IpcPagesFinish { channel_index } => { reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); },
-                StepLabel::Share4kDirectory => { reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at); },
-                StepLabel::Share4kLeaf => { reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at); },
-                _ => {},
-            }
-            if in_ipc_pages(u2, d) {
-                assert(u2.thrd_mp[tp].edp_descriptors == u.thrd_mp[tp].edp_descriptors);
-                assert(u2.edp_mp[ep].lock_state == u.edp_mp[ep].lock_state);
-                assert(ipc_pages_channel_held(u2, d, i));
-                assert(ipc_pages_peer(u2, d) == ipc_pages_peer(u, d));
-            }
-        },
+        _ => {},
+    }
+}
+
+/// `ipc_pages_step_implies_own_holds` for the steps after entering, which keep the held channel.
+proof fn ipc_pages_other_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d), !(l is IpcPagesEnter),
+        labeled_step(l, u, u2, d),
+    ensures in_ipc_pages(u2, d) ==> ipc_pages_holds(u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
+    ipc_pages_step_implies_start(u, u2, l, d);
+    ipc_pages_step_implies_moved_idle(u, u2, l, d);
+    ipc_pages_step_implies_frame(u, u2, l, d);
+    let tp = u.cpu_arr[d as int].current_thrd->Some_0;
+    let i = choose|i: EndpointIdx| #[trigger] ipc_pages_channel_held(u, d, i);
+    assert(ipc_pages_channel_held(u, d, i));
+    let ep = cur_thread(u, d).edp_descriptors[i as int]->Some_0;
+    assert(u.edp_mp.dom().contains(ep));
+    if table_sharer(u, d) { assert(sharer_holds_tables(u, d)); }
+    match l {
+        StepLabel::IpcPagesLockTables { channel_index, tables } => { reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_lock_tables_step); },
+        StepLabel::IpcPagesCheck { channel_index } => { reveal(ipc_pages_check_step_pre); reveal(ipc_pages_check_step); },
+        StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step_pre); reveal(ipc_pages_downgrade_step); },
+        StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step_pre); reveal(ipc_pages_unlock_tables_step); },
+        StepLabel::IpcPagesFinish { channel_index } => { reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); },
+        StepLabel::Share4kDirectory => { reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at); },
+        StepLabel::Share4kLeaf => { reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at); },
+        _ => {},
+    }
+    if in_ipc_pages(u2, d) {
+        assert(u2.thrd_mp[tp].edp_descriptors == u.thrd_mp[tp].edp_descriptors);
+        assert(u2.edp_mp[ep].lock_state == u.edp_mp[ep].lock_state);
+        assert(ipc_pages_channel_held(u2, d, i));
+        assert(ipc_pages_peer(u2, d) == ipc_pages_peer(u, d));
     }
 }
 

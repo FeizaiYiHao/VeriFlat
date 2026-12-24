@@ -18,7 +18,7 @@ verus! {
 /// The labels of `kill_process` in the world, the five killed-thread reclaim steps included (round 24).
 pub open spec fn kill_label(l: StepLabel) -> bool {
     ||| l is KillProcessEnter || l is KillProcessMarkChild || l is KillProcessDangling || l is KillProcessMarkThread
-    ||| l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint || l is KillProcessCpuToIdle || l is KillProcessZombieVictim
+    ||| l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint || l is KillProcessMarkCpu || l is KillProcessCpuToIdle || l is KillProcessZombieVictim
     ||| l is KillProcessUnlink || l is KillProcessLockTable || l is KillProcessTableHidden || l is KillProcessTlbCleared
     ||| l is KillProcessFlushed || l is KillProcessUnownFunctions || l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota || l is KillProcessUnlockTable
     ||| l is KillProcessZombify || l is KillProcessZombieRetire || l is KillProcessRetire || l is KillProcessFinish
@@ -296,6 +296,13 @@ pub open spec fn processes_wf(u: KernelU) -> bool { forall|p: RwLockProcessPtr| 
 /// The invariants the kill needs from the whole world.
 pub open spec fn kill_world_inv(u: KernelU) -> bool { kill_locks_held(u) && killed_held(u) && threads_wf(u) && cpus_wf(u) && processes_wf(u) && killed_ctns_held(u) }
 
+/// Every cpu write-held by another cpu is marked, runs a thread that records no syscall progress, and runs outside a kernel
+/// step: the cpu of a killer's running victim between the kill's mark and cpu-to-idle steps.
+pub open spec fn victim_cpus_held(u: KernelU) -> bool {
+    forall|x: CpuId| #![trigger u.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && u.cpu_arr[x as int].lock_state is WriteLocked
+        && u.cpu_arr[x as int].lock_state->WriteLocked_writer != x ==> cpu_held_victim(u, x) && u.cpu_arr[x as int].being_killed
+}
+
 /// The boot facts the kill invariants start from: no process and no container is marked, every thread and process is well
 /// formed, and no cpu runs a kernel step.
 pub open spec fn kill_quiescent(u: KernelU) -> bool {
@@ -348,12 +355,13 @@ pub open spec fn kill_thread_wanted(u: KernelU, c: CpuId) -> bool {
         ==> cl.lock_state is Unlocked || cl.state is DANGLING && cl.lock_state == (LockStateU::WriteLocked { writer: c })
 }
 
-/// Dequeuing a victim that waits on an endpoint needs that endpoint unlocked; forcing the cpu running the victim to idle
-/// needs that cpu unlocked.
+/// Dequeuing a victim that waits on an endpoint needs that endpoint unlocked; marking the cpu running the victim needs that
+/// cpu unlocked, and forcing it to idle needs it write-held by `c`, as the marking step leaves it.
 pub open spec fn kill_victim_wanted(u: KernelU, c: CpuId) -> bool {
     let vt = u.thrd_mp[kill_process_stage(u, c)->Thread_thrd_ptr];
+    let r = u.cpu_arr[vt.state->RUNNING_cpu_id as int].lock_state;
     &&& vt.state.is_endpoint_waiting() ==> u.edp_mp[vt.blocking_edp_ptr->Some_0].lock_state is Unlocked
-    &&& vt.state is RUNNING ==> u.cpu_arr[vt.state->RUNNING_cpu_id as int].lock_state is Unlocked
+    &&& vt.state is RUNNING ==> r is Unlocked || r == (LockStateU::WriteLocked { writer: c })
 }
 
 /// Locking the empty target's page table needs it unlocked.

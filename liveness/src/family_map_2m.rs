@@ -625,6 +625,59 @@ pub proof fn map_2m_step_implies_vas_kept(u: KernelU, u2: KernelU, l: StepLabel,
         kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), map_2m_label(l), labeled_step(l, u, u2, d),
     ensures table_ops_vas(u2),
 {
+    if l is Mmap2mLeaf || l is Unmap2mLeaf { map_2m_leaf_step_implies_vas_kept(u, u2, l, d); }
+    else { map_2m_other_step_implies_vas_kept(u, u2, l, d); }
+}
+
+/// `map_2m_step_implies_vas_kept` for the two leaf steps.
+proof fn map_2m_leaf_step_implies_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        new_container_locks_held(u),
+        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), l is Mmap2mLeaf || l is Unmap2mLeaf, labeled_step(l, u, u2, d),
+    ensures table_ops_vas(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    map_2m_step_implies_frame(u, u2, l, d);
+    map_2m_step_implies_kill_frame(u, u2, l, d);
+    kill_frames_implies_holder_refs_kept(u, u2, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
+    if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && table_op_vas(u, d)); }
+    match l {
+        StepLabel::Mmap2mLeaf => {
+            reveal(mmap_2m_leaf_step_pre); reveal(mmap_2m_leaf_step);
+            let prog = table_progress(u, d);
+            let r = prog->Mmap2m_range;
+            let m = prog->Mmap2m_mapped as int;
+            assert forall|k: int| #![trigger r.view()[k]] m + 1 <= k < r.len implies mmap_2m_page_unmapped(table_pagetable(u2, d), r.view()[k]) by {
+                assert(r.view()[k] != r.view()[m]);
+                assert(mmap_2m_page_unmapped(table_pagetable(u, d), r.view()[k]));
+            };
+            assert(mmap_2m_page_unmapped(table_pagetable(u, d), r.view()[m]));
+            map_2m_leaf_implies_others_vas_kept(u, u2, d, r.view()[m], true);
+        },
+        StepLabel::Unmap2mLeaf => {
+            reveal(unmap_2m_leaf_step_pre); reveal(unmap_2m_leaf_step);
+            let prog = table_progress(u, d);
+            let r = prog->Unmap2m_range;
+            let m = prog->Unmap2m_unmapped as int;
+            assert forall|k: int| #![trigger r.view()[k]] m + 1 <= k < r.len
+                implies table_pagetable(u2, d).mapping_2m.dom().contains(r.view()[k]) && !table_pagetable(u2, d).mapping_2m[r.view()[k]].is_io by {
+                assert(r.view()[k] != r.view()[m]);
+                assert(table_pagetable(u, d).mapping_2m.dom().contains(r.view()[k]));
+            };
+            map_2m_leaf_implies_others_vas_kept(u, u2, d, r.view()[m], false);
+        },
+        _ => {},
+    }
+}
+
+/// `map_2m_step_implies_vas_kept` for the steps other than the leaf steps, which keep every mapping.
+proof fn map_2m_other_step_implies_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        new_container_locks_held(u),
+        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), map_2m_label(l), !(l is Mmap2mLeaf || l is Unmap2mLeaf), labeled_step(l, u, u2, d),
+    ensures table_ops_vas(u2),
+{
     reveal(kernel_u_cpu_ownership_wf);
     map_2m_step_implies_frame(u, u2, l, d);
     map_2m_step_implies_kill_frame(u, u2, l, d);
@@ -666,30 +719,6 @@ pub proof fn map_2m_step_implies_vas_kept(u: KernelU, u2: KernelU, l: StepLabel,
             table_mappings_same_implies_vas_kept(u, u2, d);
         },
         StepLabel::Unmap2mExit => { reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_exit_step); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::Mmap2mLeaf => {
-            reveal(mmap_2m_leaf_step_pre); reveal(mmap_2m_leaf_step);
-            let prog = table_progress(u, d);
-            let r = prog->Mmap2m_range;
-            let m = prog->Mmap2m_mapped as int;
-            assert forall|k: int| #![trigger r.view()[k]] m + 1 <= k < r.len implies mmap_2m_page_unmapped(table_pagetable(u2, d), r.view()[k]) by {
-                assert(r.view()[k] != r.view()[m]);
-                assert(mmap_2m_page_unmapped(table_pagetable(u, d), r.view()[k]));
-            };
-            assert(mmap_2m_page_unmapped(table_pagetable(u, d), r.view()[m]));
-            map_2m_leaf_implies_others_vas_kept(u, u2, d, r.view()[m], true);
-        },
-        StepLabel::Unmap2mLeaf => {
-            reveal(unmap_2m_leaf_step_pre); reveal(unmap_2m_leaf_step);
-            let prog = table_progress(u, d);
-            let r = prog->Unmap2m_range;
-            let m = prog->Unmap2m_unmapped as int;
-            assert forall|k: int| #![trigger r.view()[k]] m + 1 <= k < r.len
-                implies table_pagetable(u2, d).mapping_2m.dom().contains(r.view()[k]) && !table_pagetable(u2, d).mapping_2m[r.view()[k]].is_io by {
-                assert(r.view()[k] != r.view()[m]);
-                assert(table_pagetable(u, d).mapping_2m.dom().contains(r.view()[k]));
-            };
-            map_2m_leaf_implies_others_vas_kept(u, u2, d, r.view()[m], false);
-        },
         _ => {},
     }
 }
@@ -781,7 +810,9 @@ pub proof fn table_invariants_implies_map_2m_never_blocked(u: KernelU, c: CpuId)
     reveal(kernel_u_cpu_ownership_wf);
     reveal(mmap_2m_directory_step_pre); reveal(mmap_2m_downgrade_step_pre); reveal(mmap_2m_leaf_step_pre); reveal(mmap_2m_exit_step_pre);
     reveal(unmap_2m_leaf_step_pre); reveal(unmap_2m_flush_step_pre); reveal(unmap_2m_refund_step_pre);
-    assert(table_op(u, c) && table_op_holds_locks(u, c) && table_op_shape(u, c) && table_op_vas(u, c));
+    assert(table_op(u, c));
+    assert(table_op_holds_locks(u, c) && table_op_shape(u, c));
+    assert(table_op_vas(u, c));
     assert(u.thrd_mp.dom().contains(u.cpu_arr[c as int].current_thrd->Some_0));
     let prog = cur_thread(u, c).syscall_progress->Some_0;
     if prog is Mmap2m {

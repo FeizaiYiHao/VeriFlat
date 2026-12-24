@@ -220,8 +220,8 @@ proof fn kill_unown_enabled(u: KernelU, c: CpuId)
 /// killed.
 proof fn kill_thread_implies_enabled(u: KernelU, c: CpuId)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), in_kill(u, c), kill_holds(u, c), kill_wanted_free(u, c), kill_process_stage(u, c) is Thread,
-        kill_process_middle_step_pre(u, c), kill_walking(u, c),
+        kernel_u_ownership_wf(u), kill_world_inv(u), victim_cpus_held(u), in_kill(u, c), kill_holds(u, c), kill_wanted_free(u, c),
+        kill_process_stage(u, c) is Thread, kill_process_middle_step_pre(u, c), kill_walking(u, c),
     ensures kill_enabled(u, c),
 {
     assert(kill_walk_holds(u, c));
@@ -254,16 +254,31 @@ proof fn kill_thread_implies_enabled(u: KernelU, c: CpuId)
         };
         assert(labeled_step(StepLabel::KillProcessDequeueEndpoint, u, u2, c));
     } else if vt.state is RUNNING {
-        reveal(kill_process_kill_running_victim_step);
         let remote = vt.state->RUNNING_cpu_id;
+        let rc = u.cpu_arr[remote as int];
         assert(u.cpu_arr[remote as int].current_thrd == Some(v));
         assert(u.cpu_arr[remote as int] == u.cpu_arr[remote as int]);
-        let u2 = KernelU {
-            cpu_arr: u.cpu_arr.update(remote as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..u.cpu_arr[remote as int] }),
-            thrd_mp: u.thrd_mp.insert(v, ThreadU { state: ThreadState::KILLED, fp: None, ..vt }),
-            ..u
-        };
-        assert(labeled_step(StepLabel::KillProcessCpuToIdle, u, u2, c));
+        assert(remote != c) by { assert(u.cpu_arr[c as int] == u.cpu_arr[c as int]); };
+        if rc.lock_state is Unlocked {
+            // The victim's cpu is unlocked and outside a kernel step: the mark step write-locks and marks it.
+            reveal(kill_process_mark_running_victim_cpu_step);
+            assert(cpu_outside(u, remote));
+            let u2 = KernelU { cpu_arr: u.cpu_arr.update(remote as int, CpuU { lock_state: LockStateU::WriteLocked { writer: c }, being_killed: true, ..rc }), ..u };
+            assert(labeled_step(StepLabel::KillProcessMarkCpu, u, u2, c));
+        } else {
+            // `c` write-holds the victim's cpu, marked and outside a kernel step: the cpu-to-idle step.
+            reveal(kill_process_kill_running_victim_step);
+            assert(rc.lock_state == (LockStateU::WriteLocked { writer: c }));
+            assert(cpu_held_victim(u, remote) && rc.being_killed);
+            let u2 = KernelU {
+                cpu_arr: u.cpu_arr.update(remote as int, CpuU {
+                    lock_state: LockStateU::Unlocked, being_killed: false, state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..rc
+                }),
+                thrd_mp: u.thrd_mp.insert(v, ThreadU { state: ThreadState::KILLED, fp: None, ..vt }),
+                ..u
+            };
+            assert(labeled_step(StepLabel::KillProcessCpuToIdle, u, u2, c));
+        }
     } else if vt.state is ZOMBIE {
         reveal(kill_process_kill_zombie_victim_step);
         let u2 = KernelU { thrd_mp: u.thrd_mp.insert(v, ThreadU { state: ThreadState::KILLED, ..vt }), ..u };
@@ -440,7 +455,7 @@ proof fn kill_zombie_implies_enabled(u: KernelU, c: CpuId)
 /// Property (a) for `kill_process` and `kill_container`, never blocked on free locks: under the world's kill invariants and
 /// restrictions, a cpu inside a kill whose wanted locks are free has an enabled kill step.
 pub proof fn kill_world_inv_wanted_free_implies_kill_enabled(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kc_allowed(u), in_kill(u, c), kill_wanted_free(u, c),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), victim_cpus_held(u), kc_allowed(u), in_kill(u, c), kill_wanted_free(u, c),
     ensures kill_enabled(u, c),
 {
     kill_holds_at(u, c);

@@ -7,7 +7,9 @@
 //!     the entry waits for is always obtained, so an entry whose call would act (its `*_syscall_result` would switch or pull
 //!     on an online cpu) takes its step. In U: from every index on, each cpu eventually takes a Schedule step or reaches a
 //!     state in which the scheduler would not switch, and for every cursor eventually takes that orphan pull or reaches a
-//!     state in which it would pull nothing.
+//!     state in which it would pull nothing while it carries no kill mark. A marked cpu runs no entry (each own-cpu
+//!     acquisition returns at once while the mark lasts), so only unmarked states count; the killer's next kill step clears
+//!     the mark.
 //! (2) `pull_ping_pong_ends`: the head-of-queue thread is not pulled back and forth between idle cpus forever: from some
 //!     index on, no rebalance pull moves `t`.
 //! (3) `killed_threads_leave_queues` and `shard_cpu_runs_killed_finitely`: kills complete; a killed thread does not stay
@@ -24,9 +26,12 @@
 //!     B takes that step A requests B offline and B takes its offline check and goes Off; now A's orphan pull from cursor
 //!     B would take `t`, but before A takes it A brings B online again. Every scheduling entry of A and B reaches a state
 //!     in which it would do nothing infinitely often, so (1) holds with no step on `t`, and (2) to (4) hold.
-//! The start state satisfies the run-queue invariant and carries no `kill_container` mark (no cpu and no cpu set marked).
-//! No world step marks a cpu, and `kill_container` marks the cpu set only of a container without processes, which no
-//! world step gives processes again (`cpu_frame`), so a waiting thread's container stays unmarked (`kc_marks_ok`).
+//! The start state satisfies the run-queue invariant and carries no kill mark (no cpu and no cpu set marked). Only
+//! `kill_process` marks a cpu: its mark step marks the cpu running its victim, which it write-holds, and its cpu-to-idle step
+//! clears the mark. This theorem does not assume a quiescent start, so nothing here ties a marked cpu to a killer's victim,
+//! and that the cpu of the shard `t` waits on is unmarked is the open lemma `stuck_ctx_implies_shard_cpu_unmarked`.
+//! `kill_container` marks the cpu set only of a container without processes, which no world step gives processes again
+//! (`cpu_frame`), so a waiting thread's container stays unmarked (`kc_marks_ok`).
 use vstd::prelude::*;
 use crate::*;
 use crate::temporal::*;
@@ -49,9 +54,10 @@ pub open spec fn orphan_pull_wanted(u: KernelU, c: CpuId, x: CpuId) -> bool { in
 /// At `k` cpu `c` takes a Schedule step, or its scheduler would not switch.
 pub open spec fn schedule_tick_at(b: Execution<Snap>, c: CpuId, k: nat) -> bool { b(k).cpu == c && b(k).label is Schedule || !schedule_wanted(b(k).u, c) }
 
-/// At `k` cpu `c` takes the orphan pull from cursor `x`, or that orphan pull would pull nothing.
+/// At `k` cpu `c` takes the orphan pull from cursor `x`, or that orphan pull would pull nothing while `c` carries no kill
+/// mark.
 pub open spec fn orphan_tick_at(b: Execution<Snap>, c: CpuId, x: CpuId, k: nat) -> bool {
-    b(k).cpu == c && b(k).label == (StepLabel::OrphanPull { cursor: x }) || !orphan_pull_wanted(b(k).u, c, x)
+    b(k).cpu == c && b(k).label == (StepLabel::OrphanPull { cursor: x }) || !orphan_pull_wanted(b(k).u, c, x) && !b(k).u.cpu_arr[c as int].being_killed
 }
 
 pub open spec fn schedule_tick_after(b: Execution<Snap>, c: CpuId, i: nat) -> bool { exists|k: nat| i <= k && #[trigger] schedule_tick_at(b, c, k) }
@@ -124,17 +130,16 @@ pub open spec fn shard_service_kept_from(b: Execution<Snap>, t: RwLockThreadPtr,
 /// that shard.
 pub open spec fn shard_service_lost_finitely(b: Execution<Snap>, t: RwLockThreadPtr) -> bool { exists|i0: nat| #[trigger] shard_service_kept_from(b, t, i0) }
 
-/// No cpu and no cpu set carries a `kill_container` mark.
+/// No cpu carries a kill mark and no cpu set a `kill_container` mark.
 pub open spec fn no_kill_container_marks(u: KernelU) -> bool {
     &&& forall|c: CpuId| #![trigger u.cpu_arr[c as int]] index_valid(NUM_CPUS, c) ==> !u.cpu_arr[c as int].being_killed
     &&& forall|ctn: RwLockContainerPtr| #![trigger u.ctn_mp[ctn]] u.ctn_mp.dom().contains(ctn) ==> !u.ctn_mp[ctn].cpu_set_killed
 }
 
-/// No cpu carries a `kill_container` mark, and a container whose cpu set is marked owns no process; a world step keeps
-/// this, and a waiting thread's container is then unmarked.
+/// A container whose cpu set is marked owns no process; a world step keeps this, and a waiting thread's container is then
+/// unmarked.
 pub open spec fn kc_marks_ok(u: KernelU) -> bool {
-    &&& forall|c: CpuId| #![trigger u.cpu_arr[c as int]] index_valid(NUM_CPUS, c) ==> !u.cpu_arr[c as int].being_killed
-    &&& forall|ctn: RwLockContainerPtr| #![trigger u.ctn_mp[ctn]] u.ctn_mp.dom().contains(ctn) && u.ctn_mp[ctn].cpu_set_killed
+    forall|ctn: RwLockContainerPtr| #![trigger u.ctn_mp[ctn]] u.ctn_mp.dom().contains(ctn) && u.ctn_mp[ctn].cpu_set_killed
         ==> u.ctn_mp[ctn].owned_prcs.is_empty()
 }
 
@@ -169,7 +174,6 @@ proof fn world_behavior_implies_start_facts_kept(b: Execution<Snap>, k: nat)
         world_step_implies_run_step(b(j).u, b(k).u, b(j).label, b(j).cpu, arbitrary());
         let u = b(j).u;
         let u2 = b(k).u;
-        assert forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] index_valid(NUM_CPUS, c) implies !u2.cpu_arr[c as int].being_killed by { assert(!u.cpu_arr[c as int].being_killed); };
         assert forall|ctn: RwLockContainerPtr| #![trigger u2.ctn_mp[ctn]] u2.ctn_mp.dom().contains(ctn) && u2.ctn_mp[ctn].cpu_set_killed
             implies u2.ctn_mp[ctn].owned_prcs.is_empty() by {
             if u.ctn_mp.dom().contains(ctn) { assert(u.ctn_mp[ctn] == u.ctn_mp[ctn]); }
@@ -189,16 +193,29 @@ pub open spec fn stuck_ctx(b: Execution<Snap>, t: RwLockThreadPtr, c: RwLockCont
         ==> cpu_serves_container(b(k + 1).u, c, shard_of(b(k).u, t))
 }
 
-/// From `m` on, cpu `a` and the container of `t` carry no `kill_container` mark.
+/// From `m` on, the container of `t` carries no `kill_container` mark.
 proof fn stuck_ctx_implies_unmarked(b: Execution<Snap>, t: RwLockThreadPtr, c: RwLockContainerPtr, a: CpuId, m: nat, k: nat)
     requires stuck_ctx(b, t, c, a, m), m <= k,
-    ensures !b(k).u.cpu_arr[a as int].being_killed, !b(k).u.ctn_mp[c].cpu_set_killed,
+    ensures !b(k).u.ctn_mp[c].cpu_set_killed,
 {
     let u = b(k).u;
     assert(b(k) == b(k));
     assert(world_step(b(k), b(k + 1)));
     queue_inv_implies_queued(u, t);
     waiting_implies_cpu_set_unmarked(u, t);
+}
+
+/// From `m` on, the cpu of the shard `t` waits on carries no kill mark. OPEN, not proved: with the kill's mark step in the
+/// world a marked cpu runs a marked thread, so (3b) would give this, but only under the world invariant, which this theorem,
+/// from any start with the run-queue invariant and no mark, does not have: from such a start a cpu write-held by a killer
+/// can take its own middle steps (their U pres name the cpu's lock as `is WriteLocked`, with no writer) and drop its thread
+/// while marked. The proposed statement change S3' (hypothesis (1)'s scheduler clause for unmarked states, as S3 states its
+/// orphan-pull clause) removes the need for this lemma.
+proof fn stuck_ctx_implies_shard_cpu_unmarked(b: Execution<Snap>, t: RwLockThreadPtr, c: RwLockContainerPtr, a: CpuId, m: nat, k: nat)
+    requires stuck_ctx(b, t, c, a, m), m <= k,
+    ensures !b(k).u.cpu_arr[shard_of(b(k).u, t) as int].being_killed,
+{
+    hide(stuck_ctx);
 }
 
 /// `t` stays on shard `s` at every index of `k0..=k`.
@@ -266,12 +283,26 @@ proof fn stuck_on_shard_without_pos_drop_implies_head_kept(b: Execution<Snap>, t
         forall|k: nat| #![trigger b(k)] k0 <= k ==> !pops_at(b, k, c, shard_of(b(k0).u, t)),
         forall|k: nat| #![trigger b(k)] k0 <= k ==> !b(k).u.thrd_mp[queue_of(b(k0).u, t)[0]].being_killed,
 {
+    hide(stuck_ctx);
+    stuck_on_shard_without_pos_drop_implies_pos_kept(b, t, c, a, m, k0);
+    stuck_on_shard_without_pos_drop_implies_no_pop(b, t, c, a, m, k0);
+    stuck_on_shard_without_pos_drop_implies_head_unkilled(b, t, c, a, m, k0);
+}
+
+/// The first part of `stuck_on_shard_without_pos_drop_implies_head_kept`: `t` stays at its position behind the same head.
+proof fn stuck_on_shard_without_pos_drop_implies_pos_kept(b: Execution<Snap>, t: RwLockThreadPtr, c: RwLockContainerPtr, a: CpuId, m: nat, k0: nat)
+    requires
+        stuck_ctx(b, t, c, a, m), m <= k0, forall|k: nat| #![trigger b(k)] k0 <= k ==> shard_of(b(k).u, t) == shard_of(b(k0).u, t),
+        forall|k: nat| k0 <= k ==> !(#[trigger] pos(b(k).u, t) < pos(b(k0).u, t)),
+    ensures
+        forall|k: nat| #![trigger b(k)] k0 <= k ==> pos(b(k).u, t) == pos(b(k0).u, t) && queue_of(b(k).u, t).len() > 0
+            && queue_of(b(k).u, t)[0] == queue_of(b(k0).u, t)[0] && queued(b(k).u, t) && shard_of(b(k).u, t) == shard_of(b(k0).u, t),
+{
     hide(kc_marks_ok);
     let s0 = shard_of(b(k0).u, t);
     let p = pos(b(k0).u, t);
     assert(b(k0) == b(k0));
     let h0 = queue_of(b(k0).u, t)[0];
-    // Every later index keeps `t` on `s0` at position `p`, with `h0` at the head.
     assert forall|k: nat| #![trigger b(k)] k0 <= k implies pos(b(k).u, t) == p && queue_of(b(k).u, t).len() > 0 && queue_of(b(k).u, t)[0] == h0
         && queued(b(k).u, t) && shard_of(b(k).u, t) == s0 by {
         assert(on_shard(b, t, s0, k0, k)) by { assert forall|j: nat| #![trigger b(j)] k0 <= j <= k implies shard_of(b(j).u, t) == s0 by { assert(b(j) == b(j)); }; };
@@ -279,7 +310,19 @@ proof fn stuck_on_shard_without_pos_drop_implies_head_kept(b: Execution<Snap>, t
         assert(!(pos(b(k).u, t) < p));
         queue_inv_implies_queued(b(k).u, t);
     };
-    // No step pops the head of `s0`.
+}
+
+/// The second part of `stuck_on_shard_without_pos_drop_implies_head_kept`: no step pops the head of `t`'s shard.
+proof fn stuck_on_shard_without_pos_drop_implies_no_pop(b: Execution<Snap>, t: RwLockThreadPtr, c: RwLockContainerPtr, a: CpuId, m: nat, k0: nat)
+    requires
+        stuck_ctx(b, t, c, a, m), m <= k0, forall|k: nat| #![trigger b(k)] k0 <= k ==> shard_of(b(k).u, t) == shard_of(b(k0).u, t),
+        forall|k: nat| k0 <= k ==> !(#[trigger] pos(b(k).u, t) < pos(b(k0).u, t)),
+    ensures forall|k: nat| #![trigger b(k)] k0 <= k ==> !pops_at(b, k, c, shard_of(b(k0).u, t)),
+{
+    hide(kc_marks_ok); hide(cpu_frame);
+    let s0 = shard_of(b(k0).u, t);
+    let p = pos(b(k0).u, t);
+    stuck_on_shard_without_pos_drop_implies_pos_kept(b, t, c, a, m, k0);
     assert forall|k: nat| #![trigger b(k)] k0 <= k implies !pops_at(b, k, c, s0) by {
         if pops_at(b, k, c, s0) {
             world_behavior_implies_waiting_step(b, t, k);
@@ -287,7 +330,22 @@ proof fn stuck_on_shard_without_pos_drop_implies_head_kept(b: Execution<Snap>, t
             assert(pos(b(k + 1).u, t) == p);
         }
     };
-    // The head is never killed.
+}
+
+/// The third part of `stuck_on_shard_without_pos_drop_implies_head_kept`: the head of `t`'s shard is never killed, since a
+/// killed thread leaves its queue.
+proof fn stuck_on_shard_without_pos_drop_implies_head_unkilled(b: Execution<Snap>, t: RwLockThreadPtr, c: RwLockContainerPtr, a: CpuId, m: nat,
+    k0: nat)
+    requires
+        stuck_ctx(b, t, c, a, m), m <= k0, forall|k: nat| #![trigger b(k)] k0 <= k ==> shard_of(b(k).u, t) == shard_of(b(k0).u, t),
+        forall|k: nat| k0 <= k ==> !(#[trigger] pos(b(k).u, t) < pos(b(k0).u, t)),
+    ensures forall|k: nat| #![trigger b(k)] k0 <= k ==> !b(k).u.thrd_mp[queue_of(b(k0).u, t)[0]].being_killed,
+{
+    hide(kc_marks_ok);
+    let s0 = shard_of(b(k0).u, t);
+    assert(b(k0) == b(k0));
+    let h0 = queue_of(b(k0).u, t)[0];
+    stuck_on_shard_without_pos_drop_implies_pos_kept(b, t, c, a, m, k0);
     assert forall|k: nat| #![trigger b(k)] k0 <= k implies !b(k).u.thrd_mp[h0].being_killed by {
         if b(k).u.thrd_mp[h0].being_killed {
             assert(queue_of(b(k).u, t)[0] == h0 && queue_of(b(k).u, t).contains(h0));
@@ -322,7 +380,8 @@ proof fn stuck_on_served_shard_without_pos_drop_impossible(b: Execution<Snap>, t
         if b(k).label is Schedule && b(k).cpu == s0 { assert(pops_at(b, k, c, s0)); }
     };
     assert forall|k: nat| #![trigger b(k)] ks <= k implies schedule_wanted(b(k).u, s0) by {
-        assert(!b(k).u.cpu_arr[s0 as int].being_killed) by { reveal(kc_marks_ok); };
+        assert(shard_of(b(k).u, t) == s0);
+        stuck_ctx_implies_shard_cpu_unmarked(b, t, c, a, m, k);
         assert(shard_queue(b(k).u, c, s0) == queue_of(b(k).u, t));
     };
     assert(index_valid(NUM_CPUS, s0));
@@ -357,7 +416,11 @@ proof fn stuck_on_orphan_shard_without_pos_drop_impossible(b: Execution<Snap>, t
     assert(shard_queue(u, c, s0) == queue_of(u, t));
     stuck_ctx_implies_unmarked(b, t, c, a, m, k1);
     if b(k1).cpu == a && b(k1).label == (StepLabel::OrphanPull { cursor: s0 }) { assert(pops_at(b, k1, c, s0)); }
-    assert(orphan_pull_wanted(u, a, s0));
+    else {
+        // The tick is a state in which `a` carries no kill mark and would pull nothing; but unmarked, it would pull.
+        assert(!u.cpu_arr[a as int].being_killed);
+        assert(orphan_pull_wanted(u, a, s0));
+    }
     assert(false);
 }
 
@@ -367,7 +430,7 @@ proof fn stuck_on_shard_implies_pos_drops(b: Execution<Snap>, t: RwLockThreadPtr
     requires stuck_ctx(b, t, c, a, m), m <= k0, forall|k: nat| #![trigger b(k)] k0 <= k ==> shard_of(b(k).u, t) == shard_of(b(k0).u, t),
     ensures k0 < k1, pos(b(k1).u, t) < pos(b(k0).u, t),
 {
-    hide(kc_marks_ok);
+    hide(stuck_ctx);
     let s0 = shard_of(b(k0).u, t);
     let p = pos(b(k0).u, t);
     if exists|k: nat| k0 <= k && #[trigger] pos(b(k).u, t) < p {
@@ -432,7 +495,7 @@ proof fn stuck_forever_impossible(b: Execution<Snap>, t: RwLockThreadPtr, c: RwL
     requires stuck_ctx(b, t, c, a, m),
     ensures false,
 {
-    hide(running_killed); hide(kc_marks_ok); hide(world_post_allowed);
+    hide(running_killed); hide(kc_marks_ok); hide(world_post_allowed); hide(cpu_frame);
     let s0 = shard_of(b(m).u, t);
     if !exists|k: nat| m <= k && #[trigger] shard_of(b(k).u, t) != s0 { stuck_on_shard_forever_impossible(b, t, c, a, m, m); }
     let k = choose|k: nat| m <= k && #[trigger] shard_of(b(k).u, t) != s0;

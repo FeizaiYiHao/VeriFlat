@@ -63,6 +63,8 @@ pub proof fn offline_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d
         u2.cpu_arr[d as int].current_thrd is Some ==> cur_thread(u2, d).syscall_progress is None,
         u2.cpu_arr[d as int].current_thrd == u.cpu_arr[d as int].current_thrd || u2.cpu_arr[d as int].current_thrd is None,
         index_valid(NUM_CPUS, d), !cpu_outside(u2, d) ==> in_offline_check(u2, d),
+        cpu_outside(u, d) || u.cpu_arr[d as int].lock_state == (LockStateU::WriteLocked { writer: d })
+            || l is CpuOfflineCheck && u2.cpu_arr[d as int].lock_state is Unlocked,
 {
     reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
     reveal(kernel_u_cpu_ownership_wf);
