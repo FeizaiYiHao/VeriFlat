@@ -32,6 +32,8 @@
 # Exit status: 1 when the boot passed; QEMU's status when it is not 1 (3: dom0 failed, 9: kernel panic); 2 when a build check
 # fails; 124 when the boot runs longer than BOOT_TIMEOUT seconds (default 900); 6 when QEMU exited with 1 but the log check failed.
 # BOOT_LOG=path keeps the guest log there; otherwise it goes to a temporary file, kept (and named) only when the boot fails.
+# boot/run-all.sh boots every variant (SMP 4 twice, SMP 16, the high BAR, fp_save=xsaveopt, a CPU without xsavec, one without
+# pdpe1gb, and the known-failing no-timer kernel) and checks that each variant took effect.
 set -euo pipefail
 cd "$(dirname "$0")"
 
