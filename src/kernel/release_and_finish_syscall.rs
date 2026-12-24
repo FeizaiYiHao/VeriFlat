@@ -240,6 +240,94 @@ verus! {
         }
     }
 
+    /// Releases the container `ctn_ptr` and then cpu `cpu_id`, both held since the container lock step, with nothing else changed
+    /// since the step boundary but, for `process`, a refused lock attempt on that process, and records the container release
+    /// step.
+    #[inline(always)]
+    pub fn release_container_and_cpu_and_end_step(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
+        ctn_ptr: RwLockContainerPtr, container_lock_perm: Tracked<LockPerm>, cpu_lock_perm: Tracked<LockPerm>, Ghost(process): Ghost<Option<RwLockProcessPtr>>)
+        requires
+            old(krnl).inv(),
+            old(steps).snapshot_k().inv(),
+            match process {
+                Some(p) => {
+                    &&& *old(krnl) == (KernelK { prc_mp: old(krnl).prc_mp, ..old(steps).snapshot_k() })
+                    &&& old(krnl).prc_mp.unchanged_except(&old(steps).snapshot_k().prc_mp, p)
+                    &&& old(krnl).prc_mp.spec_index(p) == old(steps).snapshot_k().prc_mp.spec_index(p)
+                },
+                None => old(steps).snapshot_k() == *old(krnl),
+            },
+            index_valid(NUM_CPUS, cpu_id),
+            cpu_id == old(lctx).cpu_id(),
+            old(lctx).lock_phase() is Acquire,
+            old(lctx).page_lock_map().dom().is_empty(),
+            old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
+            old(lctx).container_lock_map().dom() =~= set![ctn_ptr],
+            old(lctx).process_lock_map().dom().is_empty(),
+            old(lctx).thread_lock_map().dom().is_empty(),
+            old(lctx).endpoint_lock_map().dom().is_empty(),
+            old(lctx).scheduler_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).cpu_set_lock_map().dom().is_empty(),
+            old(lctx).pagetable_lock_map().dom().is_empty(),
+            old(lctx).pagetable_window_lock_map().dom().is_empty(),
+            old(lctx).iommu_table_lock_map().dom().is_empty(),
+            old(lctx).iommu_root_table_lock_map().dom().is_empty(),
+            old(lctx).holds_no_allocator_locks(PageSize::SZ4k),
+            old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
+            old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
+            old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+            old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
+            typed_lock_maps_aligned(old(krnl), old(lctx)),
+            typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
+            typed_lock_map_contains_mode(old(lctx).container_lock_map(), ctn_ptr, TypedLockMode::Write),
+            cpu_lock_perm.view().state() is WriteLock,
+            cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
+            cpu_lock_perm.view().token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            old(krnl).cpu_arr.spec_index(cpu_id).view().wlocked_by(old(lctx)),
+            old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
+            old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
+            old(krnl).ctn_mp.dom().contains(ctn_ptr),
+            container_lock_perm.view().state() is WriteLock,
+            container_lock_perm.view().thread_id() == old(lctx).thread_id(),
+            container_lock_perm.view().token() == old(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread()->Write_lock_id,
+            old(krnl).ctn_mp.spec_index(ctn_ptr).wlocked_by(old(lctx)),
+            !old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed(),
+            old(krnl).ctn_mp.spec_index(ctn_ptr).write_owner_u() is Some,
+            !old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
+        ensures
+            final(lctx).cpu_id() == old(lctx).cpu_id(),
+            final(krnl).inv(),
+            typed_lock_maps_aligned(final(krnl), final(lctx)),
+            final(lctx).no_locks_held(),
+            final(krnl).all_objects_unlocked(final(lctx)),
+            final(steps).snapshot_k() == *final(krnl),
+            final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(old(steps).snapshot_k()), new_u: kernel_k_to_kernel_u(*final(krnl)) }),
+            forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
+            container_release_step_pre(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id),
+            container_release_step(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id),
+    {
+        proof {
+            kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &steps.snapshot_k());
+            if let Some(p) = process {
+                assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by {
+                    reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_process_nonlock_fields_unchanged);
+                    reveal(kernel_thread_nonlock_fields_unchanged); reveal(kernel_pagetable_nonlock_fields_unchanged);
+                };
+                assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
+            }
+        }
+        krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), container_lock_perm);
+        krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), cpu_lock_perm);
+        proof {
+            assert(krnl.all_objects_unlocked(lctx)) by { no_locks_held_implies_all_objects_unlocked(&*krnl, &*lctx); };
+            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+            steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
+        }
+    }
+
     /// Releases the held CPU lock and finishes the syscall.
     pub fn release_cpu_and_finish_syscall(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, cpu_lock_perm: Tracked<LockPerm>)
         requires
