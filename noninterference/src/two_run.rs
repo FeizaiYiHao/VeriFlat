@@ -47,9 +47,8 @@ verus! {
 /// of a new leaf entry, the pointer of a new object, the continue bit of a merge or split section, the directory level and
 /// window locks a directory step installs, the quota of `b`'s containers after a refund, or the killed thread and descriptor a
 /// reclaim step takes, the pages a step moves between two containers of `b`, the pointers and pages of a new container, or the
-/// progress, target window locks (when the target lies in `b`) and moved pages of a share directory step, or the cpu's step
-/// state and the container's write owner that the finish step of a root process's thread exit leaves held for the release step.
-/// `None` for steps whose post-view of `b` is fixed by their pre-view and label.
+/// progress, target window locks (when the target lies in `b`) and moved pages of a share directory step. `None` for steps whose
+/// post-view of `b` is fixed by their pre-view and label.
 pub ghost enum StepChoice {
     None, Entry(MapEntry), Thread(RwLockThreadPtr), Endpoint(RwLockEndpointPtr), Process(RwLockProcessPtr, RwLockContainerPtr),
     Container(RwLockContainerPtr), Held(bool), Directory(SyscallProgress, Map<WindowVa, LockStateU>),
@@ -57,7 +56,6 @@ pub ghost enum StepChoice {
     Reclaim(RwLockThreadPtr, int),
     Pages(Set<PagePtr>), ContainerCreated(RwLockContainerPtr, RwLockProcessPtr, RwLockCpuSetPtr, Set<PagePtr>),
     ShareDirectory(SyscallProgress, Option<Map<WindowVa, LockStateU>>, Set<PagePtr>),
-    HeldRelease(CpuOpState, Option<LockOwnerId>),
 }
 
 /// The open choice of the step `label` taken on cpu `cpu_id` from `old_u` to `new_u`, as seen by `b`: the family function of the

@@ -11,12 +11,6 @@ pub open spec fn thread_exit_step_choice(label: StepLabel, old_u: KernelU, new_u
     match label {
         StepLabel::ThreadExitTableHidden => StepChoice::Held(new_u.prc_mp[prc_ptr].pt != old_u.prc_mp[prc_ptr].pt),
         StepLabel::ThreadExitRefund => container_quota_refund_choice(old_u, new_u, cpu_id, b),
-        StepLabel::ThreadExitFinish => {
-            let cpu = old_u.cpu_arr[cpu_id as int];
-            if old_u.prc_mp[cpu.current_prc->Some_0].depth == 0 {
-                StepChoice::HeldRelease(new_u.cpu_arr[cpu_id as int].op, new_u.ctn_mp[cpu.owning_ctn].write_owner)
-            } else { StepChoice::None }
-        },
         _ => StepChoice::None,
     }
 }
@@ -1428,15 +1422,17 @@ pub open spec fn thread_exit_finish_exited_view(v: DomainView, cpu_id: CpuId) ->
 }
 
 /// The view of `b` after an exit finish taken by a cpu of `b`, from its view `v` before the step: for a root process the cpu and its
-/// container stay write-held by the cpu for the release step, with the cpu's step state and the container's write owner of `choice`.
-pub open spec fn thread_exit_finish_post_view(v: DomainView, cpu_id: CpuId, choice: StepChoice) -> DomainView {
+/// container stay write-held by the cpu for the release step, the cpu in its kernel step and the container under its recorded owner.
+pub open spec fn thread_exit_finish_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
     let cpu = v.cpus[cpu_id as int]->Some_0;
     let exited = thread_exit_finish_exited_view(v, cpu_id);
     let held = LockStateU::WriteLocked { writer: cpu_id };
     if v.processes[cpu.current_prc->Some_0].depth == 0 {
         DomainView {
-            cpus: exited.cpus.update(cpu_id as int, Some(CpuU { lock_state: held, op: choice->HeldRelease_0, ..exited.cpus[cpu_id as int]->Some_0 })),
-            containers: exited.containers.insert(cpu.owning_ctn, ContainerU { lock_state: held, write_owner: choice->HeldRelease_1, ..exited.containers[cpu.owning_ctn] }),
+            cpus: exited.cpus.update(cpu_id as int, Some(CpuU { lock_state: held, op: CpuOpState::InStep, ..exited.cpus[cpu_id as int]->Some_0 })),
+            containers: exited.containers.insert(cpu.owning_ctn, ContainerU {
+                lock_state: held, write_owner: v.containers[cpu.owning_ctn].write_owner, ..exited.containers[cpu.owning_ctn]
+            }),
             ..exited
         }
     } else { exited }
@@ -1476,14 +1472,13 @@ proof fn thread_exit_finish_step_implies_domain_view_is_exited_view(u: KernelU, 
     };
 }
 
-/// The view of `b` after an exit finish taken by a cpu of `b` is `thread_exit_finish_post_view` of its view before and the step's
-/// choice.
+/// The view of `b` after an exit finish taken by a cpu of `b` is `thread_exit_finish_post_view` of its view before.
 pub proof fn thread_exit_finish_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u),
         u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
         thread_exit_exit_step_pre(u, cpu_id), thread_exit_exit_step(u, n, cpu_id),
-    ensures domain_view(n, b) == thread_exit_finish_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::ThreadExitFinish, u, n, cpu_id, b)),
+    ensures domain_view(n, b) == thread_exit_finish_post_view(domain_view(u, b), cpu_id),
 {
     thread_exit_finish_step_implies_domain_view_is_exited_view(u, n, cpu_id, b);
     let cpu = u.cpu_arr[cpu_id as int];
@@ -1507,12 +1502,14 @@ pub proof fn thread_exit_finish_step_implies_domain_view_is_post_view(u: KernelU
         };
         cpu_and_container_unlocked_relocked_view(n, cpu_id, b);
         let ev = domain_view(e, b);
-        let choice = step_choice(StepLabel::ThreadExitFinish, u, n, cpu_id, b);
-        assert(choice == StepChoice::HeldRelease(n.cpu_arr[cpu_id as int].op, n.ctn_mp[c].write_owner));
+        assert(n.cpu_arr[cpu_id as int].op is InStep && n.ctn_mp[c].write_owner == u.ctn_mp[c].write_owner) by { reveal(thread_exit_exit_step); };
+        assert(u.ctn_mp.dom().contains(c) && in_domain(u, b, c)) by { reveal(thread_exit_exit_step_pre); reveal(kernel_u_cpu_ownership_wf); };
+        assert(u.ctn_mp.dom().filter(|x: RwLockContainerPtr| in_domain(u, b, x)).contains(c));
+        assert(domain_view(u, b).containers.dom().contains(c) && domain_view(u, b).containers[c] == u.ctn_mp[c]);
         assert(ev.cpus[cpu_id as int] == Some(e.cpu_arr[cpu_id as int]) && ev.containers.dom().contains(c) && ev.containers[c] == e.ctn_mp[c]);
-        assert((CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: n.cpu_arr[cpu_id as int].op, ..e.cpu_arr[cpu_id as int] }) == n.cpu_arr[cpu_id as int]);
-        assert((ContainerU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, write_owner: n.ctn_mp[c].write_owner, ..e.ctn_mp[c] }) == n.ctn_mp[c]);
-        assert(domain_view(n, b) =~~= thread_exit_finish_post_view(domain_view(u, b), cpu_id, choice));
+        assert((CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..e.cpu_arr[cpu_id as int] }) == n.cpu_arr[cpu_id as int]);
+        assert((ContainerU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, write_owner: u.ctn_mp[c].write_owner, ..e.ctn_mp[c] }) == n.ctn_mp[c]);
+        assert(domain_view(n, b) =~~= thread_exit_finish_post_view(domain_view(u, b), cpu_id));
     }
 }
 
