@@ -181,14 +181,34 @@ pub proof fn off_cpus_frame_implies_unlocked_kept(u: KernelU, u2: KernelU, d: Cp
         implies u2.cpu_arr[x as int].lock_state is Unlocked by { assert(u.cpu_arr[x as int] == u.cpu_arr[x as int]); };
 }
 
+/// What a step of `d` does to cpu locks: a cpu keeps its lock, is unlocked, or becomes write-locked by `d`, and a cpu that
+/// another cpu write-holds before and after the step does not enter a kernel step and, unless it is `d`, keeps its thread.
+pub open spec fn cpu_locks_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
+    forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] index_valid(NUM_CPUS, c) ==> {
+        &&& u2.cpu_arr[c as int].lock_state == u.cpu_arr[c as int].lock_state || u2.cpu_arr[c as int].lock_state is Unlocked
+            || u2.cpu_arr[c as int].lock_state == (LockStateU::WriteLocked { writer: d })
+        &&& u2.cpu_arr[c as int].lock_state == u.cpu_arr[c as int].lock_state && u.cpu_arr[c as int].lock_state is WriteLocked
+            && u.cpu_arr[c as int].lock_state->WriteLocked_writer != c && u2.cpu_arr[c as int].op is InStep ==> u.cpu_arr[c as int].op is InStep
+        &&& c != d && u2.cpu_arr[c as int].lock_state == u.cpu_arr[c as int].lock_state && u.cpu_arr[c as int].lock_state is WriteLocked
+            && u.cpu_arr[c as int].lock_state->WriteLocked_writer != c ==> u2.cpu_arr[c as int].current_thrd == u.cpu_arr[c as int].current_thrd
+    }
+}
+
 /// The cpu frame of every world step: no container disappears and a new one carries no cpu-set kill mark, no cpu changes its
-/// kill mark, no container its cpu-set kill mark, a cpu keeps its running thread and process or drops both, except by a
-/// Schedule or a call or reply handoff of that cpu, Off cpus move as `off_cpus_frame` says, and syscall progress as
+/// kill mark but the cpu of a killer's running victim at the kill's mark step, which write-locks it, and its cpu-to-idle
+/// step, which releases it, no other cpu becomes write-locked by `d` but at the mark step, no container changes its cpu-set
+/// kill mark, a cpu keeps its running thread and process or drops both, except by a Schedule or a call or reply handoff of
+/// that cpu, cpu locks move as `cpu_locks_frame` says, Off cpus as `off_cpus_frame` says, and syscall progress as
 /// `progress_frame` says.
 pub open spec fn cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool {
-    &&& forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] index_valid(NUM_CPUS, c) ==> u2.cpu_arr[c as int].being_killed == u.cpu_arr[c as int].being_killed
+    &&& forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] index_valid(NUM_CPUS, c) ==> (u2.cpu_arr[c as int].being_killed == u.cpu_arr[c as int].being_killed
+            || c != d && l is KillProcessMarkCpu && u.cpu_arr[c as int].lock_state is Unlocked && u2.cpu_arr[c as int].lock_state == (LockStateU::WriteLocked { writer: d })
+            || c != d && l is KillProcessCpuToIdle && u.cpu_arr[c as int].lock_state == (LockStateU::WriteLocked { writer: d }) && u2.cpu_arr[c as int].lock_state is Unlocked)
+        && (c != d && u2.cpu_arr[c as int].lock_state == (LockStateU::WriteLocked { writer: d }) && u2.cpu_arr[c as int].lock_state != u.cpu_arr[c as int].lock_state
+            ==> l is KillProcessMarkCpu && u2.cpu_arr[c as int].being_killed && !(u2.cpu_arr[c as int].op is InStep))
         && (u2.cpu_arr[c as int].current_thrd is Some || u2.cpu_arr[c as int].current_prc is Some ==> (l is Schedule || l is IpcCallHandoff || l is IpcReplyHandoff) && c == d
             || u2.cpu_arr[c as int].current_thrd == u.cpu_arr[c as int].current_thrd && u2.cpu_arr[c as int].current_prc == u.cpu_arr[c as int].current_prc)
+    &&& cpu_locks_frame(u, u2, d)
     &&& !(l is KillContainerRetire) ==> u.ctn_mp.dom().subset_of(u2.ctn_mp.dom())
     &&& forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) && u2.ctn_mp.dom().contains(c) ==> {
         &&& u2.ctn_mp[c].cpu_set_killed == u.ctn_mp[c].cpu_set_killed || l is KillContainerCpus && u.ctn_mp[c].owned_prcs.is_empty()

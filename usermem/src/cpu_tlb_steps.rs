@@ -767,6 +767,9 @@ pub proof fn kill_process_step_implies_cpu_tlb_step_facts(l: StepLabel, u: Kerne
         StepLabel::KillProcessDequeueEndpoint => { reveal(kill_process_middle_step_pre); reveal(kill_process_kill_waiting_victim_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        StepLabel::KillProcessMarkCpu => { reveal(kill_process_middle_step_pre); reveal(kill_process_mark_running_victim_cpu_step); cpu_ownership_wf_implies_current_objects_live(u, d);
+            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
+        },
         StepLabel::KillProcessCpuToIdle => { kill_process_cpu_to_idle_implies_cpu_tlb_step_facts(l, u, u2, d, s); },
         StepLabel::KillProcessUnlink => { reveal(kill_process_middle_step_pre); reveal(kill_process_unlink_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);

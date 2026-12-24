@@ -64,6 +64,8 @@ impl TrustedAtomicUsize {
     /// flusher holding that entry either runs first and leaves its flag for the switch to flush, or runs after and loads
     /// the new word; a store that leaves a PCID (`block_current`, the running-to-idle IPI, which only enter the default
     /// PCID that no flusher loads for) can at worst make a flusher load a stale word and send one spurious extra flush.
+    /// Such a leaving store needs no particular phase: the running-to-idle IPI makes it from its own trusted body in its
+    /// caller's Acquire phase (`AtomicPcidCr3::ipi_remote_running_to_idle_raw`); every verified caller is in Release.
     /// A future store that enters a non-default PCID outside its needflush entry lock would lose flushes and needs
     /// sequentially consistent ordering on both the store and the flusher's mark-then-load.
     #[verifier::external_body]

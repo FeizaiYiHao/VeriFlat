@@ -343,9 +343,41 @@ pub proof fn kernel_endpoint_waiter_killed_implies_u_step(before: &KernelK, afte
     kernel_process_maps_unchanged_implies_u_process_map(before, after);
 }
 
-/// Forcing the remote cpu `remote_cpu_id` running the thread `thrd_ptr` from running to idle leaves it without a process or
-/// thread and kills the thread, and changes the projection; the cpu, now on the default PCID, shows nothing under another
-/// PCID marked for a flush.
+/// Write-locking the unmarked remote cpu `remote_cpu_id` for cpu `cpu_id` and marking it, with nothing else changed, changes
+/// only that cpu's lock state and mark in the projection.
+pub proof fn kernel_remote_cpu_wlocked_and_marked_implies_u_step(before: &KernelK, after: &KernelK, remote_cpu_id: CpuId, cpu_id: CpuId)
+    requires
+        index_valid(NUM_CPUS, remote_cpu_id),
+        *after == (KernelK { cpu_arr: after.cpu_arr, ..*before }),
+        after.cpu_arr.unchanged_except(&before.cpu_arr, remote_cpu_id),
+        !before.cpu_arr.spec_index(remote_cpu_id).value.being_killed(),
+        after.cpu_arr.spec_index(remote_cpu_id).value.lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id }),
+        after.cpu_arr.spec_index(remote_cpu_id).value.being_killed(),
+    ensures
+        ({
+            let pre = kernel_k_to_kernel_u(*before);
+            kernel_k_to_kernel_u(*after) == (KernelU {
+                cpu_arr: pre.cpu_arr.update(remote_cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..pre.cpu_arr[remote_cpu_id as int] }),
+                ..pre
+            })
+        }),
+        kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
+{
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
+    let pre = kernel_k_to_kernel_u(*before);
+    let post = kernel_k_to_kernel_u(*after);
+    assert_seqs_equal!(post.cpu_arr == pre.cpu_arr.update(remote_cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..pre.cpu_arr[remote_cpu_id as int] }), i => {
+        if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(before, i as usize); kernel_cpu_projection_at(after, i as usize); }
+    });
+    kernel_cpu_projection_at(before, remote_cpu_id); kernel_cpu_projection_at(after, remote_cpu_id);
+    kernel_container_maps_unchanged_implies_u_container_map(before, after); kernel_process_maps_unchanged_implies_u_process_map(before, after);
+    kernel_thread_map_unchanged_implies_u_thread_map(before, after); kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
+}
+
+/// Forcing the remote cpu `remote_cpu_id` running the thread `thrd_ptr`, write-held for cpu `cpu_id` and marked, from running to
+/// idle leaves it without a process or thread, unmarked and unlocked, and kills the thread, and changes the projection; the cpu,
+/// now on the default PCID, shows nothing under another PCID marked for a flush.
 pub proof fn kernel_running_thread_cpu_to_idle_implies_u_step(before: &KernelK, after: &KernelK, thrd_ptr: RwLockThreadPtr, remote_cpu_id: CpuId)
     requires
         index_valid(NUM_CPUS, remote_cpu_id),
@@ -358,8 +390,8 @@ pub proof fn kernel_running_thread_cpu_to_idle_implies_u_step(before: &KernelK, 
         after.cpu_fp.view().view() == before.cpu_fp.view().view().update(remote_cpu_id as int, fp_init_state()),
         thread_cpu_wf(before.thrd_mp, before.cpu_arr),
         forall|c: CpuId| #![trigger after.cpu_arr.spec_index(c)] index_valid(NUM_CPUS, c) && c != remote_cpu_id ==> after.cpu_arr.spec_index(c) == before.cpu_arr.spec_index(c),
-        after.cpu_arr.spec_index(remote_cpu_id).value.lock_state_u() == before.cpu_arr.spec_index(remote_cpu_id).value.lock_state_u(),
-        after.cpu_arr.spec_index(remote_cpu_id).value.being_killed() == before.cpu_arr.spec_index(remote_cpu_id).value.being_killed(),
+        after.cpu_arr.spec_index(remote_cpu_id).value.lock_state_u() is Unlocked,
+        !after.cpu_arr.spec_index(remote_cpu_id).value.being_killed(),
         after.cpu_arr.spec_index(remote_cpu_id).value.view().view().state is Idle,
         after.cpu_arr.spec_index(remote_cpu_id).value.view().view().current_prc is None,
         after.cpu_arr.spec_index(remote_cpu_id).value.view().view().current_thrd is None,
@@ -378,7 +410,9 @@ pub proof fn kernel_running_thread_cpu_to_idle_implies_u_step(before: &KernelK, 
         ({
             let pre = kernel_k_to_kernel_u(*before);
             kernel_k_to_kernel_u(*after) == (KernelU {
-                cpu_arr: pre.cpu_arr.update(remote_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[remote_cpu_id as int] }),
+                cpu_arr: pre.cpu_arr.update(remote_cpu_id as int, CpuU {
+                    lock_state: LockStateU::Unlocked, being_killed: false, state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[remote_cpu_id as int]
+                }),
                 thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, fp: None, ..pre.thrd_mp.spec_index(thrd_ptr) }),
                 cpu_tlb: cpu_tlb_to_u(*after),
                 ..pre
@@ -391,7 +425,9 @@ pub proof fn kernel_running_thread_cpu_to_idle_implies_u_step(before: &KernelK, 
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr); thread_cpu_wf_thread_at(before.thrd_mp, before.cpu_arr, thrd_ptr);
-    assert_seqs_equal!(post.cpu_arr == pre.cpu_arr.update(remote_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[remote_cpu_id as int] }), i => {
+    assert_seqs_equal!(post.cpu_arr == pre.cpu_arr.update(remote_cpu_id as int, CpuU {
+        lock_state: LockStateU::Unlocked, being_killed: false, state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[remote_cpu_id as int]
+    }), i => {
         if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(before, i as usize); kernel_cpu_projection_at(after, i as usize); }
     });
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, fp: None, ..pre.thrd_mp[thrd_ptr] }), t => {

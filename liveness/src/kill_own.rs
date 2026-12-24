@@ -8,6 +8,7 @@ use crate::family_kill::*;
 use crate::kill_steps::*;
 use crate::reclaim::*;
 use crate::kill_container::*;
+use crate::run_queue::outside_progress_none;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
 use veriflat_noninterference::ni_kill_empty::*;
 
@@ -418,6 +419,34 @@ proof fn kill_dequeue_endpoint_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     assert(tables_kept(u, u2));
 }
 
+/// The mark step write-locks and marks the cpu running the victim, which runs a thread that `d` write-holds and that records
+/// no progress, as the cpu is unlocked; nothing else changes.
+proof fn kill_mark_cpu_implies_post(u: KernelU, u2: KernelU, d: CpuId)
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), outside_progress_none(u), labeled_step(StepLabel::KillProcessMarkCpu, u, u2, d),
+    ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
+{
+    reveal(kill_process_mark_running_victim_cpu_step);
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_running_thread_cpu_wf);
+    kill_step_pre_implies_kill_holds(u, d);
+    let k = kill_killer(u, d);
+    let v = kill_process_stage(u, d)->Thread_thrd_ptr;
+    let r = u.thrd_mp[v].state->RUNNING_cpu_id;
+    assert(v != k);
+    assert(kill_victim_ok(u, d));
+    assert(u.cpu_arr[r as int].current_thrd == Some(v) && u.thrd_mp.dom().contains(v));
+    assert(cur_thread(u, r).syscall_progress is None);
+    assert(victim_cpu_of(u, r, d));
+    assert(u2.cpu_arr[d as int] == u.cpu_arr[d as int]);
+    assert(u2.thrd_mp == u.thrd_mp && u2.prc_mp == u.prc_mp && u2.ctn_mp == u.ctn_mp && u2.edp_mp == u.edp_mp);
+    assert(victim_cpu_changed(u, u2, r, d));
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == kill_process_target(u, d) && kill_process_stage(u2, d) == kill_process_stage(u, d));
+    assert(kill_victim_ok(u2, d));
+    assert(ctns_shape_same(u, u2));
+    kill_same_target_implies_holds(u, u2, d);
+    proc_shapes_same_implies_processes_wf(u, u2);
+    assert(tables_kept(u, u2));
+}
+
 proof fn kill_cpu_to_idle_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessCpuToIdle, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
@@ -428,7 +457,13 @@ proof fn kill_cpu_to_idle_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     assert(u2.prc_mp.dom() =~= u.prc_mp.dom() && u2.thrd_mp.dom() =~= u.thrd_mp.dom());
     let k = kill_killer(u, d);
     let v = kill_process_stage(u, d)->Thread_thrd_ptr;
+    let r = u.thrd_mp[v].state->RUNNING_cpu_id;
     assert(v != k);
+    assert(kill_victim_ok(u, d));
+    assert(u.cpu_arr[r as int].current_thrd == Some(v)) by { reveal(kernel_u_running_thread_cpu_wf); };
+    assert(cur_thread(u, r).syscall_progress is None);
+    assert(victim_cpu_of(u, r, d));
+    assert(victim_cpu_changed(u, u2, r, d));
     assert(u2.cpu_arr[d as int] == u.cpu_arr[d as int]);
     assert(in_kill(u2, d) && kill_process_target(u2, d) == kill_process_target(u, d) && kill_process_stage(u2, d) == kill_process_stage(u, d));
     assert(kill_victim_ok(u2, d));
@@ -892,7 +927,7 @@ proof fn kill_reclaim_frame_implies_post(u: KernelU, u2: KernelU, d: CpuId)
 /// Every step of `kill_process` or `kill_container` in the world proves what its killer owes and keeps the tables or changes
 /// only the empty target's.
 pub proof fn kill_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kc_allowed(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), outside_progress_none(u), kc_allowed(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
     if kc_label(l) { kc_step_implies_own_post(u, u2, l, d); return; }
@@ -910,6 +945,7 @@ pub proof fn kill_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d
         StepLabel::KillProcessMarkThread => kill_mark_thread_implies_post(u, u2, d),
         StepLabel::KillProcessDequeueScheduled => kill_dequeue_scheduled_implies_post(u, u2, d),
         StepLabel::KillProcessDequeueEndpoint => kill_dequeue_endpoint_implies_post(u, u2, d),
+        StepLabel::KillProcessMarkCpu => kill_mark_cpu_implies_post(u, u2, d),
         StepLabel::KillProcessCpuToIdle => kill_cpu_to_idle_implies_post(u, u2, d),
         StepLabel::KillProcessZombieVictim => kill_zombie_victim_implies_post(u, u2, d),
         StepLabel::KillProcessUnlink => kill_unlink_implies_post(u, u2, d),
@@ -932,7 +968,7 @@ pub proof fn kill_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d
 
 /// Every step of `kill_process` in the world proves what its killer owes, without the restrictions.
 proof fn kill_process_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), outside_progress_none(u), kill_label(l), labeled_step(l, u, u2, d),
     ensures kill_own_post(u, u2, d),
 {
     if kill_reclaim_label(l) { kill_reclaim_implies_post(u, u2, l, d); return; }
@@ -949,6 +985,7 @@ proof fn kill_process_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabe
         StepLabel::KillProcessMarkThread => kill_mark_thread_implies_post(u, u2, d),
         StepLabel::KillProcessDequeueScheduled => kill_dequeue_scheduled_implies_post(u, u2, d),
         StepLabel::KillProcessDequeueEndpoint => kill_dequeue_endpoint_implies_post(u, u2, d),
+        StepLabel::KillProcessMarkCpu => kill_mark_cpu_implies_post(u, u2, d),
         StepLabel::KillProcessCpuToIdle => kill_cpu_to_idle_implies_post(u, u2, d),
         StepLabel::KillProcessZombieVictim => kill_zombie_victim_implies_post(u, u2, d),
         StepLabel::KillProcessUnlink => kill_unlink_implies_post(u, u2, d),
@@ -971,7 +1008,7 @@ proof fn kill_process_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabe
 
 /// Every step of `kill_process` or `kill_container` in the world has the kill frame of its cpu.
 pub proof fn kill_step_implies_d_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), outside_progress_none(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
     ensures kill_d_frame(u, u2, d),
 {
     if kc_label(l) { kc_step_implies_d_frame(u, u2, l, d); }
@@ -986,7 +1023,7 @@ pub proof fn kill_step_implies_d_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
 
 /// A kill step keeps every other cpu and every foreign hold.
 pub proof fn kill_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), outside_progress_none(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
     ensures others_kept(u, u2, d), foreign_holds_kept(u, u2, d),
 {
     kill_step_implies_d_frame(u, u2, l, d);
@@ -995,7 +1032,7 @@ pub proof fn kill_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel
 
 /// A kill step keeps every other cpu, every foreign hold, and the kill invariants.
 pub proof fn kill_step_implies_kill_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kc_allowed(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), outside_progress_none(u), kc_allowed(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
     ensures others_kept(u, u2, d), foreign_holds_kept(u, u2, d), kill_world_inv(u2), kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
     kill_step_implies_own_post(u, u2, l, d);

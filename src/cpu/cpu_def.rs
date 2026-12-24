@@ -637,21 +637,22 @@ impl CpuLockedArray {
         }
     }
 
-    /// Force the remote cpu `cpu_id`, which this thread write-holds, from running to idle: mark the cpu for `killer_info`,
-    /// make it load the default page table with the default PCID, unmark it, and leave it idle. Its TLB entries, PCID flush
-    /// flags, and dirty bitmap stay as they are. The running-to-idle IPI uses the target's kernel-call permission, which
-    /// stays in the cpu object because the target is outside a kernel step while this thread holds its lock. The target's slot
-    /// of `cpu_trap_frame` returns, holding the target's hardware registers if it was in user mode and its saved frame
-    /// otherwise. The target resets its extended registers to their initial content and disables them.
+    /// Force the remote cpu `cpu_id`, which this thread write-holds and marked for a kill in an earlier section, from running
+    /// to idle: make it load the default page table with the default PCID, unmark it, and leave it idle. The IPI and the
+    /// unmark come first in the section, in its Acquire phase. Its TLB entries, PCID flush flags, and dirty bitmap stay as
+    /// they are. The running-to-idle IPI uses the target's kernel-call permission, which stays in the cpu object because the
+    /// target is outside a kernel step while this thread holds its lock. The target's slot of `cpu_trap_frame` returns,
+    /// holding the target's hardware registers if it was in user mode and its saved frame otherwise. The target resets its
+    /// extended registers to their initial content and disables them.
     pub fn ipi_remote_running_to_idle(
-        &mut self, cpu_id: CpuId, default_cr3: PageTableRoot, Ghost(killer_info): Ghost<KillerInfo>, hw_cr3_pcid: &mut CpuHwCr3PcidArray, Tracked(cpu_op): Tracked<&mut CpuOpArray>,
+        &mut self, cpu_id: CpuId, default_cr3: PageTableRoot, hw_cr3_pcid: &mut CpuHwCr3PcidArray, Tracked(cpu_op): Tracked<&mut CpuOpArray>,
         Tracked(lctx): Tracked<&mut LocalContext>, cpu_lock_perm: Tracked<&LockPerm>, Tracked(cpu_regs): Tracked<&CpuRegsArray>, Tracked(cpu_trap_frame): Tracked<&mut CpuTrapFrameTable>,
         Tracked(cpu_fp): Tracked<&mut CpuFpArray>,
     ) -> (ret: Tracked<TrapFramePerm>)
         requires
             old(self).inv(),
             old(self).spec_index(cpu_id).view().view().kernel_call_perm() == Some(cpu_id),
-            !old(self).spec_index(cpu_id).view().being_killed(),
+            old(self).spec_index(cpu_id).view().being_killed(),
             !(old(cpu_op).view()[cpu_id as int] is InStep),
             page_ptr_valid(default_cr3),
             index_valid(NUM_CPUS, cpu_id),
@@ -683,7 +684,7 @@ impl CpuLockedArray {
             final(self).spec_index(cpu_id).view().is_init(),
             final(self).spec_index(cpu_id).view().view().wf(),
             final(self).spec_index(cpu_id).view().locking_thread() == old(self).spec_index(cpu_id).view().locking_thread(),
-            final(self).spec_index(cpu_id).view().killer_info() == old(self).spec_index(cpu_id).view().killer_info(),
+            !final(self).spec_index(cpu_id).view().being_killed(),
             final(self).spec_index(cpu_id).view().view_rodata() == old(self).spec_index(cpu_id).view().view_rodata(),
             final(self).spec_index(cpu_id).view().view_ghost() == old(self).spec_index(cpu_id).view().view_ghost(),
             final(self).typed_lock_map_aligned(old(lctx).cpu_lock_map().insert(cpu_id, TypedHeldLock { lock_id: final(self).spec_index(cpu_id).lock_id(), mode: TypedLockMode::Write }), final(lctx).thread_id()),
@@ -696,15 +697,13 @@ impl CpuLockedArray {
             ret.view().addr() == old(cpu_trap_frame).view()[cpu_id].addr(),
             ret.view().value() == if old(cpu_op).view()[cpu_id as int] is User { cpu_regs.view()[cpu_id as int] } else { old(cpu_trap_frame).view()[cpu_id].value() },
     {
-        proof { lctx.enter_kernel_view_release(); }
-        assert(self.spec_index(cpu_id).view().wlocked_by(&*lctx)) by { reveal(LockedArray::typed_lock_map_aligned); };
-        self.mark_kill(cpu_id, Tracked(&*lctx), Ghost(killer_info));
         let ghost target_lock = self.spec_index(cpu_id).view();
-        assert(self.typed_lock_map_aligned(lctx.cpu_lock_map(), lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
         let cpu = self.borrow_mut_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), cpu_lock_perm);
         let frame = hw_cr3_pcid[cpu_id].ipi_remote_running_to_idle_raw(&mut cpu.cr3_pcid, cpu_id, default_cr3, Tracked(&mut *cpu_op), Tracked(cpu.kernel_call_perm.borrow().tracked_borrow()),
             Ghost(target_lock), Tracked(&*lctx), Tracked(cpu_regs), Tracked(&mut *cpu_trap_frame), &mut cpu.fp, Tracked(&mut *cpu_fp));
+        assert(self.spec_index(cpu_id).view().wlocked_by(&*lctx)) by { reveal(LockedArray::typed_lock_map_aligned); };
         self.unkill(cpu_id, Tracked(&*lctx));
+        proof { lctx.enter_kernel_view_release(); }
         assert(self.typed_lock_map_aligned(lctx.cpu_lock_map(), lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
         let cpu = self.borrow_mut_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), cpu_lock_perm);
         cpu.current_prc = None;

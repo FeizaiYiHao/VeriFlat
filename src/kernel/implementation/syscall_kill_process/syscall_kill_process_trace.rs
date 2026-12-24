@@ -287,14 +287,14 @@ pub(crate) proof fn kill_victim_pre_from_k(
         krnl.prc_mp.dom().contains(target),
         krnl.prc_mp.spec_index(target).view().owned_thrds.view().contains(victim_ptr),
         state is RUNNING ==> index_valid(NUM_CPUS, state->RUNNING_cpu_id),
-        state is RUNNING ==> !krnl.cpu_arr.spec_index(state->RUNNING_cpu_id).view().locked() && !(krnl.cpu_op.view().view()[state->RUNNING_cpu_id as int] is InStep),
+        state is RUNNING ==> !(krnl.cpu_op.view().view()[state->RUNNING_cpu_id as int] is InStep),
         state.is_endpoint_waiting() && endpoint is Some ==> krnl.edp_mp.dom().contains(endpoint->Some_0) && !krnl.edp_mp.spec_index(endpoint->Some_0).locked(),
     ensures
         kill_process_victim_marked(kernel_k_to_kernel_u(*krnl), cpu_id),
         kernel_k_to_kernel_u(*krnl).thrd_mp[victim_ptr].state == state,
         kernel_k_to_kernel_u(*krnl).thrd_mp[victim_ptr].owning_ctn == ctn_ptr,
         kernel_k_to_kernel_u(*krnl).thrd_mp[victim_ptr].blocking_edp_ptr == endpoint,
-        state is RUNNING ==> kernel_k_to_kernel_u(*krnl).cpu_arr[state->RUNNING_cpu_id as int].lock_state is Unlocked,
+        state is RUNNING && !krnl.cpu_arr.spec_index(state->RUNNING_cpu_id).view().locked() ==> kernel_k_to_kernel_u(*krnl).cpu_arr[state->RUNNING_cpu_id as int].lock_state is Unlocked,
         state is RUNNING ==> !(kernel_k_to_kernel_u(*krnl).cpu_arr[state->RUNNING_cpu_id as int].op is InStep),
         state.is_endpoint_waiting() && endpoint is Some ==> kernel_k_to_kernel_u(*krnl).edp_mp[endpoint->Some_0].lock_state is Unlocked,
 {
@@ -853,8 +853,8 @@ pub(crate) proof fn kill_process_kill_waiting_victim_step_from_u(pre: KernelU, p
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 { reveal(kill_process_kill_waiting_victim_step); }
 
-/// Forcing the remote cpu `remote_cpu_id` that runs the recorded victim from running to idle is a middle step.
-pub(crate) proof fn kill_process_kill_running_victim_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, victim_ptr: RwLockThreadPtr, remote_cpu_id: CpuId)
+/// Write-locking and marking the remote cpu `remote_cpu_id` that runs the recorded victim is a middle step.
+pub(crate) proof fn kill_process_mark_running_victim_cpu_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, victim_ptr: RwLockThreadPtr, remote_cpu_id: CpuId)
     requires
         kill_process_middle_step_pre(pre, cpu_id),
         kill_process_victim_marked(pre, cpu_id),
@@ -865,7 +865,44 @@ pub(crate) proof fn kill_process_kill_running_victim_step_from_u(pre: KernelU, p
         pre.cpu_arr[remote_cpu_id as int].lock_state is Unlocked,
         !(pre.cpu_arr[remote_cpu_id as int].op is InStep),
         post == (KernelU {
-            cpu_arr: pre.cpu_arr.update(remote_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[remote_cpu_id as int] }),
+            cpu_arr: pre.cpu_arr.update(remote_cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..pre.cpu_arr[remote_cpu_id as int] }),
+            ..pre
+        }),
+    ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+{ reveal(kill_process_mark_running_victim_cpu_step); }
+
+/// The remote cpu `remote_cpu_id` that the killer on `cpu_id` write-holds and marked, outside a kernel step, is so on the
+/// projection.
+pub(crate) proof fn kill_running_victim_cpu_held_pre_from_k(krnl: &KernelK, cpu_id: CpuId, remote_cpu_id: CpuId)
+    requires
+        index_valid(NUM_CPUS, remote_cpu_id),
+        krnl.cpu_arr.spec_index(remote_cpu_id).view().locking_thread() is Write,
+        krnl.cpu_arr.spec_index(remote_cpu_id).view().locking_thread()->Write_thrd_id == cpu_id,
+        krnl.cpu_arr.spec_index(remote_cpu_id).view().being_killed(),
+        !(krnl.cpu_op.view().view()[remote_cpu_id as int] is InStep),
+    ensures
+        kernel_k_to_kernel_u(*krnl).cpu_arr[remote_cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id }),
+        kernel_k_to_kernel_u(*krnl).cpu_arr[remote_cpu_id as int].being_killed,
+        !(kernel_k_to_kernel_u(*krnl).cpu_arr[remote_cpu_id as int].op is InStep),
+{ kernel_cpu_projection_at(krnl, remote_cpu_id); }
+
+/// Forcing the remote cpu `remote_cpu_id` that runs the recorded victim, and that the killer write-holds and marked, from
+/// running to idle is a middle step.
+pub(crate) proof fn kill_process_kill_running_victim_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, victim_ptr: RwLockThreadPtr, remote_cpu_id: CpuId)
+    requires
+        kill_process_middle_step_pre(pre, cpu_id),
+        kill_process_victim_marked(pre, cpu_id),
+        kill_process_stage(pre, cpu_id) == (KillStage::Thread { thrd_ptr: victim_ptr }),
+        pre.thrd_mp[victim_ptr].state == (ThreadState::RUNNING { cpu_id: remote_cpu_id }),
+        index_valid(NUM_CPUS, remote_cpu_id),
+        remote_cpu_id != cpu_id,
+        pre.cpu_arr[remote_cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id }),
+        pre.cpu_arr[remote_cpu_id as int].being_killed,
+        !(pre.cpu_arr[remote_cpu_id as int].op is InStep),
+        post == (KernelU {
+            cpu_arr: pre.cpu_arr.update(remote_cpu_id as int, CpuU {
+                lock_state: LockStateU::Unlocked, being_killed: false, state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[remote_cpu_id as int]
+            }),
             thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, fp: None, ..pre.thrd_mp.spec_index(victim_ptr) }),
             cpu_tlb: post.cpu_tlb,
             ..pre

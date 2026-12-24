@@ -145,7 +145,9 @@ exact length bounds, and the exit step, each with its pre and transition.
 (`cpu.op is Trap`, so the cpu is Running), write-locks its cpu first
 (`wlock_cpu_if_running`, which enters the kernel call, §15), and returns
 `CpuIdle` with an empty trace and `post == pre` when the cpu is `being_killed`: a
-killer holds the cpu marked while it forces the cpu to idle (§18). The result
+killer holds the cpu marked while it forces the cpu to idle (§18). The mark is set
+at the end of one recorded step and cleared at the start of a later one, so an
+entry that finds its cpu marked starts from a recorded state that shows the mark. The result
 specs keep the disjunct `!(cpu.state is Running)`, which the Trap entry rules
 out. A marked cpu is never waited for: the lock returns at once, so the cpu
 leaves its trap path for the idle loop and takes the running-to-idle IPI
@@ -2163,7 +2165,7 @@ id: `Some(c)` while write-held (`wlock_own_cpu`, `wlock_cpu`,
 (in `KernelK::inv`; point lemma `cpu_op_wf_at`) states for each cpu `c`:
 `InStep` implies `c` is write-locked
 with ghost `Some(c)`; a kill mark on `c` implies `c` is write-locked with a ghost other than `Some(c)` (another cpu
-holds it: the mark and unmark of `ipi_remote_running_to_idle` happen inside the killer's hold), so a cpu that is
+holds it: the killer marks the cpu in one step and unmarks it in a later one, holding it in between), so a cpu that is
 `InStep` or holds its own lock is unmarked (`cpu_op_wf_at`); `c` is `InStep` exactly when its permission is not in the
 cpu object, and a permission there is `c`'s own; `User` or `Trap` implies
 Running; `Idle` implies Idle, or Running and marked by a killer; `Off` implies
@@ -2967,14 +2969,26 @@ present, `W(V)`, `V.being_killed`)
   `V.state.is_endpoint_waiting()` on `E = V.blocking_edp_ptr->Some_0`;
   `V` leaves `E.queue` and becomes `KILLED` with no blocking endpoint and `fp = None`. `E`
   (10001) is locked and released inside the step.
+- Mark cpu (`kill_process_mark_running_victim_cpu_step`): `V.state == RUNNING { R }`,
+  `R != cpu_id`, `Unlocked(R)`; `R` becomes write-locked by `cpu_id` and
+  `being_killed`; nothing else changes. In K the killer write-locks `R` and marks it
+  with `V`'s `killer_info` (`thread_cpu_wf`: a marked cpu runs a thread with the
+  same mark, whose holder holds the cpu) (`kill_mark_running_victim_cpu`); the mark
+  ends the section. From this recorded state on, every own-cpu lock of `R`
+  returns at once on the mark: a syscall, page fault, or tick of `R` returns
+  `CpuIdle` (or Idle / Continue / Nothing for the scheduling entries) with no step
+  and no change, and its entry state is a recorded state that shows `R` marked,
+  so the result specs' `cpu.being_killed` disjunct holds there. `R` then leaves its
+  trap path for its idle loop (`kernel_u_trap_divert_step`, a marked Trap cpu to
+  Idle).
 - Cpu to idle (`kill_process_kill_running_victim_step`): `V.state == RUNNING { R }`,
-  `R != cpu_id`; `R` becomes Idle with no current process or thread, and `V`
+  `R != cpu_id`, `R` write-locked by `cpu_id` and `being_killed`; `R` becomes Idle
+  with no current process or thread, unmarked and unlocked, and `V`
   becomes `KILLED` with `fp = None` (the IPI drops its FP content); `R` may show nothing under a PCID other than the default one it now runs
-  (`kernel_u_cpu_tlbs_noncurrent_dropped`): such a key is marked for a flush. In K the killer write-locks `R`, marks it with its own
-  `killer_info` (`V` carries the same mark, `thread_cpu_wf`), sends the
-  maskable running-to-idle IPI and waits for its acknowledgement, unmarks `R`
-  (`unkill`), and sets it Idle with no current process or thread
-  (`ipi_remote_running_to_idle`). The IPI borrows `R`'s `KernelCallPerm` from
+  (`kernel_u_cpu_tlbs_noncurrent_dropped`): such a key is marked for a flush. In K the section opens, in its Acquire
+  phase, with the maskable running-to-idle IPI and the wait for its acknowledgement, then unmarks `R`
+  (`unkill`, the first release of the section), and sets it Idle with no current process or thread
+  (`ipi_remote_running_to_idle`, called by `kill_running_victim_cpu_to_idle`). The IPI borrows `R`'s `KernelCallPerm` from
   the cpu object, where it stays because the killer's lock keeps `R` out of
   `InStep` (`cpu_op_wf`, §15), and leaves `R` at `op` Idle; the IPI requires
   `R` marked, Running, and not `InStep`. `R` takes the IPI anywhere outside a
@@ -2984,9 +2998,10 @@ present, `W(V)`, `V.being_killed`)
   when it enters its idle loop, after it has left the trap path of the thread
   it ran (`V`'s). Every own-cpu lock of `R` returns at once on the mark, so
   every path of `R` reaches `run_idle` and `R` cannot spin while the killer
-  waits. `update_lock_id` moves `R` to the idle
-  major (2), and `R` is released inside the step. The mark is U-visible as
-  `cpu.being_killed` but cleared within the step.
+  waits. Everything `R` does before it acknowledges lies between the mark
+  step and this step's unmark, so it is placed in recorded states that show `R`
+  marked. `update_lock_id` moves `R` to the idle
+  major (2), and `R` is released inside the step.
 - Zombie victim (`kill_process_kill_zombie_victim_step`): `V.state is ZOMBIE` (its
   exit was refused, §17); `V`, on no cpu and no queue, becomes `KILLED` and
   keeps everything else. In K `Thread::zombie_to_killed` runs under the held
@@ -3142,9 +3157,11 @@ ProcessKilled (`D` marked in the entry state; once `P` is write-held, its
 child cannot be marked by another killer, `process_kill_mark_wf`).
 
 Trusted primitives (external_body; authorized TCB): `RwLock::mark_kill`
-(marks a write-held object for its killer), `CpuLockedArray::unkill` (clears
-the mark of a cpu the killer still write-holds; no other object type is ever
-unmarked), the kill-aware `CpuLockedArray` lock operations
+(marks a write-held object for its killer; requires the Release phase), `CpuLockedArray::unkill` (clears
+the mark of a cpu the killer still write-holds; requires the Acquire phase, so it
+is the first release of its section and never shares a section with the mark: the
+marked cpu reads the mark without its lock, and every state in which it reads it
+is then a recorded state; no other object type is ever unmarked), the kill-aware `CpuLockedArray` lock operations
 (`wlock_unless_killed`, `wunlock`, `mark_kill`, and the own-cpu variants
 `wlock_unless_killed_cli` / `wunlock_sti` used by `wlock_own_cpu` /
 `wunlock_own_cpu`),
@@ -3154,7 +3171,8 @@ outside a kernel step, makes the remote cpu load the default page table and
 divert its next trap exit to the idle loop; the remote cpu acknowledges when it
 enters its idle loop, after it has left the trap path of the thread it ran; it borrows the
 target's `KernelCallPerm` and leaves its `op` at Idle; the killer spins for
-the acknowledgement; TODO: model this wait
+the acknowledgement; it requires the Acquire phase, so it opens the section
+that unmarks the cpu and never shares a section with the mark; TODO: model this wait
 as a virtual lock in the lock order), `page_map_to_page_perm` (an unlinked
 table page is a 4K page again),
 `retype_pagetable_rwlock_to_4k_page_perms` (a page table whose only table
@@ -3166,7 +3184,8 @@ Differences:
 
 1. Steps that acquire a U-visible object do not state `Unlocked` for it
    (R3, R4): enter and mark child for the marked process, mark thread for
-   `V`, dequeue endpoint for `E`, and cpu to idle for `R`. The lock-table
+   `V`, and dequeue endpoint for `E`. The mark-cpu step states `Unlocked(R)`,
+   and the cpu-to-idle step states `R` write-locked by `cpu_id` and marked. The lock-table
    step states `Unlocked` for `PT(L)` and the unown step for `IT(L)`. The
    descriptor and cut steps of a waiting victim and the killed-thread
    reclaim steps do, admitting a `V` or dead caller already write-locked by

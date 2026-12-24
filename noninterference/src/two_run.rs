@@ -86,7 +86,7 @@ pub open spec fn step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, c
             StepLabel::KillContainerMovePage { .. } | StepLabel::KillContainerRetireStage | StepLabel::KillContainerRetire |
             StepLabel::KillContainerFinish => kill_container_step_choice(label, old_u, new_u, cpu_id, b),
         StepLabel::KillProcessEnter { .. } | StepLabel::KillProcessMarkChild | StepLabel::KillProcessDangling | StepLabel::KillProcessMarkThread |
-            StepLabel::KillProcessDequeueScheduled | StepLabel::KillProcessDequeueEndpoint | StepLabel::KillProcessCpuToIdle |
+            StepLabel::KillProcessDequeueScheduled | StepLabel::KillProcessDequeueEndpoint | StepLabel::KillProcessMarkCpu | StepLabel::KillProcessCpuToIdle |
             StepLabel::KillProcessUnlink | StepLabel::KillProcessDescriptorDropped | StepLabel::KillProcessCallerWoken |
             StepLabel::KillProcessDeadCallerLocked | StepLabel::KillProcessDeadCallerFreed | StepLabel::KillProcessWaitingDescriptorDropped |
             StepLabel::KillProcessWaitingEndpointReleased | StepLabel::KillProcessWaitingEndpointReleasedToKiller |
@@ -169,7 +169,7 @@ pub open spec fn peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, 
             StepLabel::KillContainerMovePage { .. } | StepLabel::KillContainerRetireStage | StepLabel::KillContainerRetire |
             StepLabel::KillContainerFinish => kill_container_peer_objects_agree(label, u1, u2, cpu_id),
         StepLabel::KillProcessEnter { .. } | StepLabel::KillProcessMarkChild | StepLabel::KillProcessDangling | StepLabel::KillProcessMarkThread |
-            StepLabel::KillProcessDequeueScheduled | StepLabel::KillProcessDequeueEndpoint | StepLabel::KillProcessCpuToIdle |
+            StepLabel::KillProcessDequeueScheduled | StepLabel::KillProcessDequeueEndpoint | StepLabel::KillProcessMarkCpu | StepLabel::KillProcessCpuToIdle |
             StepLabel::KillProcessUnlink | StepLabel::KillProcessDescriptorDropped | StepLabel::KillProcessCallerWoken |
             StepLabel::KillProcessDeadCallerLocked | StepLabel::KillProcessDeadCallerFreed | StepLabel::KillProcessWaitingDescriptorDropped |
             StepLabel::KillProcessWaitingEndpointReleased | StepLabel::KillProcessWaitingEndpointReleasedToKiller |
@@ -466,6 +466,7 @@ pub proof fn labeled_steps_from_equal_views_implies_equal_views(label: StepLabel
         StepLabel::KillProcessMarkThread => kill_process_mark_thread_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::KillProcessDequeueScheduled => kill_process_dequeue_scheduled_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::KillProcessDequeueEndpoint => kill_process_dequeue_endpoint_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessMarkCpu => kill_process_mark_cpu_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::KillProcessCpuToIdle => kill_process_cpu_to_idle_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::KillProcessUnlink => kill_process_unlink_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::KillProcessDescriptorDropped => kill_process_descriptor_dropped_steps_from_equal_views_and_reclaimed_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),

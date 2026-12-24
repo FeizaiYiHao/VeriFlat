@@ -340,7 +340,7 @@ pub proof fn kill_frame_implies_kill_world_inv_kept(u: KernelU, u2: KernelU, d: 
         &&& !cpu_outside(u2, x) && u2.cpu_arr[x as int].current_thrd is Some ==> cur_thread(u2, x).lock_state == (LockStateU::WriteLocked { writer: x }) || cur_thread(u2, x).syscall_progress is None
     } by {
         assert(u.cpu_arr[x as int] == u.cpu_arr[x as int]);
-        if x != d { assert(cpu_kept(u, u2, x)); }
+        if x != d && !victim_cpu_step(u, u2, x, d) { assert(cpu_kept(u, u2, x)); }
     };
     assert forall|p: RwLockProcessPtr| #![trigger proc_wf_at(u2, p)] u2.prc_mp.dom().contains(p) implies proc_wf_at(u2, p) by {
         if !u.prc_mp.dom().contains(p) { assert(proc_new_ok(u2, d, p)); } else {
@@ -620,12 +620,13 @@ pub proof fn call_reply_step_implies_kill_frame(u: KernelU, u2: KernelU, l: Step
 
 /// An environment step keeps the kill frame.
 pub proof fn env_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), locked_cpus_in_step(u), env_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), victim_cpus_held(u), locked_cpus_in_step(u), env_label(l), labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
     env_step_implies_frame(u, u2, l, d);
-    if index_valid(NUM_CPUS, d) && !cpu_outside(u, d) {
+    if index_valid(NUM_CPUS, d) { assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]); }
+    if index_valid(NUM_CPUS, d) && u.cpu_arr[d as int].lock_state == (LockStateU::WriteLocked { writer: d }) {
         assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
         assert(u2.cpu_arr == u.cpu_arr && u2.thrd_mp == u.thrd_mp);
     }
