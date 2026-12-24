@@ -70,6 +70,7 @@ pub proof fn kernel_cpu_and_container_write_locked_implies_container_lock_step(p
         }),
         !pre.cpu_arr.spec_index(cpu_id).value.being_killed(),
         !pre.ctn_mp.spec_index(ctn_ptr).being_killed(),
+        kernel_cpu_thread_not_wlocked(pre, cpu_id),
     ensures
         container_lock_step_pre(kernel_k_to_kernel_u(*pre), cpu_id),
         container_lock_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id),
@@ -79,6 +80,7 @@ pub proof fn kernel_cpu_and_container_write_locked_implies_container_lock_step(p
     kernel_cpu_and_container_lock_modes_changed_implies_u_step(pre, post, cpu_id, ctn_ptr, LockStateU::WriteLocked { writer: cpu_id });
     kernel_cpu_projection_at(pre, cpu_id); kernel_cpu_projection_at(post, cpu_id); kernel_container_projection_at(pre, ctn_ptr); kernel_container_projection_at(post, ctn_ptr);
     kernel_process_projection_at(pre, prc_ptr); kernel_process_projection_at(post, prc_ptr);
+    kernel_cpu_thread_not_wlocked_implies_u(pre, cpu_id);
     reveal(kernel_cpu_nonlock_fields_unchanged); reveal(container_lock_step_pre); reveal(container_lock_step);
 }
 
@@ -152,6 +154,15 @@ pub proof fn kernel_cpu_thread_not_wlocked_implies_u(k: &KernelK, cpu_id: CpuId)
     if t is Some && k.thrd_mp.dom().contains(t->Some_0) { kernel_thread_projection_at(k, t->Some_0); }
     else if t is Some { kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(k); }
 }
+
+/// A state with the same thread map and the same running thread of cpu `cpu_id` keeps that thread not write-locked by the cpu.
+pub proof fn kernel_cpu_thread_not_wlocked_kept(k1: &KernelK, k2: &KernelK, cpu_id: CpuId)
+    requires
+        kernel_cpu_thread_not_wlocked(k1, cpu_id),
+        k2.thrd_mp == k1.thrd_mp,
+        k2.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == k1.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd,
+    ensures kernel_cpu_thread_not_wlocked(k2, cpu_id),
+{ reveal(kernel_cpu_thread_not_wlocked); }
 
 /// Releasing the cpu and its container, both write-held by the cpu, the container under a recorded owner, with the cpu leaving
 /// its kernel step and nothing else changed, is the container release step.

@@ -226,6 +226,8 @@ verus! {
                     assert(kernel_cpu_nonlock_fields_unchanged(snap.cpu_arr, locked.cpu_arr) && kernel_container_nonlock_fields_and_quotas_unchanged(&snap, &locked)) by {
                         reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
                     };
+                    lctx_no_thread_locks_implies_cpu_thread_not_wlocked(old(krnl), old(lctx));
+                    kernel_cpu_thread_not_wlocked_kept(old(krnl), &snap, cpu_id);
                     kernel_cpu_and_container_write_locked_implies_container_lock_step(&snap, &locked, cpu_id, ctn_ptr);
                     kernel_cpu_projection_at(&snap, cpu_id); kernel_cpu_projection_at(&locked, cpu_id);
                     krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
