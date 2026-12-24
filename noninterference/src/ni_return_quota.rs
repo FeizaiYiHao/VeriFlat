@@ -62,26 +62,31 @@ pub proof fn return_quota_4k_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: Cp
 pub proof fn return_quota_4k_syscall_result_oc(u1: KernelU, m1: KernelU, u2: KernelU, m2: KernelU, cpu_id: CpuId, return_amount: usize, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(m1),
-        steps_in_domain(u1, cpu_id, b), steps_in_domain(m1, cpu_id, b),
-        u1.cpu_arr[cpu_id as int].state is Running, m1.cpu_arr[cpu_id as int].state is Running,
-        m1.cpu_arr[cpu_id as int].owning_ctn == u1.cpu_arr[cpu_id as int].owning_ctn,
-        m1.cpu_arr[cpu_id as int].current_prc == u1.cpu_arr[cpu_id as int].current_prc,
+        steps_in_domain(u1, cpu_id, b),
+        u1.cpu_arr[cpu_id as int].state is Running ==> {
+            &&& m1.cpu_arr[cpu_id as int].state is Running && steps_in_domain(m1, cpu_id, b)
+            &&& m1.cpu_arr[cpu_id as int].owning_ctn == u1.cpu_arr[cpu_id as int].owning_ctn
+            &&& m1.cpu_arr[cpu_id as int].current_prc == u1.cpu_arr[cpu_id as int].current_prc
+        },
         domain_view(u1, b) =~~= domain_view(u2, b),
         domain_view(m1, b) =~~= domain_view(m2, b),
     ensures return_quota_4k_syscall_result(u1, m1, cpu_id, return_amount) == return_quota_4k_syscall_result(u2, m2, cpu_id, return_amount),
 {
-    assert({
-        let v1 = domain_view(u1, b);
-        let v2 = domain_view(u2, b);
-        let w1 = domain_view(m1, b);
-        let w2 = domain_view(m2, b);
-        let cpu = u1.cpu_arr[cpu_id as int];
-        &&& v1.cpus[cpu_id as int] == Some(cpu)
-        &&& v1.processes.dom().contains(cpu.current_prc->Some_0) && v1.processes[cpu.current_prc->Some_0] == v2.processes[cpu.current_prc->Some_0]
-        &&& v1.containers.dom().contains(cpu.owning_ctn) && v1.containers[cpu.owning_ctn] == v2.containers[cpu.owning_ctn]
-        &&& w1.processes.dom().contains(cpu.current_prc->Some_0) && w1.processes[cpu.current_prc->Some_0] == w2.processes[cpu.current_prc->Some_0]
-        &&& w1.containers.dom().contains(cpu.owning_ctn) && w1.containers[cpu.owning_ctn] == w2.containers[cpu.owning_ctn]
-    }) by { reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(u1, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int])) by { reveal(kernel_u_cpu_ownership_wf); };
+    if u1.cpu_arr[cpu_id as int].state is Running {
+        assert({
+            let v1 = domain_view(u1, b);
+            let v2 = domain_view(u2, b);
+            let w1 = domain_view(m1, b);
+            let w2 = domain_view(m2, b);
+            let cpu = u1.cpu_arr[cpu_id as int];
+            &&& v1.cpus[cpu_id as int] == Some(cpu)
+            &&& v1.processes.dom().contains(cpu.current_prc->Some_0) && v1.processes[cpu.current_prc->Some_0] == v2.processes[cpu.current_prc->Some_0]
+            &&& v1.containers.dom().contains(cpu.owning_ctn) && v1.containers[cpu.owning_ctn] == v2.containers[cpu.owning_ctn]
+            &&& w1.processes.dom().contains(cpu.current_prc->Some_0) && w1.processes[cpu.current_prc->Some_0] == w2.processes[cpu.current_prc->Some_0]
+            &&& w1.containers.dom().contains(cpu.owning_ctn) && w1.containers[cpu.owning_ctn] == w2.containers[cpu.owning_ctn]
+        }) by { reveal(kernel_u_cpu_ownership_wf); };
+    }
 }
 
 /// Moving 4K quota from the running thread of a cpu of `a` back to its process leaves the view of `b`
@@ -216,26 +221,31 @@ pub proof fn return_quota_2m_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: Cp
 pub proof fn return_quota_2m_syscall_result_oc(u1: KernelU, m1: KernelU, u2: KernelU, m2: KernelU, cpu_id: CpuId, return_amount: usize, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(m1),
-        steps_in_domain(u1, cpu_id, b), steps_in_domain(m1, cpu_id, b),
-        u1.cpu_arr[cpu_id as int].state is Running, m1.cpu_arr[cpu_id as int].state is Running,
-        m1.cpu_arr[cpu_id as int].owning_ctn == u1.cpu_arr[cpu_id as int].owning_ctn,
-        m1.cpu_arr[cpu_id as int].current_prc == u1.cpu_arr[cpu_id as int].current_prc,
+        steps_in_domain(u1, cpu_id, b),
+        u1.cpu_arr[cpu_id as int].state is Running ==> {
+            &&& m1.cpu_arr[cpu_id as int].state is Running && steps_in_domain(m1, cpu_id, b)
+            &&& m1.cpu_arr[cpu_id as int].owning_ctn == u1.cpu_arr[cpu_id as int].owning_ctn
+            &&& m1.cpu_arr[cpu_id as int].current_prc == u1.cpu_arr[cpu_id as int].current_prc
+        },
         domain_view(u1, b) =~~= domain_view(u2, b),
         domain_view(m1, b) =~~= domain_view(m2, b),
     ensures return_quota_2m_syscall_result(u1, m1, cpu_id, return_amount) == return_quota_2m_syscall_result(u2, m2, cpu_id, return_amount),
 {
-    assert({
-        let v1 = domain_view(u1, b);
-        let v2 = domain_view(u2, b);
-        let w1 = domain_view(m1, b);
-        let w2 = domain_view(m2, b);
-        let cpu = u1.cpu_arr[cpu_id as int];
-        &&& v1.cpus[cpu_id as int] == Some(cpu)
-        &&& v1.processes.dom().contains(cpu.current_prc->Some_0) && v1.processes[cpu.current_prc->Some_0] == v2.processes[cpu.current_prc->Some_0]
-        &&& v1.containers.dom().contains(cpu.owning_ctn) && v1.containers[cpu.owning_ctn] == v2.containers[cpu.owning_ctn]
-        &&& w1.processes.dom().contains(cpu.current_prc->Some_0) && w1.processes[cpu.current_prc->Some_0] == w2.processes[cpu.current_prc->Some_0]
-        &&& w1.containers.dom().contains(cpu.owning_ctn) && w1.containers[cpu.owning_ctn] == w2.containers[cpu.owning_ctn]
-    }) by { reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(u1, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int])) by { reveal(kernel_u_cpu_ownership_wf); };
+    if u1.cpu_arr[cpu_id as int].state is Running {
+        assert({
+            let v1 = domain_view(u1, b);
+            let v2 = domain_view(u2, b);
+            let w1 = domain_view(m1, b);
+            let w2 = domain_view(m2, b);
+            let cpu = u1.cpu_arr[cpu_id as int];
+            &&& v1.cpus[cpu_id as int] == Some(cpu)
+            &&& v1.processes.dom().contains(cpu.current_prc->Some_0) && v1.processes[cpu.current_prc->Some_0] == v2.processes[cpu.current_prc->Some_0]
+            &&& v1.containers.dom().contains(cpu.owning_ctn) && v1.containers[cpu.owning_ctn] == v2.containers[cpu.owning_ctn]
+            &&& w1.processes.dom().contains(cpu.current_prc->Some_0) && w1.processes[cpu.current_prc->Some_0] == w2.processes[cpu.current_prc->Some_0]
+            &&& w1.containers.dom().contains(cpu.owning_ctn) && w1.containers[cpu.owning_ctn] == w2.containers[cpu.owning_ctn]
+        }) by { reveal(kernel_u_cpu_ownership_wf); };
+    }
 }
 
 /// Moving 2M quota from the running thread of a cpu of `a` back to its process leaves the view of `b`
@@ -370,26 +380,31 @@ pub proof fn return_quota_1g_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: Cp
 pub proof fn return_quota_1g_syscall_result_oc(u1: KernelU, m1: KernelU, u2: KernelU, m2: KernelU, cpu_id: CpuId, return_amount: usize, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(m1),
-        steps_in_domain(u1, cpu_id, b), steps_in_domain(m1, cpu_id, b),
-        u1.cpu_arr[cpu_id as int].state is Running, m1.cpu_arr[cpu_id as int].state is Running,
-        m1.cpu_arr[cpu_id as int].owning_ctn == u1.cpu_arr[cpu_id as int].owning_ctn,
-        m1.cpu_arr[cpu_id as int].current_prc == u1.cpu_arr[cpu_id as int].current_prc,
+        steps_in_domain(u1, cpu_id, b),
+        u1.cpu_arr[cpu_id as int].state is Running ==> {
+            &&& m1.cpu_arr[cpu_id as int].state is Running && steps_in_domain(m1, cpu_id, b)
+            &&& m1.cpu_arr[cpu_id as int].owning_ctn == u1.cpu_arr[cpu_id as int].owning_ctn
+            &&& m1.cpu_arr[cpu_id as int].current_prc == u1.cpu_arr[cpu_id as int].current_prc
+        },
         domain_view(u1, b) =~~= domain_view(u2, b),
         domain_view(m1, b) =~~= domain_view(m2, b),
     ensures return_quota_1g_syscall_result(u1, m1, cpu_id, return_amount) == return_quota_1g_syscall_result(u2, m2, cpu_id, return_amount),
 {
-    assert({
-        let v1 = domain_view(u1, b);
-        let v2 = domain_view(u2, b);
-        let w1 = domain_view(m1, b);
-        let w2 = domain_view(m2, b);
-        let cpu = u1.cpu_arr[cpu_id as int];
-        &&& v1.cpus[cpu_id as int] == Some(cpu)
-        &&& v1.processes.dom().contains(cpu.current_prc->Some_0) && v1.processes[cpu.current_prc->Some_0] == v2.processes[cpu.current_prc->Some_0]
-        &&& v1.containers.dom().contains(cpu.owning_ctn) && v1.containers[cpu.owning_ctn] == v2.containers[cpu.owning_ctn]
-        &&& w1.processes.dom().contains(cpu.current_prc->Some_0) && w1.processes[cpu.current_prc->Some_0] == w2.processes[cpu.current_prc->Some_0]
-        &&& w1.containers.dom().contains(cpu.owning_ctn) && w1.containers[cpu.owning_ctn] == w2.containers[cpu.owning_ctn]
-    }) by { reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(u1, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int])) by { reveal(kernel_u_cpu_ownership_wf); };
+    if u1.cpu_arr[cpu_id as int].state is Running {
+        assert({
+            let v1 = domain_view(u1, b);
+            let v2 = domain_view(u2, b);
+            let w1 = domain_view(m1, b);
+            let w2 = domain_view(m2, b);
+            let cpu = u1.cpu_arr[cpu_id as int];
+            &&& v1.cpus[cpu_id as int] == Some(cpu)
+            &&& v1.processes.dom().contains(cpu.current_prc->Some_0) && v1.processes[cpu.current_prc->Some_0] == v2.processes[cpu.current_prc->Some_0]
+            &&& v1.containers.dom().contains(cpu.owning_ctn) && v1.containers[cpu.owning_ctn] == v2.containers[cpu.owning_ctn]
+            &&& w1.processes.dom().contains(cpu.current_prc->Some_0) && w1.processes[cpu.current_prc->Some_0] == w2.processes[cpu.current_prc->Some_0]
+            &&& w1.containers.dom().contains(cpu.owning_ctn) && w1.containers[cpu.owning_ctn] == w2.containers[cpu.owning_ctn]
+        }) by { reveal(kernel_u_cpu_ownership_wf); };
+    }
 }
 
 /// Moving 1G quota from the running thread of a cpu of `a` back to its process leaves the view of `b`

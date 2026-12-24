@@ -47,8 +47,9 @@ verus! {
 /// of a new leaf entry, the pointer of a new object, the continue bit of a merge or split section, the directory level and
 /// window locks a directory step installs, the quota of `b`'s containers after a refund, or the killed thread and descriptor a
 /// reclaim step takes, the pages a step moves between two containers of `b`, the pointers and pages of a new container, or the
-/// progress, target window locks (when the target lies in `b`) and moved pages of a share directory step. `None` for steps whose
-/// post-view of `b` is fixed by their pre-view and label.
+/// progress, target window locks (when the target lies in `b`) and moved pages of a share directory step, or the cpu's step
+/// state and the container's write owner that the finish step of a root process's thread exit leaves held for the release step.
+/// `None` for steps whose post-view of `b` is fixed by their pre-view and label.
 pub ghost enum StepChoice {
     None, Entry(MapEntry), Thread(RwLockThreadPtr), Endpoint(RwLockEndpointPtr), Process(RwLockProcessPtr, RwLockContainerPtr),
     Container(RwLockContainerPtr), Held(bool), Directory(SyscallProgress, Map<WindowVa, LockStateU>),
@@ -56,6 +57,7 @@ pub ghost enum StepChoice {
     Reclaim(RwLockThreadPtr, int),
     Pages(Set<PagePtr>), ContainerCreated(RwLockContainerPtr, RwLockProcessPtr, RwLockCpuSetPtr, Set<PagePtr>),
     ShareDirectory(SyscallProgress, Option<Map<WindowVa, LockStateU>>, Set<PagePtr>),
+    HeldRelease(CpuOpState, Option<LockOwnerId>),
 }
 
 /// The open choice of the step `label` taken on cpu `cpu_id` from `old_u` to `new_u`, as seen by `b`: the family function of the
@@ -104,7 +106,8 @@ pub open spec fn step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, c
             StepLabel::Mmap2mRelease => mmap_2m_step_choice(label, old_u, new_u, cpu_id, b),
         StepLabel::Mmap4kHold { .. } | StepLabel::Mmap4kEnter { .. } | StepLabel::Map4kDirectory | StepLabel::Mmap4kDowngrade |
             StepLabel::Mmap4kLeaf | StepLabel::Mmap4kExit | StepLabel::Mmap4kRelease => mmap_4k_step_choice(label, old_u, new_u, cpu_id, b),
-        StepLabel::NewContainerEnter { .. } | StepLabel::NewContainerPublish | StepLabel::NewContainerFinish => new_container_step_choice(label, old_u, new_u, cpu_id, b),
+        StepLabel::NewContainerEnter { .. } | StepLabel::NewContainerPublish | StepLabel::NewContainerFinish | StepLabel::NewContainerChildRelease =>
+            new_container_step_choice(label, old_u, new_u, cpu_id, b),
         StepLabel::NewEndpointEnter { .. } | StepLabel::NewEndpointFinish => new_endpoint_step_choice(label, old_u, new_u, cpu_id, b),
         StepLabel::NewProcessEnter { .. } | StepLabel::NewProcessSharePcidEnter { .. } | StepLabel::NewProcessPublish | StepLabel::NewProcessFinish =>
             new_process_step_choice(label, old_u, new_u, cpu_id, b),
@@ -186,7 +189,8 @@ pub open spec fn peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, 
             StepLabel::Mmap2mRelease => mmap_2m_peer_objects_agree(label, u1, u2, cpu_id),
         StepLabel::Mmap4kHold { .. } | StepLabel::Mmap4kEnter { .. } | StepLabel::Map4kDirectory | StepLabel::Mmap4kDowngrade |
             StepLabel::Mmap4kLeaf | StepLabel::Mmap4kExit | StepLabel::Mmap4kRelease => mmap_4k_peer_objects_agree(label, u1, u2, cpu_id),
-        StepLabel::NewContainerEnter { .. } | StepLabel::NewContainerPublish | StepLabel::NewContainerFinish => new_container_peer_objects_agree(label, u1, u2, cpu_id),
+        StepLabel::NewContainerEnter { .. } | StepLabel::NewContainerPublish | StepLabel::NewContainerFinish | StepLabel::NewContainerChildRelease =>
+            new_container_peer_objects_agree(label, u1, u2, cpu_id),
         StepLabel::NewEndpointEnter { .. } | StepLabel::NewEndpointFinish => new_endpoint_peer_objects_agree(label, u1, u2, cpu_id),
         StepLabel::NewProcessEnter { .. } | StepLabel::NewProcessSharePcidEnter { .. } | StepLabel::NewProcessPublish | StepLabel::NewProcessFinish =>
             new_process_peer_objects_agree(label, u1, u2, cpu_id),
@@ -415,6 +419,7 @@ pub proof fn labeled_steps_from_equal_views_implies_equal_views(label: StepLabel
         StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, uses_fp, endpoint_index } => new_container_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range, funding, process_quota, transfer_cpu, regs, uses_fp, endpoint_index, b),
         StepLabel::NewContainerPublish => new_container_publish_steps_from_equal_views_and_container_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::NewContainerFinish => new_container_finish_steps_from_equal_views_and_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::NewContainerChildRelease => new_container_child_release_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::Share4kDirectory => share_4k_directory_steps_from_equal_views_and_directory_and_peer_objects_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::Share4kLeaf => share_4k_leaf_steps_from_equal_views_and_peer_objects_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::IpcBlock { channel_index, waiting_state, payload, flushed_default_pcid } => ipc_block_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, channel_index, waiting_state, payload, flushed_default_pcid, b),

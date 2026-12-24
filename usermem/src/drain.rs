@@ -534,6 +534,7 @@ pub proof fn container_lock_step_implies_remote_cpu_views_within_domain(l: StepL
     ensures remote_cpu_views_within_domain(u, u2, d, x),
 {
     reveal(container_lock_step_pre); reveal(container_lock_step); reveal(container_release_step_pre); reveal(container_release_step);
+    reveal(new_container_child_release_step_pre); reveal(new_container_child_release_step);
     crate::cpu_tlb::ownership_wf_implies_cpu_arr_len(u);
 }
 
@@ -964,7 +965,7 @@ proof fn thread_exit_refund_to_zombie_steps_implies_remote_cpu_views_within_doma
         },
         StepLabel::ThreadExitQuota => { reveal(thread_exit_return_quota_step); },
         StepLabel::ThreadExitUnlockTable => { reveal(thread_exit_unlock_table_step); },
-        StepLabel::ThreadExitFinish => { reveal(kernel_u_thread_exit_changed); reveal(thread_exit_exit_step); },
+        StepLabel::ThreadExitFinish => { thread_exit_finish_held_state(u, u2, d); reveal(kernel_u_thread_exit_changed); crate::cpu_tlb::ownership_wf_implies_cpu_arr_len(u); },
         StepLabel::ThreadExitZombie => { reveal(thread_exit_zombify_step); },
         _ => {},
     }

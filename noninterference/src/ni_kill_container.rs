@@ -22,8 +22,8 @@ pub open spec fn kill_container_peer_objects_agree(label: StepLabel, u1: KernelU
     }
 }
 
-/// Entering a container kill on a cpu of `a` locks the cpu, its container, the running process and thread, and marks a
-/// child of that container, all of `a`, so it leaves the view of `b` unchanged.
+/// Entering a container kill on a cpu of `a`, which holds itself and its container since the container lock step, locks the
+/// running process and thread and marks a child of that container, all of `a`, so it leaves the view of `b` unchanged.
 pub proof fn kill_container_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, child_index: usize, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
@@ -63,9 +63,7 @@ pub proof fn kill_container_enter_steps_from_equal_views_implies_equal_views(u1:
         let child = v.containers[owner].children[child_index as int];
         let locked = LockStateU::WriteLocked { writer: cpu_id };
         DomainView {
-            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: locked, op: CpuOpState::InStep, ..cpu })),
-            containers: v.containers.insert(owner, ContainerU { lock_state: locked, write_owner: Some(LockOwnerId::Some(v.processes[prc_ptr].depth)), ..v.containers[owner] })
-                .insert(child, ContainerU { lock_state: locked, being_killed: true, ..v.containers[child] }),
+            containers: v.containers.insert(child, ContainerU { lock_state: locked, being_killed: true, ..v.containers[child] }),
             processes: v.processes.insert(prc_ptr, ProcessU { lock_state: locked, ..v.processes[prc_ptr] }),
             threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: locked, syscall_progress: kill_container_progress(child, ContainerKillStage::Walk), ..v.threads[thrd_ptr] }), ..v
         }
@@ -951,34 +949,48 @@ pub proof fn kill_container_finish_step_iso(old_u: KernelU, new_u: KernelU, cpu_
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
 
-/// The container kill result of a cpu of `b` reads only the view of `b`: the cpu, its container with the running process
-/// and thread, and the child container at `child_index`, which lies in `b`.
-pub proof fn kill_container_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, child_index: usize, b: RwLockContainerPtr)
+/// The container kill result of a cpu of `b`, decided on the entry state `u1` and the state `m1` its second section starts from,
+/// reads only the view of `b` in both: the cpu, its container with the running process and thread, and the child container at
+/// `child_index`, which lies in `b`. A cpu not Running at entry returns CpuIdle in both runs.
+pub proof fn kill_container_syscall_result_oc(u1: KernelU, m1: KernelU, u2: KernelU, m2: KernelU, cpu_id: CpuId, child_index: usize, b: RwLockContainerPtr)
     requires
-        kernel_u_ownership_wf(u1),
-        u1.ctn_mp.dom().contains(b),
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(m1),
+        u1.ctn_mp.dom().contains(b), m1.ctn_mp.dom().contains(b),
         steps_in_domain(u1, cpu_id, b),
+        u1.cpu_arr[cpu_id as int].state is Running ==> {
+            &&& m1.cpu_arr[cpu_id as int].state is Running && steps_in_domain(m1, cpu_id, b)
+            &&& m1.cpu_arr[cpu_id as int].owning_ctn == u1.cpu_arr[cpu_id as int].owning_ctn
+            &&& m1.cpu_arr[cpu_id as int].current_prc == u1.cpu_arr[cpu_id as int].current_prc
+            &&& m1.cpu_arr[cpu_id as int].current_thrd == u1.cpu_arr[cpu_id as int].current_thrd
+        },
         domain_view(u1, b) =~~= domain_view(u2, b),
-    ensures kill_container_syscall_result(u1, cpu_id, child_index) == kill_container_syscall_result(u2, cpu_id, child_index),
+        domain_view(m1, b) =~~= domain_view(m2, b),
+    ensures kill_container_syscall_result(u1, m1, cpu_id, child_index) == kill_container_syscall_result(u2, m2, cpu_id, child_index),
 {
     let cpu = u1.cpu_arr[cpu_id as int];
-    let children = u1.ctn_mp[cpu.owning_ctn].children;
-    assert({
-        let v1 = domain_view(u1, b);
-        let v2 = domain_view(u2, b);
-        &&& v1.cpus[cpu_id as int] == Some(cpu)
-        &&& v1.containers.dom().contains(cpu.owning_ctn) && v1.containers[cpu.owning_ctn] == v2.containers[cpu.owning_ctn]
-        &&& cpu.state is Running ==> v1.processes.dom().contains(cpu.current_prc->Some_0) && v1.processes[cpu.current_prc->Some_0] == v2.processes[cpu.current_prc->Some_0]
-        &&& cpu.state is Running ==> v1.threads.dom().contains(cpu.current_thrd->Some_0) && v1.threads[cpu.current_thrd->Some_0] == v2.threads[cpu.current_thrd->Some_0]
-    }) by { reveal(kernel_u_cpu_ownership_wf); };
-    if child_index < children.len() {
-        let child = children[child_index as int];
-        assert(domain_view(u1, b).containers.dom().contains(child)) by {
-            reveal(kernel_u_container_tree_wf); reveal(kernel_u_cpu_ownership_wf); broadcast use vstd::seq::Seq::lemma_index_contains;
-            assert(u1.ctn_mp[child].uppertree_seq.contains(cpu.owning_ctn));
-            if cpu.owning_ctn != b { assert(u1.ctn_mp[cpu.owning_ctn].uppertree_seq.contains(b)); }
-        };
-        assert(domain_view(u1, b).containers[child] == domain_view(u2, b).containers[child]);
+    assert(domain_view(u1, b).cpus[cpu_id as int] == Some(cpu)) by { reveal(kernel_u_cpu_ownership_wf); };
+    if cpu.state is Running {
+        let children = m1.ctn_mp[cpu.owning_ctn].children;
+        assert({
+            let v1 = domain_view(u1, b);
+            let v2 = domain_view(u2, b);
+            let w1 = domain_view(m1, b);
+            let w2 = domain_view(m2, b);
+            &&& v1.containers.dom().contains(cpu.owning_ctn) && v1.containers[cpu.owning_ctn] == v2.containers[cpu.owning_ctn]
+            &&& v1.processes.dom().contains(cpu.current_prc->Some_0) && v1.processes[cpu.current_prc->Some_0] == v2.processes[cpu.current_prc->Some_0]
+            &&& w1.containers.dom().contains(cpu.owning_ctn) && w1.containers[cpu.owning_ctn] == w2.containers[cpu.owning_ctn]
+            &&& w1.processes.dom().contains(cpu.current_prc->Some_0) && w1.processes[cpu.current_prc->Some_0] == w2.processes[cpu.current_prc->Some_0]
+            &&& w1.threads.dom().contains(cpu.current_thrd->Some_0) && w1.threads[cpu.current_thrd->Some_0] == w2.threads[cpu.current_thrd->Some_0]
+        }) by { reveal(kernel_u_cpu_ownership_wf); };
+        if child_index < children.len() {
+            let child = children[child_index as int];
+            assert(domain_view(m1, b).containers.dom().contains(child)) by {
+                reveal(kernel_u_container_tree_wf); reveal(kernel_u_cpu_ownership_wf); broadcast use vstd::seq::Seq::lemma_index_contains;
+                assert(m1.ctn_mp[child].uppertree_seq.contains(cpu.owning_ctn));
+                if cpu.owning_ctn != b { assert(m1.ctn_mp[cpu.owning_ctn].uppertree_seq.contains(b)); }
+            };
+            assert(domain_view(m1, b).containers[child] == domain_view(m2, b).containers[child]);
+        }
     }
 }
 } // verus!

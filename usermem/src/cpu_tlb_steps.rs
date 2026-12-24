@@ -342,6 +342,7 @@ pub proof fn container_lock_step_implies_cpu_tlb_step_facts(l: StepLabel, u: Ker
     ensures cpu_tlb_step_facts(u, u2, s),
 {
     reveal(container_lock_step_pre); reveal(container_lock_step); reveal(container_release_step_pre); reveal(container_release_step);
+    reveal(new_container_child_release_step_pre); reveal(new_container_child_release_step);
     ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
 }
 

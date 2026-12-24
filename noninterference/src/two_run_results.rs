@@ -33,8 +33,8 @@ verus! {
 /// traces give whenever they take a step), at a state `i` of the first run and `j` of the second between the same two steps of `b`
 /// (segment `k`), a cpu `cpu_id` of `b` reads the same result of every syscall in both runs. A call that write-locks its container in
 /// its first step decides its later checks in the state its second section starts from: for those calls the results agree between
-/// the pairs (`i`, `i2`) and (`j`, `j2`), with `i2` and `j2` between the same two steps of `b` (segment `k2`) and the cpu still
-/// running the same thread of the same process and container there. Each conjunct carries the conditions of its `*_oc` lemma on the first
+/// the pairs (`i`, `i2`) and (`j`, `j2`), with `i2` and `j2` between the same two steps of `b` (segment `k2`) and, when the cpu runs
+/// at `i`, the cpu still running the same thread of the same process and container there. Each conjunct carries the conditions of its `*_oc` lemma on the first
 /// state: a running cpu, the step's precondition, and the IPC peer-side objects outside `b` that the result reads.
 pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
     us1: Seq<KernelU>, labels1: Seq<StepLabel>, cpus1: Seq<CpuId>, steppers1: Seq<RwLockContainerPtr>, domains1: Set<RwLockContainerPtr>, bsteps1: Seq<int>, c1: RwLockContainerPtr,
@@ -64,10 +64,10 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
         segment_lo(bsteps2, k2) <= j2 <= segment_hi(bsteps2, labels2.len() as int, k2),
         steps_in_domain(us1[i], cpu_id, b),
     ensures
-        us1[i].cpu_arr[cpu_id as int].state is Running && us1[i2].cpu_arr[cpu_id as int].state is Running && steps_in_domain(us1[i2], cpu_id, b)
+        (us1[i].cpu_arr[cpu_id as int].state is Running ==> us1[i2].cpu_arr[cpu_id as int].state is Running && steps_in_domain(us1[i2], cpu_id, b)
             && us1[i2].cpu_arr[cpu_id as int].owning_ctn == us1[i].cpu_arr[cpu_id as int].owning_ctn
             && us1[i2].cpu_arr[cpu_id as int].current_prc == us1[i].cpu_arr[cpu_id as int].current_prc
-            && us1[i2].cpu_arr[cpu_id as int].current_thrd == us1[i].cpu_arr[cpu_id as int].current_thrd ==> {
+            && us1[i2].cpu_arr[cpu_id as int].current_thrd == us1[i].cpu_arr[cpu_id as int].current_thrd) ==> {
             &&& forall|n: usize| #![trigger alloc_quota_4k_syscall_result(us1[i], us1[i2], cpu_id, n)]
                 alloc_quota_4k_syscall_result(us1[i], us1[i2], cpu_id, n) == alloc_quota_4k_syscall_result(us2[j], us2[j2], cpu_id, n)
             &&& forall|n: usize| #![trigger alloc_quota_2m_syscall_result(us1[i], us1[i2], cpu_id, n)]
@@ -88,6 +88,12 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
                 cpu_online_child_syscall_result(us1[i], us1[i2], cpu_id, c, n) == cpu_online_child_syscall_result(us2[j], us2[j2], cpu_id, c, n)
             &&& forall|iova: VAddr, r: usize| #![trigger iommu_unmap_4k_syscall_result(us1[i], us1[i2], cpu_id, iova, r)]
                 iommu_unmap_4k_syscall_result(us1[i], us1[i2], cpu_id, iova, r) == iommu_unmap_4k_syscall_result(us2[j], us2[j2], cpu_id, iova, r)
+            &&& forall|c: usize| #![trigger kill_container_syscall_result(us1[i], us1[i2], cpu_id, c)]
+                kill_container_syscall_result(us1[i], us1[i2], cpu_id, c) == kill_container_syscall_result(us2[j], us2[j2], cpu_id, c)
+            &&& forall|va: VAddr, r: usize, funding: usize, quota: usize, transfer: CpuId, e: Option<EndpointIdx>|
+                #![trigger new_container_syscall_result(us1[i], us1[i2], cpu_id, va, r, funding, quota, transfer, e)]
+                new_container_syscall_result(us1[i], us1[i2], cpu_id, va, r, funding, quota, transfer, e)
+                    == new_container_syscall_result(us2[j], us2[j2], cpu_id, va, r, funding, quota, transfer, e)
         },
         us1[i].cpu_arr[cpu_id as int].state is Running ==> {
             &&& forall|n: usize| #![trigger alloc_thread_quota_4k_syscall_result(us1[i], cpu_id, n)]
@@ -110,9 +116,6 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
             &&& forall|va: VAddr, r: usize| #![trigger unmap_4k_syscall_result(us1[i], cpu_id, va, r)] unmap_4k_syscall_result(us1[i], cpu_id, va, r) == unmap_4k_syscall_result(us2[j], cpu_id, va, r)
             &&& forall|va: VAddr, r: usize| #![trigger unmap_2m_syscall_result(us1[i], cpu_id, va, r)] unmap_2m_syscall_result(us1[i], cpu_id, va, r) == unmap_2m_syscall_result(us2[j], cpu_id, va, r)
             &&& forall|va: VAddr, r: usize| #![trigger unmap_1g_syscall_result(us1[i], cpu_id, va, r)] unmap_1g_syscall_result(us1[i], cpu_id, va, r) == unmap_1g_syscall_result(us2[j], cpu_id, va, r)
-            &&& forall|va: VAddr, r: usize, funding: usize, quota: usize, transfer: CpuId, e: Option<EndpointIdx>|
-                #![trigger new_container_syscall_result(us1[i], cpu_id, va, r, funding, quota, transfer, e)]
-                new_container_syscall_result(us1[i], cpu_id, va, r, funding, quota, transfer, e) == new_container_syscall_result(us2[j], cpu_id, va, r, funding, quota, transfer, e)
             &&& forall|va: VAddr, r: usize, e: Option<EndpointIdx>, iommu: bool| #![trigger new_process_syscall_result(us1[i], cpu_id, va, r, e, iommu)]
                 new_process_syscall_result(us1[i], cpu_id, va, r, e, iommu) == new_process_syscall_result(us2[j], cpu_id, va, r, e, iommu)
             &&& forall|va: VAddr, r: usize| #![trigger new_process_share_pcid_syscall_result(us1[i], cpu_id, va, r)]
@@ -143,7 +146,6 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
         forall|n: CpuId| #![trigger cpu_offline_request_syscall_result(us1[i], cpu_id, n)]
             cpu_offline_request_syscall_result(us1[i], cpu_id, n) == cpu_offline_request_syscall_result(us2[j], cpu_id, n),
         forall|n: CpuId| #![trigger cpu_online_syscall_result(us1[i], cpu_id, n)] cpu_online_syscall_result(us1[i], cpu_id, n) == cpu_online_syscall_result(us2[j], cpu_id, n),
-        forall|c: usize| #![trigger kill_container_syscall_result(us1[i], cpu_id, c)] kill_container_syscall_result(us1[i], cpu_id, c) == kill_container_syscall_result(us2[j], cpu_id, c),
         forall|c: usize| #![trigger kill_process_syscall_result(us1[i], cpu_id, c)] kill_process_syscall_result(us1[i], cpu_id, c) == kill_process_syscall_result(us2[j], cpu_id, c),
         thread_exit_syscall_result(us1[i], cpu_id) == thread_exit_syscall_result(us2[j], cpu_id),
         rebalance_pull_syscall_result(us1[i], cpu_id) == rebalance_pull_syscall_result(us2[j], cpu_id),
@@ -205,7 +207,9 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
         if i2 < labels1.len() { assert(labeled_step(labels1[i2], us1[i2], us1[i2 + 1], cpus1[i2])); }
         else if i2 > 0 { assert(labeled_step(labels1[i2 - 1], us1[i2 - 1], us1[i2 - 1 + 1], cpus1[i2 - 1]) && i2 - 1 + 1 == i2); }
     };
-    if u1.cpu_arr[cpu_id as int].state is Running && m1.cpu_arr[cpu_id as int].state is Running && steps_in_domain(m1, cpu_id, b)
+    pairwise_isolated_domains_trace_implies_isolated_and_view_unchanged(us1, labels1, cpus1, steppers1, domains1, b, i2, i2);
+    assert(isolated(m1, b, c1));
+    if u1.cpu_arr[cpu_id as int].state is Running ==> m1.cpu_arr[cpu_id as int].state is Running && steps_in_domain(m1, cpu_id, b)
         && m1.cpu_arr[cpu_id as int].owning_ctn == u1.cpu_arr[cpu_id as int].owning_ctn && m1.cpu_arr[cpu_id as int].current_prc == u1.cpu_arr[cpu_id as int].current_prc
         && m1.cpu_arr[cpu_id as int].current_thrd == u1.cpu_arr[cpu_id as int].current_thrd {
         assert forall|n: usize| #![trigger alloc_quota_4k_syscall_result(u1, m1, cpu_id, n)]
@@ -222,8 +226,6 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
             return_quota_1g_syscall_result(u1, m1, cpu_id, n) == return_quota_1g_syscall_result(u2, m2, cpu_id, n) by { return_quota_1g_syscall_result_oc(u1, m1, u2, m2, cpu_id, n, b); };
         assert forall|e: EndpointIdx| #![trigger new_endpoint_syscall_result(u1, m1, cpu_id, e)]
             new_endpoint_syscall_result(u1, m1, cpu_id, e) == new_endpoint_syscall_result(u2, m2, cpu_id, e) by { new_endpoint_syscall_result_oc(u1, m1, u2, m2, cpu_id, e, b); };
-        pairwise_isolated_domains_trace_implies_isolated_and_view_unchanged(us1, labels1, cpus1, steppers1, domains1, b, i2, i2);
-        assert(isolated(m1, b, c1));
         assert forall|c: usize, n: CpuId| #![trigger cpu_offline_request_child_syscall_result(u1, m1, cpu_id, c, n)]
             cpu_offline_request_child_syscall_result(u1, m1, cpu_id, c, n) == cpu_offline_request_child_syscall_result(u2, m2, cpu_id, c, n) by {
             cpu_offline_request_child_syscall_result_oc(u1, m1, u2, m2, cpu_id, c, n, b);
@@ -235,6 +237,15 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
         assert forall|iova: VAddr, r: usize| #![trigger iommu_unmap_4k_syscall_result(u1, m1, cpu_id, iova, r)]
             iommu_unmap_4k_syscall_result(u1, m1, cpu_id, iova, r) == iommu_unmap_4k_syscall_result(u2, m2, cpu_id, iova, r) by {
             iommu_unmap_4k_syscall_result_oc(u1, m1, u2, m2, cpu_id, iova, r, b);
+        };
+        assert forall|c: usize| #![trigger kill_container_syscall_result(u1, m1, cpu_id, c)]
+            kill_container_syscall_result(u1, m1, cpu_id, c) == kill_container_syscall_result(u2, m2, cpu_id, c) by {
+            kill_container_syscall_result_oc(u1, m1, u2, m2, cpu_id, c, b);
+        };
+        assert forall|va: VAddr, r: usize, funding: usize, quota: usize, transfer: CpuId, e: Option<EndpointIdx>|
+            #![trigger new_container_syscall_result(u1, m1, cpu_id, va, r, funding, quota, transfer, e)]
+            new_container_syscall_result(u1, m1, cpu_id, va, r, funding, quota, transfer, e) == new_container_syscall_result(u2, m2, cpu_id, va, r, funding, quota, transfer, e) by {
+            new_container_syscall_result_oc(u1, m1, u2, m2, cpu_id, va, r, funding, quota, transfer, e, b);
         };
     }
     if u1.cpu_arr[cpu_id as int].state is Running {
@@ -269,11 +280,6 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
         };
         assert forall|va: VAddr, r: usize| #![trigger unmap_1g_syscall_result(u1, cpu_id, va, r)] unmap_1g_syscall_result(u1, cpu_id, va, r) == unmap_1g_syscall_result(u2, cpu_id, va, r) by {
             unmap_1g_syscall_result_oc(u1, u2, cpu_id, va, r, b);
-        };
-        assert forall|va: VAddr, r: usize, funding: usize, quota: usize, transfer: CpuId, e: Option<EndpointIdx>|
-            #![trigger new_container_syscall_result(u1, cpu_id, va, r, funding, quota, transfer, e)]
-            new_container_syscall_result(u1, cpu_id, va, r, funding, quota, transfer, e) == new_container_syscall_result(u2, cpu_id, va, r, funding, quota, transfer, e) by {
-            new_container_syscall_result_oc(u1, u2, cpu_id, va, r, funding, quota, transfer, e, b);
         };
         assert forall|va: VAddr, r: usize, e: Option<EndpointIdx>, iommu: bool| #![trigger new_process_syscall_result(u1, cpu_id, va, r, e, iommu)]
             new_process_syscall_result(u1, cpu_id, va, r, e, iommu) == new_process_syscall_result(u2, cpu_id, va, r, e, iommu) by { new_process_syscall_result_oc(u1, u2, cpu_id, va, r, e, iommu, b); };
@@ -314,9 +320,6 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
         cpu_offline_request_syscall_result(u1, cpu_id, n) == cpu_offline_request_syscall_result(u2, cpu_id, n) by { cpu_offline_request_syscall_result_oc(u1, u2, cpu_id, n, b); };
     assert forall|n: CpuId| #![trigger cpu_online_syscall_result(u1, cpu_id, n)] cpu_online_syscall_result(u1, cpu_id, n) == cpu_online_syscall_result(u2, cpu_id, n) by {
         cpu_online_syscall_result_oc(u1, u2, cpu_id, n, b);
-    };
-    assert forall|c: usize| #![trigger kill_container_syscall_result(u1, cpu_id, c)] kill_container_syscall_result(u1, cpu_id, c) == kill_container_syscall_result(u2, cpu_id, c) by {
-        kill_container_syscall_result_oc(u1, u2, cpu_id, c, b);
     };
     assert forall|c: usize| #![trigger kill_process_syscall_result(u1, cpu_id, c)] kill_process_syscall_result(u1, cpu_id, c) == kill_process_syscall_result(u2, cpu_id, c) by {
         kill_process_syscall_result_oc(u1, u2, cpu_id, c, b);

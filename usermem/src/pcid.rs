@@ -339,14 +339,58 @@ pub proof fn quota_cpu_step_implies_process_pcids_kept(l: StepLabel, u: KernelU,
     }
 }
 
-/// The labels of the `container_lock` family: a cpu write-locks its container, or releases it with the cpu.
-pub open spec fn container_lock_label(l: StepLabel) -> bool { l is ContainerLock || l is ContainerRelease }
+/// The labels of the `container_lock` family: a cpu write-locks its container, or releases it with the cpu, or a container
+/// creation releases the child it created.
+pub open spec fn container_lock_label(l: StepLabel) -> bool { l is ContainerLock || l is ContainerRelease || l is NewContainerChildRelease }
 
 /// A step of the `container_lock` family keeps the PCID of every process alive before and after it.
 pub proof fn container_lock_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
     requires container_lock_label(l), labeled_step(l, u, u2, d),
     ensures process_pcids_kept(u, u2),
-{ reveal(container_lock_step); reveal(container_release_step); }
+{ reveal(container_lock_step); reveal(container_release_step); reveal(new_container_child_release_step); }
+
+/// The finish step of a thread exit of a container's root process ends with the cpu and the container held for the release step:
+/// its post-state is the released state `cpu_and_container_unlocked(u2, d)` of the exit with only the cpu's lock mode and step state
+/// and the container's lock mode and write owner set again; for any other process it is the released state itself.
+pub proof fn thread_exit_finish_held_state(u: KernelU, u2: KernelU, d: CpuId)
+    requires labeled_step(StepLabel::ThreadExitFinish, u, u2, d), kernel_u_ownership_wf(u),
+    ensures ({
+        let cpu = u.cpu_arr[d as int];
+        let root = u.prc_mp[cpu.current_prc->Some_0].depth == 0;
+        let e = if root { cpu_and_container_unlocked(u2, d) } else { u2 };
+        &&& u2.cpu_arr[d as int].owning_ctn == cpu.owning_ctn
+        &&& u2.cpu_arr.len() == e.cpu_arr.len()
+        &&& u2.ctn_mp.dom() == e.ctn_mp.dom()
+        &&& forall|i: int| #![trigger u2.cpu_arr[i]] 0 <= i < u2.cpu_arr.len() && i != d ==> u2.cpu_arr[i] == e.cpu_arr[i]
+        &&& u2.cpu_arr[d as int] == (CpuU { lock_state: u2.cpu_arr[d as int].lock_state, op: u2.cpu_arr[d as int].op, ..e.cpu_arr[d as int] })
+        &&& forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u2.ctn_mp.dom().contains(c) ==>
+            u2.ctn_mp[c] == (ContainerU { lock_state: u2.ctn_mp[c].lock_state, write_owner: u2.ctn_mp[c].write_owner, ..e.ctn_mp[c] })
+        &&& u2 == (KernelU { cpu_arr: u2.cpu_arr, ctn_mp: u2.ctn_mp, ..e })
+        &&& kernel_u_thread_exit_changed(KernelU {
+                cpu_arr: u.cpu_arr.update(d as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu }),
+                ctn_mp: u.ctn_mp.insert(cpu.owning_ctn, if root { ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..u.ctn_mp[cpu.owning_ctn] } } else { u.ctn_mp[cpu.owning_ctn] }),
+                prc_mp: u.prc_mp.insert(cpu.current_prc->Some_0, ProcessU { lock_state: LockStateU::Unlocked, ..u.prc_mp[cpu.current_prc->Some_0] }),
+                ..u
+            }, e, d, cpu.current_thrd->Some_0, false)
+            || kernel_u_thread_exit_changed(KernelU {
+                cpu_arr: u.cpu_arr.update(d as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu }),
+                ctn_mp: u.ctn_mp.insert(cpu.owning_ctn, if root { ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..u.ctn_mp[cpu.owning_ctn] } } else { u.ctn_mp[cpu.owning_ctn] }),
+                prc_mp: u.prc_mp.insert(cpu.current_prc->Some_0, ProcessU { lock_state: LockStateU::Unlocked, ..u.prc_mp[cpu.current_prc->Some_0] }),
+                ..u
+            }, e, d, cpu.current_thrd->Some_0, true)
+    }),
+{
+    reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_cpu_ownership_wf);
+    let cpu = u.cpu_arr[d as int];
+    if u.prc_mp[cpu.current_prc->Some_0].depth == 0 {
+        reveal(container_release_step_pre);
+        let e = cpu_and_container_unlocked(u2, d);
+        assert(e.cpu_arr[d as int].owning_ctn == cpu.owning_ctn) by { reveal(kernel_u_thread_exit_changed); };
+        assert(u2.ctn_mp.dom() =~= e.ctn_mp.dom());
+    } else {
+        assert(u2.cpu_arr[d as int].owning_ctn == cpu.owning_ctn) by { reveal(kernel_u_thread_exit_changed); };
+    }
+}
 
 /// The labels of the `pci_bar` family.
 pub open spec fn pci_bar_label(l: StepLabel) -> bool {

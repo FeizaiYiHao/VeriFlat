@@ -526,20 +526,16 @@ pub proof fn ipc_reply_dangling_caller_freed_steps_from_equal_views_implies_equa
 // ---------------------------------------------------------------------------------------------------------------------
 // thread_exit's lock of a dead caller.
 
-/// The view of `b` after an exiting cpu write-locks itself, the container of a root process, the process, the running thread and its
-/// dead caller.
+/// The view of `b` after an exiting cpu write-locks itself (a root process's cpu holds itself and its container since the container
+/// lock step), the process, the running thread and its dead caller.
 pub open spec fn thread_exit_dangling_caller_locked_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
     let cpu = v.cpus[cpu_id as int]->Some_0;
-    let ctn_ptr = cpu.owning_ctn;
     let prc_ptr = cpu.current_prc->Some_0;
     let thrd_ptr = cpu.current_thrd->Some_0;
     let process = v.processes[prc_ptr];
     let dead_ptr = v.threads[thrd_ptr].caller->Some_0;
     DomainView {
         cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu })),
-        containers: if process.depth == 0 {
-            v.containers.insert(ctn_ptr, ContainerU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, write_owner: Some(LockOwnerId::Some(process.depth)), ..v.containers[ctn_ptr] })
-        } else { v.containers },
         processes: v.processes.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..process }),
         threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..v.threads[thrd_ptr] })
             .insert(dead_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..v.threads[dead_ptr] }),

@@ -709,6 +709,7 @@ pub proof fn container_lock_step_implies_iotlb_step_facts(l: StepLabel, u: Kerne
     ensures iotlb_step_facts(u, u2, l, d, s),
 {
     reveal(container_lock_step_pre); reveal(container_lock_step); reveal(container_release_step_pre); reveal(container_release_step);
+    reveal(new_container_child_release_step_pre); reveal(new_container_child_release_step);
     cpu_ownership_wf_implies_current_objects_live(u, d);
     assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
     assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
@@ -1748,6 +1749,7 @@ proof fn thread_exit_unlock_table_to_zombie_steps_implies_iotlb_step_facts_rest(
             mem_layout_not_grown_implies_iotlb_step_facts(u, u2, l, d, s);
         },
         StepLabel::ThreadExitFinish => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_exit_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(kernel_u_thread_exit_changed); reveal(thread_exit_exit_step);
+            thread_exit_finish_held_state(u, u2, d);
             iotlb_and_owners_kept_implies_entries_kept(u, u2);
             assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
             assert forall|c: RwLockContainerPtr, e: RwLockContainerPtr| #![trigger u2.ctn_mp[c].subtree_set.contains(e)] u2.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(e) && u2.ctn_mp[c].subtree_set.contains(e) implies u.ctn_mp[c].subtree_set.contains(e) by {};

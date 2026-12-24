@@ -333,6 +333,7 @@ pub proof fn thread_exit_finish_implies_cpu_tlb_step_facts(l: StepLabel, u: Kern
     ensures cpu_tlb_step_facts(u, u2, s),
 {
     reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed);
+    crate::pcid::thread_exit_finish_held_state(u, u2, d);
     let empty = SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() };
     assert(kernel_u_cpu_tlbs_noncurrent_dropped(u2, u.cpu_tlb, d, KERNEL_DEFAULT_PCID) || kernel_u_cpu_tlbs_noncurrent_dropped(u2, u.cpu_tlb.insert((d, KERNEL_DEFAULT_PCID), empty), d, KERNEL_DEFAULT_PCID));
     if kernel_u_cpu_tlbs_noncurrent_dropped(u2, u.cpu_tlb, d, KERNEL_DEFAULT_PCID) { cpu_tlbs_default_flushed_and_noncurrent_dropped_implies_entries_kept_or_present(u, u2, d, false); }
