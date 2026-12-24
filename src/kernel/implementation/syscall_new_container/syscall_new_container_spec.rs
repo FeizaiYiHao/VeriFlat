@@ -254,13 +254,14 @@ pub open spec fn new_container_exit_step(old_u: KernelU, new_u: KernelU, cpu_id:
     }, new_u, root_prc_ptr, thrd_ptr, child_ctn_ptr, cpu_id, new_u.prc_mp.spec_index(root_prc_ptr).owned_thrds.last(), origin->NewContainer_0.regs, origin->NewContainer_0.uses_fp, edp_ptr, None)
 }
 
-/// Releasing the child runs after the finish step while the cpu and its container are held by the cpu and the container's
-/// last child, a child of it, is write-locked by the cpu.
+/// Releasing the child runs after the finish step while the cpu and its container are held by the cpu, the thread the cpu
+/// runs is not, and the container's last child, a child of it, is write-locked by the cpu.
 #[verifier::opaque]
 pub open spec fn new_container_child_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
     let children = old_u.ctn_mp.spec_index(cpu.owning_ctn).children;
     &&& cpu_and_container_held(old_u, cpu_id)
+    &&& cpu_thread_not_held(old_u, cpu_id)
     &&& children.len() > 0
     &&& old_u.ctn_mp.dom().contains(children.last())
     &&& old_u.ctn_mp.spec_index(children.last()).parent == Some(cpu.owning_ctn)

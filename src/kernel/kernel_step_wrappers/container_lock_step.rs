@@ -118,6 +118,7 @@ pub proof fn kernel_cpu_and_container_released_implies_u_unlocked(pre: &KernelK,
 }
 
 /// The thread cpu `cpu_id` runs on `k`, if any, is not write-locked by the cpu.
+#[verifier::opaque]
 pub open spec fn kernel_cpu_thread_not_wlocked(k: &KernelK, cpu_id: CpuId) -> bool {
     let t = k.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd;
     t is Some && k.thrd_mp.dom().contains(t->Some_0) ==> k.thrd_mp.spec_index(t->Some_0).lock_state_u() != (LockStateU::WriteLocked { writer: cpu_id })
@@ -130,6 +131,7 @@ pub proof fn lctx_no_thread_locks_implies_cpu_thread_not_wlocked(k: &KernelK, lc
         lctx.thread_lock_map().dom().is_empty(),
     ensures kernel_cpu_thread_not_wlocked(k, lctx.cpu_id()),
 {
+    reveal(kernel_cpu_thread_not_wlocked);
     let t = k.cpu_arr.spec_index(lctx.cpu_id()).value.view().view().current_thrd;
     if t is Some && k.thrd_mp.dom().contains(t->Some_0) {
         k.thrd_mp.typed_lock_map_aligned_locked_at(lctx.thread_lock_map(), lctx.thread_id(), t->Some_0);
@@ -144,6 +146,7 @@ pub proof fn kernel_cpu_thread_not_wlocked_implies_u(k: &KernelK, cpu_id: CpuId)
         kernel_cpu_thread_not_wlocked(k, cpu_id),
     ensures cpu_thread_not_held(kernel_k_to_kernel_u(*k), cpu_id),
 {
+    reveal(kernel_cpu_thread_not_wlocked);
     let t = k.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd;
     kernel_cpu_projection_at(k, cpu_id);
     if t is Some && k.thrd_mp.dom().contains(t->Some_0) { kernel_thread_projection_at(k, t->Some_0); }
@@ -249,7 +252,7 @@ impl KernelSteps {
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
         };
         assert(kernel_cpu_thread_not_wlocked(&snap, cpu_id)) by {
-            lctx_no_thread_locks_implies_cpu_thread_not_wlocked(krnl, lctx);
+            lctx_no_thread_locks_implies_cpu_thread_not_wlocked(krnl, lctx); reveal(kernel_cpu_thread_not_wlocked);
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged);
             let t = snap.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd;
             if t is Some && snap.thrd_mp.dom().contains(t->Some_0) { assert(krnl.thrd_mp.dom().contains(t->Some_0)); }

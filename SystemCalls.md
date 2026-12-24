@@ -199,7 +199,7 @@ the hotplug child steps, asks that the thread the cpu runs, if any, is not
 write-held by the cpu (`cpu_thread_not_held`): a call that write-locks its running
 thread after the lock step (kill_container, new_container, new_endpoint, the exit
 of a root process) holds the cpu and `C` in the same way until its last step, and
-this keeps U from letting it release `C` or move quota in between. A rejection before it (argument checks made
+this keeps U from letting it release `C` or move quota in between (new_container's child release step asks the same). A rejection before it (argument checks made
 before locking, CpuIdle, ContainerKilled, ContainerLockOrderConflict) records
 no step.
 
@@ -1271,7 +1271,7 @@ step, R10); a rejection after the lock step records the lock and release steps.
 
 **Child release**
 
-- Pre: `cpu_and_container_held`; `C.children` is non-empty, and its last child `CC` is present, has `parent == Some(C)`,
+- Pre: `cpu_and_container_held`, `cpu_thread_not_held` (R10); `C.children` is non-empty, and its last child `CC` is present, has `parent == Some(C)`,
   and is write-locked by `cpu`.
 - Effect: `CC` unlocked, with no write owner.
 
