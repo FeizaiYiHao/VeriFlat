@@ -186,7 +186,10 @@ pub proof fn kernel_endpoint_queue_projection_at(krnl: &KernelK, endpoint: RwLoc
 /// cpu inside its syscall as its own writer reads this.
 pub proof fn held_cpu_projected_writer(krnl: &KernelK, lctx: &LocalContext, cpu: CpuId)
     requires typed_lock_maps_aligned(krnl, lctx), typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu, TypedLockMode::Write),
-    ensures kernel_k_to_kernel_u(*krnl).cpu_arr[cpu as int].lock_state == (LockStateU::WriteLocked { writer: lctx.cpu_id() }),
+    ensures
+        krnl.cpu_arr.spec_index(cpu).value.locking_thread() is Write,
+        krnl.cpu_arr.spec_index(cpu).value.locking_thread()->Write_thrd_id == lctx.cpu_id(),
+        kernel_k_to_kernel_u(*krnl).cpu_arr[cpu as int].lock_state == (LockStateU::WriteLocked { writer: lctx.cpu_id() }),
 { reveal(kernel_k_to_kernel_u); reveal(LockedArray::typed_lock_map_aligned); }
 
 pub proof fn write_held_context_implies_projected_context_write_locked(krnl: &KernelK, lctx: &LocalContext, cpu: CpuId, process: RwLockProcessPtr, thread: RwLockThreadPtr, endpoint: Option<RwLockEndpointPtr>)

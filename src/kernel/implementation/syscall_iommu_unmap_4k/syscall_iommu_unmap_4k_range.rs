@@ -181,6 +181,7 @@ pub(super) fn iommu_unmap_4k_hide_range(
         let indices = va2index(v);
         proof { spec_va_4k_index_roundtrip_at(v, indices.0, indices.1, indices.2, indices.3); }
         let ghost leaf_pre = *krnl;
+        proof { held_cpu_projected_writer(&*krnl, &*lctx, cpu_id); }
         krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::IommuUnmap4k { iova_range: r, unmapped: (k + 1) as usize, flushed: false })), Tracked(&*lctx), Tracked(thread_perm));
         let ghost leaf_mid = *krnl;
         clear_iommu_4k_mapping_present(krnl, iommu_table, indices, Tracked(&mut *lctx), Tracked(iommu_table_perm));

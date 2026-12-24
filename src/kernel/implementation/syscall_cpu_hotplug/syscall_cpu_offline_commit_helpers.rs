@@ -218,6 +218,7 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
         cpu_went_off_eof_fields(steps.snapshot_k(), entry_k, before_k, mid, *krnl, cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr, current_process, current_thread);
         steps.end_kernel_step_cpu_went_off(&*krnl, &*lctx, cpu_id, flushed);
         kernel_cpu_user_projection_at(&old(steps).snapshot_k(), cpu_id);
+        assert(kernel_k_to_kernel_u(old(steps).snapshot_k()) == kernel_k_to_kernel_u_unfolded(old(steps).snapshot_k())) by { reveal(kernel_k_to_kernel_u); };
         cpu_offline_check_go_off_step_from_u(&old(steps).snapshot_k(), kernel_k_to_kernel_u(*krnl), cpu_id, flushed);
     }
 }
