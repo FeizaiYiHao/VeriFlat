@@ -43,6 +43,7 @@ macro_rules! checked {
 
 mod fp_test;
 mod selector_test;
+mod zombie_test;
 
 /// The verified syscalls (SystemCalls.md section 14) with the names the log uses.
 const SYSCALLS: [(usize, &str); 68] = [
@@ -98,6 +99,9 @@ static PASSED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// Bit `i % 64` of word `i / 64` is set once `CHECKS[i]` passed, or was skipped.
 static CHECK_PASSED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 static CHECK_SKIPPED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+/// The zombie threads the tests made the kernel produce for sure; the last line names them, and boot/run.sh checks the kernel's
+/// count against it.
+static ZOMBIES_EXPECTED: AtomicUsize = AtomicUsize::new(0);
 /// Bit `n` is set once a dom0 thread ran on CPU `n`.
 static SEEN_CPUS: AtomicUsize = AtomicUsize::new(0);
 /// TSC cycles a wait may take before the test fails.
@@ -208,8 +212,6 @@ static mut EXIT_CHILD_STACKS: [[u8; 16384]; 2] = [[0; 16384]; 2];
 static mut REFUND_STACKS: [[u8; 16384]; 3] = [[0; 16384]; 3];
 static REFUND_BLOCKED: AtomicUsize = AtomicUsize::new(0);
 static mut EXIT_ROOT_STACK: [u8; 16384] = [0; 16384];
-static mut STRESS_ROOT_STACK: [u8; 16384] = [0; 16384];
-static mut STRESS_PROCESS_STACKS: [[u8; 16384]; 3] = [[0; 16384]; 3];
 static DMA_BDF: AtomicUsize = AtomicUsize::new(0);
 /// The BAR-table slot of edu's BAR0, the offset of its identification register in BAR0's first page, and the value dom0
 /// read there.
@@ -248,8 +250,6 @@ static PAGER_CONFIG: vsys::pager::Config = vsys::pager::Config {
 };
 /// Set by the root thread of `test_exit_container` right before it asks for its CPU to go Off and exits.
 static EXIT_ROOT_EXITING: AtomicBool = AtomicBool::new(false);
-/// Set by the root thread of `test_zombie_stress` once its child process runs its threads and it starts polling.
-static STRESS_READY: AtomicBool = AtomicBool::new(false);
 /// Runs of the child container's root thread (0) and of the thread it starts (1).
 static CHILD_RUNS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// The CPU dom0 spins on while probing for timer ticks, and the probe thread's runs there.
@@ -653,37 +653,6 @@ extern "C" fn exit_container_root() -> ! {
     ok(NR_CPU_OFFLINE_REQUEST, unsafe { sys_cpu_offline_request(EXIT_CPU) });
     let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
     fail("thread_exit returned", ret)
-}
-
-/// The root thread of `test_zombie_stress`'s child container, holding the pager endpoint in descriptor 0: starts a child process with
-/// three yielding threads, then polls `new_endpoint` into its occupied descriptor until the kill makes it return ErrorContainerKilled,
-/// and exits, which the kernel refuses. A thread the killer marked first is taken by the killer's running-to-idle IPI while it polls.
-extern "C" fn stress_root() -> ! {
-    let (image, pages) = image_range();
-    ok(NR_ALLOC_QUOTA_4K, unsafe { sys_alloc_quota_4k(6 + 3 * pages + CONTAINER_FUNDING - CONTAINER_PROCESS_QUOTA) });
-    ok(NR_ALLOC_THREAD_QUOTA_4K, unsafe { sys_alloc_thread_quota_4k(6 + 3 * pages + CONTAINER_FUNDING) });
-    ok(NR_NEW_PROCESS, unsafe { sys_new_process(image, pages, entry(stress_process), stack_top(&raw const STRESS_PROCESS_STACKS[0]), false) });
-    STRESS_READY.store(true, Ordering::SeqCst);
-    loop {
-        let ret = unsafe { sys_new_endpoint(0) };
-        if error_name(ret) == "ErrorContainerKilled" {
-            break;
-        }
-        if error_name(ret) != "ErrorIpcEndpointTargetInUse" && error_name(ret) != "ErrorThreadKilled" {
-            fail("new_endpoint into an occupied descriptor", ret);
-        }
-        unsafe { sys_schedule() };
-    }
-    unsafe { syscall0(NR_THREAD_EXIT) };
-    yield_forever()
-}
-
-/// The first thread of `test_zombie_stress`'s child process: starts two more threads, and all three yield until the kill.
-extern "C" fn stress_process() -> ! {
-    fund(2);
-    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const STRESS_PROCESS_STACKS[1]), false) });
-    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const STRESS_PROCESS_STACKS[2]), false) });
-    yield_forever()
 }
 
 /// The pager of a `test_page_fault` case, holding the pager endpoint in descriptor 0. In the queued case it first waits until the
@@ -1208,26 +1177,6 @@ fn test_exit_container() {
     checked!("exit_container", "the root thread exited, the zombie container killed");
 }
 
-/// Almost always a zombie: a child container's root thread polls a container-locking syscall until the kill of its container makes
-/// it fail, then exits while the killer still reclaims the container's child process, whose threads the walk kills before the root's.
-/// The kill must succeed whether or not the root thread became a zombie first; the kernel's exit log counts zombie threads.
-fn test_zombie_stress() {
-    let (image, pages) = image_range();
-    let funding = 6 + 3 * pages + CONTAINER_FUNDING + 2;
-    fund(9 + funding + 3 * pages);
-    ok(NR_ALLOC_QUOTA_2M, unsafe { sys_alloc_quota_2m(2) });
-    ok(NR_ALLOC_THREAD_QUOTA_2M, unsafe { sys_alloc_thread_quota_2m(2) });
-    wait_off(EXIT_CPU);
-    let ret = unsafe {
-        sys_new_container_with_endpoint(image, pages, funding, CONTAINER_PROCESS_QUOTA, EXIT_CPU, PAGER_ENDPOINT, entry(stress_root), stack_top(&raw const STRESS_ROOT_STACK), false)
-    };
-    ok(NR_NEW_CONTAINER_WITH_ENDPOINT, ret.rax);
-    ok(NR_CPU_ONLINE_CHILD, unsafe { sys_cpu_online_child(0, EXIT_CPU) });
-    wait_yield("the stress container to start its child process", || STRESS_READY.load(Ordering::SeqCst));
-    ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
-    checked!("zombie_stress", "the container killed while its root thread exits");
-}
-
 /// Moves the whole 4K quota that `alloc`, syscall `nr`, takes from (dom0's container pool or dom0's process) one level down, the
 /// largest power of two first, and returns the amount; every refused move must fail with `short`.
 fn drain(alloc: unsafe fn(usize) -> isize, nr: usize, short: &str) -> usize {
@@ -1447,7 +1396,7 @@ pub extern "C" fn _start() -> ! {
     test_cpus();
     test_containers();
     test_exit_container();
-    test_zombie_stress();
+    zombie_test::test_zombie_stress();
     fp_test::test_fp();
     selector_test::test_selectors();
     test_kill_refund();
@@ -1478,7 +1427,7 @@ pub extern "C" fn _start() -> ! {
     if missing {
         unsafe { sys_debug_exit(1) };
     }
-    log::info!("dom0 self-test passed");
+    log::info!("dom0 self-test passed (the kernel must count at least {} zombie threads)", ZOMBIES_EXPECTED.load(Ordering::SeqCst));
     unsafe { sys_debug_exit(0) };
 }
 
