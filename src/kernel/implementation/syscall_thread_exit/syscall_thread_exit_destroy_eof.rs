@@ -608,10 +608,11 @@ pub(super) proof fn thread_exit_destroy_eof(
 /// step, gives the thread-exit fields from `start`.
 pub(super) proof fn thread_exit_destroy_eof_fields(
     start: KernelK, entry: KernelK, mid: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr,
-    thrd_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, root: bool, proc_node_addr: usize, cache_node_addr: usize,
+    thrd_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, root: bool, proc_node_addr: usize, cache_node_addr: usize, cpu_held: bool,
 )
     requires
         entry.inv(),
+        cpu_held ==> entry.cpu_op.view().view()[cpu_id as int] is InStep,
         ({
             let pcid = entry.prc_mp.spec_index(prc_ptr).view().pcid;
             let owner = entry.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn;
@@ -663,7 +664,8 @@ pub(super) proof fn thread_exit_destroy_eof_fields(
             cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, pcid_needflush: post.pcid_needflush, ctn_mp: post.ctn_mp, prc_mp: post.prc_mp, pg_arr: post.pg_arr,
             allc_4k_mp: post.allc_4k_mp, pcid_allc_mp: post.pcid_allc_mp, pcid_counters_mp: post.pcid_counters_mp, ..mid
         }),
-        post.cpu_op.view().view() == mid.cpu_op.view().view().update(cpu_id as int, cpu_op_after_step(mid.cpu_arr.spec_index(cpu_id).view().view().view().state)),
+        post.cpu_op.view().view() == mid.cpu_op.view().view().update(cpu_id as int,
+            if cpu_held { CpuOpState::InStep } else { cpu_op_after_step(mid.cpu_arr.spec_index(cpu_id).view().view().view().state) }),
         forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) ==> post.pcid_needflush.spec_index(c, p).view() == mid.pcid_needflush.spec_index(c, p).view(),
         post.cpu_arr.entries_unchanged_except(&mid.cpu_arr, cpu_id),
         post.cpu_arr.spec_index(cpu_id).view().view().view() == mid.cpu_arr.spec_index(cpu_id).view().view().view(),
@@ -688,7 +690,7 @@ pub(super) proof fn thread_exit_destroy_eof_fields(
             } else { post.pcid_allc_mp == mid.pcid_allc_mp }
         }),
         post.pcid_allc_mp.spec_index(entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr).view() == mid.pcid_allc_mp.spec_index(entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr).view(),
-    ensures kernel_thread_exit_fields(&start, &post, cpu_id, thrd_ptr, entry.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush),
+    ensures kernel_thread_exit_fields(&start, &post, cpu_id, thrd_ptr, entry.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush, cpu_held),
 {
     assert(root == (entry.ctn_mp.spec_index(ctn_ptr).view().root_prc == prc_ptr)) by {
         process_thread_wf_thread_at(entry.prc_mp, entry.thrd_mp, thrd_ptr); container_process_wf_process_at(entry.ctn_mp, entry.prc_mp, prc_ptr); container_process_tree_wf_at(entry.ctn_mp, entry.prc_mp, ctn_ptr);

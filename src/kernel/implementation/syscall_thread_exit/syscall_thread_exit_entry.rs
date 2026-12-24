@@ -9,10 +9,10 @@ pub(super) struct ThreadExitEntered {
     pub cpu_lock_perm: Tracked<LockPerm>, pub ctn_lock_perm: Tracked<Option<LockPerm>>, pub prc_lock_perm: Tracked<LockPerm>, pub thrd_lock_perm: Tracked<LockPerm>,
 }
 
-/// Write-locks cpu `cpu_id`, for its container's root process (`root`, of depth 0) the container, the process, the running thread,
-/// and the caller the thread serves, rejecting an idle or killed cpu with no step and a refused exit with the zombie step of
-/// `thread_exit_running_to_zombie` (none for a thread its killer marked), with every lock released; otherwise
-/// wakes the caller with `callee_exited_result` of its state (EndThread for a caller blocked by the page-fault entry, else
+/// Write-locks cpu `cpu_id`, for its container's root process (`root`, of depth 0) the container, recorded as the container lock
+/// step, the process, the running thread, and the caller the thread serves, rejecting an idle or killed cpu with no step and a refused
+/// exit with the zombie step of `thread_exit_running_to_zombie` (none for a thread its killer marked), with every lock released;
+/// otherwise wakes the caller with `callee_exited_result` of its state (EndThread for a caller blocked by the page-fault entry, else
 /// ErrorIpcCalleeExited) or frees the dead thread of a killed caller, records the entering step, after the dead caller's lock step when
 /// freeing it drained the 4K cache first, and returns the locks held.
 pub(super) fn thread_exit_lock_entry(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId)
@@ -52,9 +52,23 @@ pub(super) fn thread_exit_lock_entry(krnl: &mut KernelK, Tracked(lctx): Tracked<
             &&& thread_exit_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id) == RetValueType::CpuIdle
             &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()
             &&& final(lctx).lock_phase() is Acquire
-            &&& thread_exit_partial_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id)
-            &&& thread_exit_reclaim_count(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id) == 0
-            &&& final(steps).view().len() <= old(steps).view().len() + 2
+            &&& !e.root ==> thread_exit_partial_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(*old(krnl)),
+                cpu_id)
+            &&& !e.root ==> thread_exit_reclaim_count(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id) == 0
+            &&& final(steps).view().len() <= old(steps).view().len() + if e.root { 3int } else { 2int }
+            &&& e.root ==> {
+                let n = old(steps).view().len() as int;
+                &&& n + 1 <= final(steps).view().len()
+                &&& final(steps).view()[n].old_u == kernel_k_to_kernel_u(*old(krnl))
+                &&& container_lock_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id)
+                &&& container_lock_step(kernel_k_to_kernel_u(*old(krnl)), final(steps).view()[n].new_u, cpu_id)
+                &&& thread_exit_partial_trace(final(steps).view().subrange(n + 1, final(steps).view().len() as int), final(steps).view()[n + 1].old_u, cpu_id)
+                &&& thread_exit_reclaim_count(final(steps).view().subrange(n + 1, final(steps).view().len() as int), cpu_id) == 0
+                &&& final(krnl).ctn_mp.spec_index(e.ctn_ptr).control() == LockControl::WriteOwner(LockOwnerId::Some(0))
+            }
+            &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(e.prc_ptr)
+            &&& old(krnl).prc_mp.dom().contains(e.prc_ptr)
+            &&& e.root == (old(krnl).prc_mp.spec_index(e.prc_ptr).view_rodata().view().depth == 0)
             &&& final(lctx).cpu_lock_map().dom() =~= set![cpu_id]
             &&& e.root == (final(krnl).prc_mp.spec_index(e.prc_ptr).view_rodata().view().depth == 0)
             &&& final(lctx).container_lock_map().dom() =~= if e.root { set![e.ctn_ptr] } else { Set::empty() }
@@ -116,9 +130,22 @@ pub(super) fn thread_exit_lock_entry(krnl: &mut KernelK, Tracked(lctx): Tracked<
             let Tracked(thread_lock_perm) = locked.thrd_lock_perm;
             proof { assert(krnl.cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); }; }
             let root = locked.root;
-            thread_exit_enter_with_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, Tracked(&thread_lock_perm), Ghost(*old(krnl)),
+            let ghost locked_steps = steps.view();
+            let ghost pk = steps.snapshot_k();
+            thread_exit_enter_with_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, Tracked(&thread_lock_perm), Ghost(pk),
                 Ghost(root));
-            proof { assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); }; }
+            proof {
+                assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
+                if root {
+                    let n = old(steps).view().len() as int;
+                    assert(kernel_steps_prefix_unchanged(locked_steps, locked_steps)) by { reveal(kernel_steps_prefix_unchanged); };
+                    kernel_steps_prefix_unchanged_index(locked_steps, steps.view(), n);
+                    assert(steps.view()[n + 1].old_u == kernel_k_to_kernel_u(pk)) by {
+                        reveal(thread_exit_partial_trace);
+                        assert(steps.view().subrange(n + 1, steps.view().len() as int)[0] == steps.view()[n + 1]);
+                    };
+                }
+            }
             Ok(ThreadExitEntered {
                 ctn_ptr, prc_ptr, thrd_ptr, root, cpu_lock_perm: Tracked(cpu_lock_perm), ctn_lock_perm: Tracked(container_lock_perm),
                 prc_lock_perm: Tracked(process_lock_perm), thrd_lock_perm: Tracked(thread_lock_perm),

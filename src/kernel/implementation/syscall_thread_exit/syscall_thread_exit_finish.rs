@@ -26,7 +26,7 @@ pub(super) fn thread_exit_finish(
         0 <= start <= old(steps).view().len(),
         thread_exit_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id),
         thread_exit_reclaim_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) <= process_tables_step_bound(),
-        old(steps).view().len() - start + 2 <= bound,
+        old(steps).view().len() - start + if root { 3int } else { 2int } <= bound,
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         old(lctx).container_lock_map().dom() =~= if root { set![ctn_ptr] } else { Set::empty() },
         old(lctx).process_lock_map().dom() =~= set![prc_ptr],
@@ -71,6 +71,7 @@ pub(super) fn thread_exit_finish(
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
         root ==> !old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed(),
+        root ==> old(krnl).ctn_mp.spec_index(ctn_ptr).control() is WriteOwner,
         !old(krnl).prc_mp.spec_index(prc_ptr).being_killed(),
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
@@ -107,7 +108,8 @@ pub(super) fn thread_exit_finish(
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-        thread_exit_syscall_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, kernel_k_to_kernel_u(*final(krnl)), cpu_id, bound),
+        thread_exit_entered_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, kernel_k_to_kernel_u(*final(krnl)), cpu_id, root),
+        final(steps).view().len() - start <= bound,
 {
     let ghost mut finish_lctx = *lctx;
     let (owner, allc_ptr, Tracked(page_lock_perm), Tracked(cache_lock_perm), full) =
