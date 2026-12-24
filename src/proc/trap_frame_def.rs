@@ -66,8 +66,8 @@ impl TrapFrameSlot {
 /// The per-thread user register state the kernel model knows: the general registers, the error code, and the interrupt
 /// frame (rip, cs, rflags, rsp, ss). The extended registers of a thread created with floating point live apart, in its save area
 /// (`Thread.fp_area`) and, while it runs, in the cpu (`KernelK.cpu_fp`); a thread created without it runs with CR0.TS set, so its
-/// first FP instruction faults. The fs/gs bases and the ds/es/fs/gs selectors are neither saved per thread nor modelled (TODO in
-/// boot/kernel/src/syscalls/mod.rs).
+/// first FP instruction faults. The ds/es/fs/gs selectors and the fs/gs bases are not per-thread state and not modelled: the trap
+/// layer makes the selectors 0 at every return to ring 3 and the bases stay 0 (boot/kernel/src/syscalls/mod.rs).
 #[repr(C, align(8))]
 #[derive(Clone, Copy, Debug)]
 pub struct Registers {
