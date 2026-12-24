@@ -123,10 +123,8 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
     };
     let process_res = krnl.wlock_process_unless_killed(prc_ptr, Ghost(cpu_id), Tracked(&mut *lctx));
     if process_res.is_none() {
-        krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_lock_perm));
-        krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
+        release_container_and_cpu_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, Tracked(container_lock_perm), Tracked(cpu_lock_perm), Ghost(Some(prc_ptr)));
         proof {
-            steps.end_kernel_step_restored_locks_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr, Some(prc_ptr), None);
             kill_container_result_pre_from_k(&*old(krnl), &mid, cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr);
             kill_container_trace_release(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl),
                 cpu_id, child_idx, RetValueType::ErrorProcessKilled);
