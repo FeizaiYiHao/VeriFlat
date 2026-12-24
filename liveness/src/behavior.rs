@@ -8,14 +8,38 @@ pub ghost struct Snap { pub u: KernelU, pub label: StepLabel, pub cpu: CpuId }
 /// An infinite execution.
 pub type Execution<T> = spec_fn(nat) -> T;
 
-/// The labels of the pilot syscalls `new_endpoint`, `mmap_4k`, and `alloc_quota_4k`.
+/// The labels of the pilot syscalls `new_endpoint`, `mmap_4k`, and `alloc_quota_4k`; the container lock step opens
+/// `new_endpoint` and `alloc_quota_4k`, and the release step closes `new_endpoint` and a rejected `alloc_quota_4k`.
 pub open spec fn pilot_label(l: StepLabel) -> bool {
+    ||| l is ContainerLock || l is ContainerRelease
     ||| l is NewEndpointEnter || l is NewEndpointFinish || l is AllocQuota4k
     ||| l is Mmap4kHold || l is Mmap4kEnter || l is Map4kDirectory || l is Mmap4kDowngrade || l is Mmap4kLeaf || l is Mmap4kExit || l is Mmap4kRelease
 }
 
+/// The container lock step and the steps that release the held cpu and container without naming the running thread's
+/// lock: the release step, the six container quota moves, and the two child hotplug requests.
+pub open spec fn held_step_label(l: StepLabel) -> bool {
+    ||| l is ContainerLock || l is ContainerRelease || l is AllocQuota4k || l is AllocQuota2m || l is AllocQuota1g
+    ||| l is ReturnQuota4k || l is ReturnQuota2m || l is ReturnQuota1g || l is CpuOfflineRequestChild || l is CpuOnlineChild
+}
+
+/// The running thread of `d`, if any, records no syscall progress and is not write-held by `d`.
+pub open spec fn thread_idle(u: KernelU, d: CpuId) -> bool {
+    u.cpu_arr[d as int].current_thrd is Some ==> u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].syscall_progress is None
+        && u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].lock_state != (LockStateU::WriteLocked { writer: d })
+}
+
+/// The restriction on the steps of `held_step_label`, a clause U lacks (G43, `u_gaps.md`): the acting cpu holds nothing of
+/// its running thread, which records no progress. The pre of the container lock step asks only for an unlocked cpu, and
+/// the pres of the others only for the held cpu and container, which a cpu inside endpoint creation, a container kill, a
+/// container creation, or a root exit also shows; the kernel takes them only at the start and at the end of a call that
+/// holds nothing else.
+pub open spec fn held_step_allowed(u: KernelU, l: StepLabel, d: CpuId) -> bool { held_step_label(l) ==> thread_idle(u, d) }
+
 /// `s2` follows `s` by the pilot step `s` records, from a well-formed state.
-pub open spec fn pilot_step(s: Snap, s2: Snap) -> bool { kernel_u_ownership_wf(s.u) && pilot_label(s.label) && labeled_step(s.label, s.u, s2.u, s.cpu) }
+pub open spec fn pilot_step(s: Snap, s2: Snap) -> bool {
+    kernel_u_ownership_wf(s.u) && pilot_label(s.label) && held_step_allowed(s.u, s.label, s.cpu) && labeled_step(s.label, s.u, s2.u, s.cpu)
+}
 
 /// Every step of `b` is a pilot step from a well-formed state.
 pub open spec fn pilot_behavior(b: Execution<Snap>) -> bool { forall|i: nat| #[trigger] pilot_step(b(i), b(i + 1)) }

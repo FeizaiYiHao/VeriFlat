@@ -54,7 +54,7 @@ use veriflat_syscall_new_thread::syscall_new_thread::syscall_new_thread_spec::*;
 verus! {
 /// The labels of the world, one family per line.
 pub open spec fn world_label(l: StepLabel) -> bool {
-    ||| traced_label(l) // new_endpoint, alloc_quota_4k, mmap_4k, unmap_4k
+    ||| traced_label(l) // the container lock and release steps, new_endpoint, alloc_quota_4k, mmap_4k, unmap_4k
     ||| alloc_label(l) // alloc_thread_quota_4k, alloc_quota_2m, alloc_thread_quota_2m, alloc_quota_1g, alloc_thread_quota_1g, return_quota_*, return_thread_quota_*
     ||| new_thread_label(l) // new_thread, new_thread_with_endpoint
     ||| cpu_label(l) // cpu_offline_request, cpu_online, cpu_offline_request_child, cpu_online_child
@@ -82,9 +82,9 @@ pub open spec fn world_label(l: StepLabel) -> bool {
 }
 
 /// The liveness-side restrictions on world steps, clauses U lacks (`u_gaps.md`): `share_directory_room` (G26), which reads
-/// the successor state too, and the start-state restriction `kc_allowed` (G36 to G38).
+/// the successor state too, the start-state restriction `kc_allowed` (G36 to G38), and `held_step_allowed` (G43).
 pub open spec fn world_post_allowed(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool {
-    share_directory_room(u, u2, l, d) && kc_allowed(u)
+    share_directory_room(u, u2, l, d) && kc_allowed(u) && held_step_allowed(u, l, d)
 }
 
 /// `s2` follows `s` by the world step `s` records, from a well-formed state.
@@ -96,14 +96,20 @@ pub open spec fn world_step(s: Snap, s2: Snap) -> bool {
 /// Every step of `b` is a world step.
 pub open spec fn world_behavior(b: Execution<Snap>) -> bool { forall|i: nat| #[trigger] world_step(b(i), b(i + 1)) }
 
-/// `c` is inside a multi-step syscall of the world; the one-step families have no inside.
+/// `c` is inside a multi-step syscall of the world; the one-step families have no inside. A cpu between its container
+/// lock step and its next step, or between the finish step of endpoint creation and the release step, holds its cpu and
+/// nothing of its running thread: it is inside as `in_container_hold` and, like the offline check's window, as
+/// `in_offline_check`.
 pub open spec fn in_world(u: KernelU, c: CpuId) -> bool {
     ||| in_traced(u, c) || in_new_thread(u, c) || in_new_process(u, c) || in_offline_check(u, c)
     ||| in_map_1g(u, c) || in_pci_bar(u, c) || in_map_2m(u, c) || in_iommu(u, c) || in_unmap_caller(u, c) || in_share_caller(u, c)
     ||| in_new_container(u, c)
 }
 
-/// Some step of `c` inside a world syscall is enabled.
+/// Some step of `c` inside a world syscall is enabled. For a cpu that holds its cpu and nothing of its running thread the
+/// world invariant gives the offline check's release step, whose pre names only the cpu; that the container release step
+/// (in `traced_next_pre`) is enabled after a container lock step needs `cpu_and_container_held`, which the pilot carries
+/// (`container_holder`) and the world invariant does not.
 pub open spec fn world_next_pre(u: KernelU, c: CpuId) -> bool {
     ||| traced_next_pre(u, c) || new_thread_exit_step_pre(u, c) || new_process_next_pre(u, c) || cpu_offline_check_release_step_pre(u, c)
     ||| map_1g_next_pre(u, c) || pci_bar_next_pre(u, c) || map_2m_next_pre(u, c) || iommu_next_pre(u, c) || unmap_caller_next_pre(u, c)
@@ -273,7 +279,7 @@ proof fn single_step_frame_implies_world_inv_kept(u: KernelU, u2: KernelU, d: Cp
 {
     off_cpus_frame_implies_unlocked_kept(u, u2, d);
     op_in_step_kept_implies_locked_cpus_in_step(u, u2, d);
-    object_locks_same_implies_foreign_holds_kept(u, u2, d);
+    single_step_frame_implies_foreign_holds_kept(u, u2, d);
     frame_implies_new_endpoint_locks_held_kept(u, u2, d);
     frame_implies_new_thread_locks_held_kept(u, u2, d);
     frame_implies_new_process_locks_held_kept(u, u2, d);
@@ -710,7 +716,7 @@ pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepL
         if ipc_label(l) || call_reply_label(l) { env_offline_ipc_step_implies_iommu_tables_kept(u, u2, l, d); } else { one_step_families_implies_iommu_tables_kept(u, u2, l, d); }
         kill_frame_implies_empty_held_procs_kept(u, u2, d);
         single_step_frame_implies_world_inv_kept(u, u2, d);
-        object_locks_same_implies_foreign_holds_kept(u, u2, d);
+        single_step_frame_implies_foreign_holds_kept(u, u2, d);
         kill_frame_implies_held_procs_kept(u, u2, d);
         assert(!in_exit(u2, d));
         frame_implies_exit_locks_held_kept(u, u2, d);

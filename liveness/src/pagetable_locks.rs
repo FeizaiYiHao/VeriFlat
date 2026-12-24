@@ -922,7 +922,7 @@ pub proof fn table_exit_implies_locks_consistent_kept(u: KernelU, u2: KernelU, d
 /// A traced step changes no thread but the running thread of `d`, keeping its process and state, no container's root
 /// process, and not the user-VA bound.
 proof fn traced_step_implies_holder_refs_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
     ensures holder_refs_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
@@ -931,6 +931,8 @@ proof fn traced_step_implies_holder_refs_kept(u: KernelU, u2: KernelU, l: StepLa
         assert(u.thrd_mp[ud.current_thrd->Some_0].state == (ThreadState::RUNNING { cpu_id: d }));
     }
     match l {
+        StepLabel::ContainerLock => { reveal(container_lock_step_pre); reveal(container_lock_step); },
+        StepLabel::ContainerRelease => { reveal(container_release_step_pre); reveal(container_release_step); },
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); },
         StepLabel::NewEndpointFinish => { reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed); },
         StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved); },
@@ -963,7 +965,7 @@ proof fn traced_step_implies_holder_refs_kept(u: KernelU, u2: KernelU, l: StepLa
 
 /// Every traced step keeps pagetable lock consistency.
 pub proof fn traced_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d), pagetable_locks_consistent(u),
+    requires kernel_u_ownership_wf(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d), pagetable_locks_consistent(u),
     ensures
         pagetable_locks_consistent(u2),
         forall|p: RwLockProcessPtr| #![trigger table_windows(u2, p)]
@@ -979,6 +981,8 @@ pub proof fn traced_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2:
     };
     let pd = cur_thread(u, d).owning_prc;
     match l {
+        StepLabel::ContainerLock => { reveal(container_lock_step_pre); reveal(container_lock_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
+        StepLabel::ContainerRelease => { reveal(container_release_step_pre); reveal(container_release_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
         StepLabel::NewEndpointFinish => {
             reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed);
@@ -1308,7 +1312,7 @@ pub proof fn table_op_vas_kept_off_page(u: KernelU, u2: KernelU, c: CpuId, p: Rw
 
 /// Every traced step keeps the VA progress of every cpu inside.
 pub proof fn traced_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u),
+    requires kernel_u_ownership_wf(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u),
     ensures table_ops_vas(u2),
 {
     reveal(kernel_u_cpu_ownership_wf);
@@ -1322,6 +1326,8 @@ pub proof fn traced_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: 
     };
     if table_op(u, d) { assert(table_op_vas(u, d) && table_op_shape(u, d)); }
     match l {
+        StepLabel::ContainerLock => { reveal(container_lock_step_pre); reveal(container_lock_step); table_mappings_same_implies_vas_kept(u, u2, d); },
+        StepLabel::ContainerRelease => { reveal(container_release_step_pre); reveal(container_release_step); table_mappings_same_implies_vas_kept(u, u2, d); },
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); table_mappings_same_implies_vas_kept(u, u2, d); },
         StepLabel::NewEndpointFinish => {
             reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed);

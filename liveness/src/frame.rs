@@ -68,12 +68,22 @@ pub open spec fn tables_kept(u: KernelU, u2: KernelU) -> bool {
     &&& forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] table_maps(u2, p) == table_maps(u, p)
 }
 
-/// The frame of a one-step syscall of `d`: every other cpu, every lock, and every pagetable are kept, and `d` is outside
-/// every syscall before and after.
+/// `d` write-holds its cpu and its container and nothing of its running thread, which records no progress: where a step
+/// that releases the held cpu and container starts (`held_step_allowed`).
+pub open spec fn held_idle(u: KernelU, d: CpuId) -> bool {
+    &&& index_valid(NUM_CPUS, d) && u.cpu_arr[d as int].lock_state == (LockStateU::WriteLocked { writer: d })
+    &&& u.ctn_mp.dom().contains(u.cpu_arr[d as int].owning_ctn)
+    &&& u.ctn_mp[u.cpu_arr[d as int].owning_ctn].lock_state == (LockStateU::WriteLocked { writer: d })
+    &&& thread_idle(u, d)
+}
+
+/// The frame of a one-step syscall of `d`, or of the step that closes a call after its container lock step: every other
+/// cpu and every pagetable are kept and `d` is outside every syscall after; `d` is outside before and every lock is kept,
+/// or `d` holds its cpu and its container and nothing else before and every lock is kept but those two, which it releases.
 pub open spec fn single_step_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     &&& others_kept(u, u2, d)
-    &&& cpu_outside(u, d) && cpu_outside(u2, d)
-    &&& object_locks_same(u, u2)
+    &&& cpu_outside(u2, d)
+    &&& cpu_outside(u, d) && object_locks_same(u, u2) || held_idle(u, d) && object_locks_same(cpu_and_container_unlocked(u, d), u2)
     &&& tables_kept(u, u2)
     &&& !table_op(u, d) && !table_op(u2, d)
 }
@@ -81,6 +91,25 @@ pub open spec fn single_step_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
 /// After the step `d` is outside, or runs inside its kernel step, or kept the mode it had inside.
 pub open spec fn op_in_step_kept(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     !cpu_outside(u2, d) ==> u2.cpu_arr[d as int].op is InStep || (!cpu_outside(u, d) && u2.cpu_arr[d as int].op == u.cpu_arr[d as int].op)
+}
+
+/// A one-step frame gives up no foreign hold: the only lock it may change is `d`'s own container's.
+pub proof fn single_step_frame_implies_foreign_holds_kept(u: KernelU, u2: KernelU, d: CpuId)
+    requires single_step_frame(u, u2, d),
+    ensures foreign_holds_kept(u, u2, d),
+{
+    if !cpu_outside(u, d) {
+        let m = cpu_and_container_unlocked(u, d);
+        let own = u.cpu_arr[d as int].owning_ctn;
+        assert forall|ctn: RwLockContainerPtr| #![trigger u2.ctn_mp[ctn]] u.ctn_mp.dom().contains(ctn) && u.ctn_mp[ctn].lock_state is WriteLocked
+            && u.ctn_mp[ctn].lock_state->WriteLocked_writer != d implies u2.ctn_mp[ctn].lock_state == u.ctn_mp[ctn].lock_state by {
+            assert(m.ctn_mp.dom().contains(ctn) && ctn != own && m.ctn_mp[ctn] == u.ctn_mp[ctn]);
+        };
+        assert forall|ctn: RwLockContainerPtr| #![trigger u2.ctn_mp[ctn]] u.ctn_mp.dom().contains(ctn) && u.ctn_mp[ctn].cpu_set_lock is WriteLocked
+            && u.ctn_mp[ctn].cpu_set_lock->WriteLocked_writer != d implies u2.ctn_mp[ctn].cpu_set_lock == u.ctn_mp[ctn].cpu_set_lock by {
+            assert(m.ctn_mp.dom().contains(ctn) && m.ctn_mp[ctn].cpu_set_lock == u.ctn_mp[ctn].cpu_set_lock);
+        };
+    }
 }
 
 /// A step that changes no lock gives up no foreign hold.

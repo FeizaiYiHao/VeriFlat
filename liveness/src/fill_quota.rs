@@ -117,11 +117,13 @@ pub proof fn window_missing_implies_missing_pages_nonempty(m: Map<WindowVa, Lock
 
 /// The fill quota of the cpu `d` that steps keeps holding.
 proof fn traced_own_step_implies_fill_quota_at(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), fill_quota(u), table_op(u2, d), table_filling(u2, d),
+    requires kernel_u_ownership_wf(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), fill_quota(u), table_op(u2, d), table_filling(u2, d),
     ensures fill_quota_at(u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
     match l {
+        StepLabel::ContainerLock => { reveal(container_lock_step_pre); reveal(container_lock_step); },
+        StepLabel::ContainerRelease => { reveal(container_release_step_pre); reveal(container_release_step); },
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); },
         StepLabel::NewEndpointFinish => { reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed); },
         StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved); },
@@ -167,7 +169,7 @@ proof fn traced_own_step_implies_fill_quota_at(u: KernelU, u2: KernelU, l: StepL
 
 /// Every traced step keeps the fill quota.
 pub proof fn traced_step_implies_fill_quota_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), fill_quota(u),
+    requires kernel_u_ownership_wf(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), fill_quota(u),
     ensures fill_quota(u2),
 {
     traced_step_implies_pagetable_locks_consistent_kept(u, u2, l, d);

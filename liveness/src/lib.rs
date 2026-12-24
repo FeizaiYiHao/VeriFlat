@@ -194,6 +194,16 @@
 //! Round 37 (kernel e298a4e3e, G41; stronger form 5108a9ccd): `Thread::inv` states that only a running thread records
 //! progress, so a thread waiting for its reply records none, and `kernel_u_ownership_wf` carries it as
 //! `kernel_u_progress_only_running_wf`, so `reply_waiters_idle` leaves `world_post_allowed`.
+//! Round 38 (container lock as its own step): `new_endpoint`, the container quota moves, the child hotplug requests and
+//! `iommu_unmap_4k` open with the container lock step (`ContainerLock`), which write-locks the cpu and its container, and
+//! close, when nothing else closes them, with the release step (`ContainerRelease`); both are pilot labels. Between the two
+//! a cpu holds its cpu and nothing of its running thread (`in_container_hold`, inside as the offline check's window is).
+//! `alloc_quota_4k` is two steps and `new_endpoint` four; call bounds grow by one or two. `single_step_frame` admits a
+//! step that starts from the held cpu and container (`held_idle`) and releases both. The holder of a container is
+//! `container_holder`, from its lock step to its release or quota step; `container_owner_held`, `container_lock_held`, the
+//! release theorems and the contention counts are stated for it, and theorem (c) assumes no container lock step of a
+//! shallower process. U lets a cpu inside another call take these steps, so the world, pilot, and traced steps carry
+//! `held_step_allowed` (G43).
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

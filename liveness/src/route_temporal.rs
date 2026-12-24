@@ -13,18 +13,18 @@ pub open spec fn snap_measure(c: CpuId) -> spec_fn(Snap) -> nat { |s: Snap| pilo
 pub open spec fn snap_enabled(c: CpuId) -> StatePred<Snap> { |s: Snap| pilot_enabled(c)(s.u) }
 /// The step is taken by cpu `c`.
 pub open spec fn cpu_steps(c: CpuId) -> ActionPred<Snap> { |s: Snap, s2: Snap| s.cpu == c }
-/// Cpu `h` is inside endpoint creation in container `ctn`.
-pub open spec fn holds_container(h: CpuId, ctn: RwLockContainerPtr) -> StatePred<Snap> { |s: Snap| in_new_endpoint(s.u, h) && s.u.cpu_arr[h as int].owning_ctn == ctn }
+/// Cpu `h` holds its container `ctn` since its container lock step, under `new_endpoint_locks_held`.
+pub open spec fn holds_container(h: CpuId, ctn: RwLockContainerPtr) -> StatePred<Snap> { |s: Snap| container_holder(s.u, h, ctn) && new_endpoint_locks_held(s.u) }
 pub open spec fn holder_case(ctn: RwLockContainerPtr) -> spec_fn(CpuId) -> StatePred<Snap> { |x: CpuId| holds_container(x, ctn) }
 pub open spec fn container_writer(ctn: RwLockContainerPtr) -> spec_fn(Snap) -> CpuId { |s: Snap| s.u.ctn_mp[ctn].lock_state->WriteLocked_writer }
 pub open spec fn snap_container_unlocked(ctn: RwLockContainerPtr) -> StatePred<Snap> { |s: Snap| container_unlocked(s.u, ctn) }
 pub open spec fn snap_no_conflict(ctn: RwLockContainerPtr, depth: usize) -> StatePred<Snap> { |s: Snap| !lock_order_conflict(s.u, ctn, depth) }
-pub open spec fn conflict_held(ctn: RwLockContainerPtr, depth: usize) -> StatePred<Snap> { |s: Snap| lock_order_conflict(s.u, ctn, depth) && container_owner_held(s.u, ctn) }
+pub open spec fn conflict_held(ctn: RwLockContainerPtr, depth: usize) -> StatePred<Snap> { |s: Snap| lock_order_conflict(s.u, ctn, depth) && container_owner_held(s.u, ctn) && new_endpoint_locks_held(s.u) }
 pub open spec fn snap_locks_held() -> StatePred<Snap> { |s: Snap| new_endpoint_locks_held(s.u) }
 pub open spec fn snap_in_new_endpoint(c: CpuId) -> StatePred<Snap> { |s: Snap| in_new_endpoint(s.u, c) }
-/// No process shallower than `depth` enters endpoint creation in `ctn`.
+/// No process shallower than `depth` takes its container lock step in `ctn`.
 pub open spec fn no_shallower_entrant(ctn: RwLockContainerPtr, depth: usize) -> ActionPred<Snap> {
-    |s: Snap, s2: Snap| s.label is NewEndpointEnter && s.u.cpu_arr[s.cpu as int].owning_ctn == ctn ==> s.u.prc_mp[s.u.cpu_arr[s.cpu as int].current_prc->Some_0].depth >= depth
+    |s: Snap, s2: Snap| s.label is ContainerLock && s.u.cpu_arr[s.cpu as int].owning_ctn == ctn ==> s.u.prc_mp[s.u.cpu_arr[s.cpu as int].current_prc->Some_0].depth >= depth
 }
 
 /// Theorem (a): a cpu `c` that is never blocked inside a pilot syscall and is weakly fair leaves every pilot syscall it
@@ -56,28 +56,35 @@ pub proof fn pilot_cpu_never_blocked_and_fair_leads_to_exit(ex: Execution<Snap>,
     measure_step_implies_leads_to(ex, p, q, m);
 }
 
-/// Theorem (b), release: a weakly fair cpu `h` inside endpoint creation in container `ctn`, whose step stays enabled
-/// there, leads to `ctn` unlocked without owner.
-pub proof fn new_endpoint_holder_fair_leads_to_container_unlocked(ex: Execution<Snap>, h: CpuId, ctn: RwLockContainerPtr)
-    requires
-        always(lift_action(pilot_next()))(ex, 0), always(lift_state(state_implies(holds_container(h, ctn), snap_enabled(h))))(ex, 0),
-        weak_fairness(snap_enabled(h), cpu_steps(h))(ex, 0),
+/// Theorem (b), release: a weakly fair cpu `h` that holds its container `ctn` under `new_endpoint_locks_held` leads to
+/// `ctn` unlocked without owner. Its steps before the release or quota step keep the hold and decrease `pilot_measure`.
+pub proof fn container_holder_fair_leads_to_container_unlocked(ex: Execution<Snap>, h: CpuId, ctn: RwLockContainerPtr)
+    requires always(lift_action(pilot_next()))(ex, 0), weak_fairness(snap_enabled(h), cpu_steps(h))(ex, 0),
     ensures leads_to(lift_state(holds_container(h, ctn)), lift_state(snap_container_unlocked(ctn)))(ex, 0),
 {
     let p = holds_container(h, ctn);
     let q = snap_container_unlocked(ctn);
-    assert forall|j: nat| 0 <= j implies #[trigger] lift_action(wf1_step(p, q, cpu_steps(h)))(ex, j) by {
-        assert(lift_action(pilot_next())(ex, j));
-        let s = ex(j);
-        let s2 = ex(j + 1);
-        if p(s) {
-            if s.cpu == h {
-                pilot_own_step_implies_measure_decreases(s.u, s2.u, s.label, h);
-                pilot_step_implies_container_lock_frame(s.u, s2.u, s.label, h, ctn);
-            } else { pilot_other_step_implies_cpu_slice_unchanged(s.u, s2.u, s.label, s.cpu, h); }
-        }
+    let m = snap_measure(h);
+    assert forall|n: nat| #![trigger at_measure(p, m, n)] leads_to(lift_state(at_measure(p, m, n)), lift_state(reached_or_below(q, p, m, n)))(ex, 0) by {
+        let pn = at_measure(p, m, n);
+        let qn = reached_or_below(q, p, m, n);
+        assert forall|j: nat| 0 <= j implies #[trigger] lift_action(wf1_step(pn, qn, cpu_steps(h)))(ex, j) by {
+            assert(lift_action(pilot_next())(ex, j));
+            let s = ex(j);
+            let s2 = ex(j + 1);
+            if pn(s) {
+                pilot_step_implies_new_endpoint_locks_held(s.u, s2.u, s.label, s.cpu);
+                if s.cpu == h { pilot_own_step_implies_container_released_or_holder_kept(s.u, s2.u, s.label, h, ctn); }
+                else { pilot_other_step_implies_container_holder_kept(s.u, s2.u, s.label, s.cpu, h, ctn); }
+            }
+        };
+        assert forall|j: nat| 0 <= j implies #[trigger] lift_state(state_implies(pn, snap_enabled(h)))(ex, j) by {
+            assert(lift_action(pilot_next())(ex, j));
+            if pn(ex(j)) { container_holder_implies_step_enabled(ex(j).u, h, ctn); }
+        };
+        wf1(ex, pn, qn, snap_enabled(h), cpu_steps(h));
     };
-    wf1(ex, p, q, snap_enabled(h), cpu_steps(h));
+    measure_step_implies_leads_to(ex, p, q, m);
 }
 
 /// Theorem (c), no deadlock in endpoint creation: `new_endpoint_locks_held` initially always holds, and then a cpu inside
@@ -101,7 +108,7 @@ pub proof fn new_endpoint_locks_held_initially_implies_never_blocked(ex: Executi
 }
 
 /// Theorem (c), retry after `ErrorContainerLockOrderConflict`: with the lock invariants initially, every cpu weakly
-/// fair, and no process shallower than `depth` ever entering endpoint creation in `ctn`, eventually `ctn` never again
+/// fair, and no process shallower than `depth` ever taking its container lock step in `ctn`, eventually `ctn` never again
 /// has a lock-order conflict for `depth`.
 pub proof fn no_shallower_entrant_and_fairness_implies_eventually_always_no_conflict(ex: Execution<Snap>, ctn: RwLockContainerPtr, depth: usize)
     requires
@@ -115,10 +122,7 @@ pub proof fn no_shallower_entrant_and_fairness_implies_eventually_always_no_conf
     assert forall|x: CpuId| #![trigger holder_case(ctn)(x)] leads_to(lift_state(holder_case(ctn)(x)), lift_state(q))(ex, 0) by {
         if index_valid(NUM_CPUS, x) {
             assert(weak_fairness(snap_enabled(x), cpu_steps(x))(ex, 0));
-            assert forall|j: nat| 0 <= j implies #[trigger] lift_state(state_implies(holds_container(x, ctn), snap_enabled(x)))(ex, j) by {
-                assert(lift_state(state_implies(snap_in_new_endpoint(x), snap_enabled(x)))(ex, j));
-            };
-            new_endpoint_holder_fair_leads_to_container_unlocked(ex, x, ctn);
+            container_holder_fair_leads_to_container_unlocked(ex, x, ctn);
         } else {
             assert forall|i: nat| #![trigger implies(lift_state(holds_container(x, ctn)), eventually(lift_state(q)))(ex, i)]
                 implies(lift_state(holds_container(x, ctn)), eventually(lift_state(q)))(ex, i) by {};
@@ -127,6 +131,7 @@ pub proof fn no_shallower_entrant_and_fairness_implies_eventually_always_no_conf
     cases_leads_to_implies_leads_to(ex, conflict_held(ctn, depth), lift_state(q), container_writer(ctn), holder_case(ctn));
     let r = snap_no_conflict(ctn, depth);
     if lock_order_conflict(ex(0).u, ctn, depth) {
+        assert(conflict_held(ctn, depth)(ex(0)));
         assert(implies(lift_state(conflict_held(ctn, depth)), eventually(lift_state(q)))(ex, 0));
         let k = choose|k: nat| 0 <= k && #[trigger] lift_state(q)(ex, k);
         assert(lift_state(r)(ex, k));

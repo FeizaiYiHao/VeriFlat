@@ -1,7 +1,9 @@
 //! Round 5: the quota moves `alloc_thread_quota_4k`, `alloc_quota_2m`, `alloc_thread_quota_2m`, `alloc_quota_1g`, and
 //! `alloc_thread_quota_1g` (`alloc_quota_4k` is a round-1 pilot label), and their inverses `return_quota_{4k,2m,1g}` and
-//! `return_thread_quota_{4k,2m,1g}`. Each is one step from an unlocked cpu, so it has no inside and is never blocked; its call
-//! records at most one step.
+//! `return_thread_quota_{4k,2m,1g}`. A thread quota move is one step from an unlocked cpu, so it has no inside and is never
+//! blocked; its call records at most one step. A container quota move (`alloc_quota_*`, `return_quota_*`) records the
+//! container lock step first and then its quota step or, rejected, the release step: at most two steps, the second from
+//! the held cpu and container (`held_step_allowed`).
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
@@ -23,26 +25,32 @@ pub ghost enum AllocCall {
     ReturnQuota1g { amount: usize }, ReturnThreadQuota1g { amount: usize },
 }
 
-/// `t` is a complete trace of `call` on `c` as its exec contract ensures it: the success step or nothing.
+/// `t` is a complete trace of `call` on `c` as its exec contract ensures it: nothing, the success step of a thread quota
+/// move, or the container lock step and the quota or release step of a container quota move.
 pub open spec fn alloc_call_trace_ok(call: AllocCall, t: Seq<KernelStep>, c: CpuId) -> bool {
     t.len() == 0 || match call {
         AllocCall::ThreadQuota4k { amount } => alloc_thread_quota_4k_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
-        AllocCall::Quota2m { amount } => alloc_quota_2m_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
+        AllocCall::Quota2m { amount } => exists|ret: RetValueType| #[trigger] alloc_quota_2m_syscall_trace(t, t[0].old_u, t.last().new_u, c, amount, ret),
         AllocCall::ThreadQuota2m { amount } => alloc_thread_quota_2m_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
-        AllocCall::Quota1g { amount } => alloc_quota_1g_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
+        AllocCall::Quota1g { amount } => exists|ret: RetValueType| #[trigger] alloc_quota_1g_syscall_trace(t, t[0].old_u, t.last().new_u, c, amount, ret),
         AllocCall::ThreadQuota1g { amount } => alloc_thread_quota_1g_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
-        AllocCall::ReturnQuota4k { amount } => return_quota_4k_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
+        AllocCall::ReturnQuota4k { amount } => exists|ret: RetValueType| #[trigger] return_quota_4k_syscall_trace(t, t[0].old_u, t.last().new_u, c, amount, ret),
         AllocCall::ReturnThreadQuota4k { amount } => return_thread_quota_4k_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
-        AllocCall::ReturnQuota2m { amount } => return_quota_2m_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
+        AllocCall::ReturnQuota2m { amount } => exists|ret: RetValueType| #[trigger] return_quota_2m_syscall_trace(t, t[0].old_u, t.last().new_u, c, amount, ret),
         AllocCall::ReturnThreadQuota2m { amount } => return_thread_quota_2m_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
-        AllocCall::ReturnQuota1g { amount } => return_quota_1g_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
+        AllocCall::ReturnQuota1g { amount } => exists|ret: RetValueType| #[trigger] return_quota_1g_syscall_trace(t, t[0].old_u, t.last().new_u, c, amount, ret),
         AllocCall::ReturnThreadQuota1g { amount } => return_thread_quota_1g_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
     }
 }
 
-pub open spec fn alloc_call_bound(call: AllocCall) -> nat { 1 }
+pub open spec fn alloc_call_bound(call: AllocCall) -> nat {
+    match call {
+        AllocCall::Quota2m { .. } | AllocCall::Quota1g { .. } | AllocCall::ReturnQuota4k { .. } | AllocCall::ReturnQuota2m { .. } | AllocCall::ReturnQuota1g { .. } => 2,
+        _ => 1,
+    }
+}
 
-/// Every complete trace of an allocation has at most one step.
+/// Every complete trace of a quota move has at most one step, or two for a container quota move.
 pub proof fn alloc_call_trace_ok_implies_len_bounded(call: AllocCall, t: Seq<KernelStep>, c: CpuId)
     requires alloc_call_trace_ok(call, t, c),
     ensures t.len() <= alloc_call_bound(call),
@@ -53,9 +61,10 @@ pub proof fn alloc_call_trace_ok_implies_len_bounded(call: AllocCall, t: Seq<Ker
     reveal(return_thread_quota_2m_syscall_trace); reveal(return_quota_1g_syscall_trace); reveal(return_thread_quota_1g_syscall_trace);
 }
 
-/// An allocation step of `d` keeps every other cpu, every lock, and every pagetable; `d` is unlocked before and after.
+/// A quota step of `d` keeps every other cpu, every pagetable, and every lock but, for a container quota move, those of `d`
+/// and its container, which it releases; `d` is unlocked after.
 pub proof fn alloc_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), alloc_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), alloc_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
     ensures single_step_frame(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);

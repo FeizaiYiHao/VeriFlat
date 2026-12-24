@@ -376,12 +376,14 @@ pub proof fn kill_frame_implies_kill_world_inv_kept(u: KernelU, u2: KernelU, d: 
 
 /// A traced step outside endpoint creation keeps the kill frame.
 pub proof fn traced_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), new_endpoint_locks_held(u), traced_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), new_endpoint_locks_held(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
     reveal(current_process_pagetable_op_locked);
     match l {
+        StepLabel::ContainerLock => { reveal(container_lock_step_pre); reveal(container_lock_step); },
+        StepLabel::ContainerRelease => { reveal(container_release_step_pre); reveal(container_release_step); },
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); },
         StepLabel::NewEndpointFinish => {
             reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed);
@@ -421,14 +423,15 @@ pub proof fn traced_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabe
         ==> cpu_outside(u, x) && u.cpu_arr[x as int].op is InStep);
     assert(!cpu_outside(u2, d) && u2.cpu_arr[d as int].current_thrd is Some ==> cur_thread(u2, d).lock_state == (LockStateU::WriteLocked { writer: d })
         || !cpu_outside(u, d) && u2.cpu_arr[d as int].current_thrd == u.cpu_arr[d as int].current_thrd && cur_thread(u2, d).lock_state == cur_thread(u, d).lock_state
-            && cur_thread(u, d).lock_state == (LockStateU::WriteLocked { writer: d }));
+            && cur_thread(u, d).lock_state == (LockStateU::WriteLocked { writer: d })
+        || cur_thread(u2, d).syscall_progress is None);
     assert(u2.prc_mp.dom() == u.prc_mp.dom() && u.thrd_mp.dom().subset_of(u2.thrd_mp.dom()) && u2.kernel_l4_end == u.kernel_l4_end);
 
 }
 
 /// A quota allocation keeps the kill frame.
 pub proof fn alloc_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), alloc_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), alloc_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
@@ -523,7 +526,7 @@ pub proof fn new_thread_step_implies_kill_frame(u: KernelU, u2: KernelU, l: Step
 
 /// A hotplug request keeps the kill frame.
 pub proof fn cpu_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), cpu_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), cpu_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
 {
     match l {

@@ -317,12 +317,12 @@ pub proof fn ipc_pages_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel,
     }
 }
 
-/// A pages family step keeps the kill frame: it changes its own cpu and thread, the moved thread, which runs nowhere, and the
-/// page tables of its own process and, by `transit_peer_table_changed`, of the peer's.
-pub proof fn ipc_pages_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+/// `ipc_pages_step_implies_kill_frame` for the label `IpcPagesEnter`.
+proof fn ipc_pages_enter_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d),
         labeled_step(l, u, u2, d),
+        l is IpcPagesEnter,
     ensures kill_frame(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
@@ -331,9 +331,51 @@ pub proof fn ipc_pages_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepL
     ipc_pages_step_implies_moved_idle(u, u2, l, d);
     match l {
         StepLabel::IpcPagesEnter { channel_index, waiting_state, range } => { reveal(ipc_pages_enter_step_pre); reveal(ipc_pages_enter_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry); },
+        _ => {},
+    }
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
+}
+
+/// `ipc_pages_step_implies_kill_frame` for the labels `IpcPagesLockTables`, `IpcPagesCheck`, and `IpcPagesDowngrade`.
+proof fn ipc_pages_lock_tables_to_downgrade_steps_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d),
+        labeled_step(l, u, u2, d),
+        l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade,
+    ensures kill_frame(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    ipc_pages_step_implies_frame(u, u2, l, d);
+    ipc_pages_step_implies_start(u, u2, l, d);
+    ipc_pages_step_implies_moved_idle(u, u2, l, d);
+    match l {
         StepLabel::IpcPagesLockTables { channel_index, tables } => { reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_lock_tables_step); },
         StepLabel::IpcPagesCheck { channel_index } => { reveal(ipc_pages_check_step_pre); reveal(ipc_pages_check_step); },
         StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step_pre); reveal(ipc_pages_downgrade_step); },
+        _ => {},
+    }
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
+}
+
+/// `ipc_pages_step_implies_kill_frame` for the labels `IpcPagesUnlockTables`, `IpcPagesFinish`, `Share4kDirectory`, and `Share4kLeaf`.
+proof fn ipc_pages_unlock_tables_to_share_4k_leaf_steps_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d),
+        labeled_step(l, u, u2, d),
+        !(l is IpcPagesEnter || l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade),
+    ensures kill_frame(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    ipc_pages_step_implies_frame(u, u2, l, d);
+    ipc_pages_step_implies_start(u, u2, l, d);
+    ipc_pages_step_implies_moved_idle(u, u2, l, d);
+    match l {
         StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step_pre); reveal(ipc_pages_unlock_tables_step); },
         StepLabel::IpcPagesFinish { channel_index } => { reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); },
         StepLabel::Share4kDirectory => { reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at); },
@@ -344,6 +386,19 @@ pub proof fn ipc_pages_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepL
         if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
     };
     assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
+}
+
+/// A pages family step keeps the kill frame: it changes its own cpu and thread, the moved thread, which runs nowhere, and the
+/// page tables of its own process and, by `transit_peer_table_changed`, of the peer's.
+pub proof fn ipc_pages_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d),
+        labeled_step(l, u, u2, d),
+    ensures kill_frame(u, u2, d),
+{
+    if l is IpcPagesEnter { ipc_pages_enter_step_implies_kill_frame(u, u2, l, d); }
+    else if l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade { ipc_pages_lock_tables_to_downgrade_steps_implies_kill_frame(u, u2, l, d); }
+    else { ipc_pages_unlock_tables_to_share_4k_leaf_steps_implies_kill_frame(u, u2, l, d); }
 }
 
 /// A pages family step keeps what the status of every other cpu reads beyond its own entry.
@@ -417,11 +472,12 @@ pub proof fn ipc_pages_label_step_implies_sched_frame(u: KernelU, u2: KernelU, l
     }
 }
 
-/// After a pages family step `d`, if inside the transfer, holds what it needs there, given the restrictions.
-pub proof fn ipc_pages_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+/// `ipc_pages_step_implies_own_holds` for the label `IpcPagesEnter`.
+proof fn ipc_pages_enter_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d),
         labeled_step(l, u, u2, d),
+        l is IpcPagesEnter,
     ensures in_ipc_pages(u2, d) ==> ipc_pages_holds(u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
@@ -440,30 +496,54 @@ pub proof fn ipc_pages_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLa
             assert(prog->IpcPages_source_range.wf() && prog->IpcPages_target_range.wf());
             assert(ipc_pages_channel_held(u2, d, channel_index));
         },
-        _ => {
-            let i = choose|i: EndpointIdx| #[trigger] ipc_pages_channel_held(u, d, i);
-            assert(ipc_pages_channel_held(u, d, i));
-            let ep = cur_thread(u, d).edp_descriptors[i as int]->Some_0;
-            assert(u.edp_mp.dom().contains(ep));
-            if table_sharer(u, d) { assert(sharer_holds_tables(u, d)); }
-            match l {
-                StepLabel::IpcPagesLockTables { channel_index, tables } => { reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_lock_tables_step); },
-                StepLabel::IpcPagesCheck { channel_index } => { reveal(ipc_pages_check_step_pre); reveal(ipc_pages_check_step); },
-                StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step_pre); reveal(ipc_pages_downgrade_step); },
-                StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step_pre); reveal(ipc_pages_unlock_tables_step); },
-                StepLabel::IpcPagesFinish { channel_index } => { reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); },
-                StepLabel::Share4kDirectory => { reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at); },
-                StepLabel::Share4kLeaf => { reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at); },
-                _ => {},
-            }
-            if in_ipc_pages(u2, d) {
-                assert(u2.thrd_mp[tp].edp_descriptors == u.thrd_mp[tp].edp_descriptors);
-                assert(u2.edp_mp[ep].lock_state == u.edp_mp[ep].lock_state);
-                assert(ipc_pages_channel_held(u2, d, i));
-                assert(ipc_pages_peer(u2, d) == ipc_pages_peer(u, d));
-            }
-        },
+        _ => {},
     }
+}
+
+/// `ipc_pages_step_implies_own_holds` for the labels other than `IpcPagesEnter`.
+proof fn ipc_pages_later_steps_implies_own_holds(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d),
+        labeled_step(l, u, u2, d),
+        !(l is IpcPagesEnter),
+    ensures in_ipc_pages(u2, d) ==> ipc_pages_holds(u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
+    ipc_pages_step_implies_start(u, u2, l, d);
+    ipc_pages_step_implies_moved_idle(u, u2, l, d);
+    ipc_pages_step_implies_frame(u, u2, l, d);
+    let tp = u.cpu_arr[d as int].current_thrd->Some_0;
+    let i = choose|i: EndpointIdx| #[trigger] ipc_pages_channel_held(u, d, i);
+    assert(ipc_pages_channel_held(u, d, i));
+    let ep = cur_thread(u, d).edp_descriptors[i as int]->Some_0;
+    assert(u.edp_mp.dom().contains(ep));
+    if table_sharer(u, d) { assert(sharer_holds_tables(u, d)); }
+    match l {
+        StepLabel::IpcPagesLockTables { channel_index, tables } => { reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_lock_tables_step); },
+        StepLabel::IpcPagesCheck { channel_index } => { reveal(ipc_pages_check_step_pre); reveal(ipc_pages_check_step); },
+        StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step_pre); reveal(ipc_pages_downgrade_step); },
+        StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step_pre); reveal(ipc_pages_unlock_tables_step); },
+        StepLabel::IpcPagesFinish { channel_index } => { reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); },
+        StepLabel::Share4kDirectory => { reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at); },
+        StepLabel::Share4kLeaf => { reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at); },
+        _ => {},
+    }
+    if in_ipc_pages(u2, d) {
+        assert(u2.thrd_mp[tp].edp_descriptors == u.thrd_mp[tp].edp_descriptors);
+        assert(u2.edp_mp[ep].lock_state == u.edp_mp[ep].lock_state);
+        assert(ipc_pages_channel_held(u2, d, i));
+        assert(ipc_pages_peer(u2, d) == ipc_pages_peer(u, d));
+    }
+}
+
+/// After a pages family step `d`, if inside the transfer, holds what it needs there, given the restrictions.
+pub proof fn ipc_pages_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), ipc_pages_hold(u), ipc_pages_step(u, l, d),
+        labeled_step(l, u, u2, d),
+    ensures in_ipc_pages(u2, d) ==> ipc_pages_holds(u2, d),
+{
+    if l is IpcPagesEnter { ipc_pages_enter_step_implies_own_holds(u, u2, l, d); } else { ipc_pages_later_steps_implies_own_holds(u, u2, l, d); }
 }
 
 /// A step that keeps every other cpu, with a kill frame or the frame of a kill or exit step, and every foreign hold, after

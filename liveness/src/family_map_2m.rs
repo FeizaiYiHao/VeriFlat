@@ -360,7 +360,9 @@ pub proof fn windows_grown_implies_fill_quotas_kept(u: KernelU, u2: KernelU, d: 
 /// Every traced step keeps the 2M fill quota: it only grows the windows of every table, and `d` is not inside `mmap_2m`
 /// after it.
 pub proof fn traced_step_implies_fill_quota_2m_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), fill_quota_2m(u),
+    requires
+        kernel_u_ownership_wf(u), new_endpoint_locks_held(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d), pagetable_locks_consistent(u),
+        fill_quota_2m(u),
     ensures fill_quota_2m(u2),
 {
     traced_step_implies_pagetable_locks_consistent_kept(u, u2, l, d);

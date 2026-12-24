@@ -76,34 +76,37 @@ pub open spec fn iommu_next_pre(u: KernelU, c: CpuId) -> bool {
 /// One call with its arguments.
 pub ghost enum IommuCall { Map { va: VAddr, iova: VAddr, range: usize }, Unmap { iova: VAddr, range: usize } }
 
-/// `t` is a complete trace of `call` on `c` as its exec contract ensures it: the success trace, or nothing on failure.
+/// `t` is a complete trace of `call` on `c` as its exec contract ensures it: the success trace, nothing on a failure before
+/// any step, or, for the unmap rejected after its container lock step, that step and the release step.
 pub open spec fn iommu_call_trace_ok(call: IommuCall, t: Seq<KernelStep>, c: CpuId) -> bool {
     match call {
         IommuCall::Map { va, iova, range } => t.len() == 0 || iommu_map_4k_syscall_trace(t, c, va, iova, range),
-        IommuCall::Unmap { iova, range } => t.len() == 0 || iommu_unmap_4k_syscall_trace(t, c, iova, range),
+        IommuCall::Unmap { iova, range } => t.len() == 0 || iommu_unmap_4k_syscall_trace(t, c, iova, range) || iommu_unmap_4k_rejected_trace(t, t[0].old_u, c),
     }
 }
 
 pub open spec fn iommu_call_bound(call: IommuCall) -> nat {
     match call {
         IommuCall::Map { va, iova, range } => 4 * range as nat + 2,
-        IommuCall::Unmap { iova, range } => range as nat + MAX_CONTAINER_TREE_DEPTH as nat + 4,
+        IommuCall::Unmap { iova, range } => range as nat + MAX_CONTAINER_TREE_DEPTH as nat + 5,
     }
 }
 
 pub proof fn iommu_call_trace_ok_implies_len_bounded(call: IommuCall, t: Seq<KernelStep>, c: CpuId)
     requires iommu_call_trace_ok(call, t, c),
     ensures t.len() <= iommu_call_bound(call),
-{ reveal(iommu_map_4k_syscall_trace); reveal(iommu_unmap_4k_syscall_trace); }
+{ reveal(iommu_map_4k_syscall_trace); reveal(iommu_unmap_4k_syscall_trace); reveal(iommu_unmap_4k_rejected_trace); }
 
 /// An IOMMU step of `d` keeps every other cpu, every foreign hold, every IOMMU table another cpu holds, and every container,
-/// and `d` is outside every syscall or inside an IOMMU call before and after it.
+/// and `d` is outside every syscall or inside an IOMMU call before and after it, or, before the enter step of the unmap, holds
+/// its cpu and nothing of its running thread since the container lock step.
 pub proof fn iommu_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires kernel_u_ownership_wf(u), iommu_ops_hold(u), iommu_label(l), labeled_step(l, u, u2, d),
     ensures
         others_kept(u, u2, d), others_slices_same(u, u2, d), op_in_step_kept(u, u2, d), foreign_holds_kept(u, u2, d), iommu_tables_kept(u, u2, d),
         u2.ctn_mp.dom() == u.ctn_mp.dom(), u2.prc_mp.dom() == u.prc_mp.dom(),
-        cpu_outside(u, d) ==> u.prc_mp[cur_thread(u, d).owning_prc].lock_state is Unlocked, cpu_outside(u, d) || in_iommu(u, d), cpu_outside(u2, d) || in_iommu(u2, d), !(cpu_outside(u, d) && cpu_outside(u2, d)),
+        !in_iommu(u, d) ==> u.prc_mp[cur_thread(u, d).owning_prc].lock_state is Unlocked, cpu_outside(u, d) || in_iommu(u, d) || l is IommuUnmap4kEnter && cpu_unbound(u, d),
+        cpu_outside(u2, d) || in_iommu(u2, d), !(cpu_outside(u, d) && cpu_outside(u2, d)),
         !in_new_endpoint(u2, d), !in_new_thread(u2, d), !in_new_process(u2, d), !in_exit(u2, d), !in_kill(u, d), !in_kill(u2, d),
         !table_sharer(u, d), !table_sharer(u2, d), !table_killer(u, d), !table_killer(u2, d),
 {

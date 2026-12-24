@@ -13,12 +13,13 @@ verus! {
 pub ghost enum PilotCall { NewEndpoint { ep_idx: EndpointIdx }, AllocQuota4k { amount: usize }, Mmap4k { va: VAddr, range: usize }, Unmap4k { va: VAddr, range: usize } }
 
 /// `t` is a complete trace of `call` on cpu `c` as the syscall's exec contract ensures it, over all results: endpoint
-/// creation and quota allocation record their success trace or nothing, `mmap_4k` its success trace entering to read or
-/// to fill, its hold-and-release failure trace, or nothing, and `unmap_4k` its success trace or nothing.
+/// creation and quota allocation record nothing, or the container lock step and what their result adds (the release step
+/// after a rejection, the quota step, or the enter, finish, and release steps), `mmap_4k` its success trace entering to read
+/// or to fill, its hold-and-release failure trace, or nothing, and `unmap_4k` its success trace or nothing.
 pub open spec fn call_trace_ok(call: PilotCall, t: Seq<KernelStep>, c: CpuId) -> bool {
     match call {
-        PilotCall::NewEndpoint { ep_idx } => t.len() == 0 || new_endpoint_syscall_trace(t, t[0].old_u, t[1].new_u, c, ep_idx, true),
-        PilotCall::AllocQuota4k { amount } => t.len() == 0 || alloc_quota_4k_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
+        PilotCall::NewEndpoint { ep_idx } => t.len() == 0 || exists|ret: RetValueType| #[trigger] new_endpoint_syscall_trace(t, t[0].old_u, t.last().new_u, c, ep_idx, ret),
+        PilotCall::AllocQuota4k { amount } => t.len() == 0 || exists|ret: RetValueType| #[trigger] alloc_quota_4k_syscall_trace(t, t[0].old_u, t.last().new_u, c, amount, ret),
         PilotCall::Mmap4k { va, range } => {
             ||| t.len() == 0 || mmap_4k_syscall_trace(t, c, va, range, Map4kPhase::Read) || mmap_4k_syscall_trace(t, c, va, range, Map4kPhase::Fill)
             ||| mmap_4k_syscall_failure_trace(t, c, va, range)
@@ -30,8 +31,8 @@ pub open spec fn call_trace_ok(call: PilotCall, t: Seq<KernelStep>, c: CpuId) ->
 /// The most steps one invocation of `call` records, read off its trace specification.
 pub open spec fn call_bound(call: PilotCall) -> nat {
     match call {
-        PilotCall::NewEndpoint { ep_idx } => 2,
-        PilotCall::AllocQuota4k { amount } => 1,
+        PilotCall::NewEndpoint { ep_idx } => 4,
+        PilotCall::AllocQuota4k { amount } => 2,
         PilotCall::Mmap4k { va, range } => 4 * range as nat + 4,
         PilotCall::Unmap4k { va, range } => range as nat + NUM_CPUS as nat + MAX_CONTAINER_TREE_DEPTH as nat + 4,
     }
@@ -77,7 +78,9 @@ pub open spec fn unmap_4k_label(l: StepLabel) -> bool {
 /// The round-1 pilot labels and those of `unmap_4k`.
 pub open spec fn traced_label(l: StepLabel) -> bool { pilot_label(l) || unmap_4k_label(l) }
 
-pub open spec fn traced_step(s: Snap, s2: Snap) -> bool { kernel_u_ownership_wf(s.u) && traced_label(s.label) && labeled_step(s.label, s.u, s2.u, s.cpu) }
+pub open spec fn traced_step(s: Snap, s2: Snap) -> bool {
+    kernel_u_ownership_wf(s.u) && traced_label(s.label) && held_step_allowed(s.u, s.label, s.cpu) && labeled_step(s.label, s.u, s2.u, s.cpu)
+}
 
 /// Every step of `b` is a step of a round-1 pilot syscall or of `unmap_4k` from a well-formed state.
 pub open spec fn traced_behavior(b: Execution<Snap>) -> bool { forall|i: nat| #[trigger] traced_step(b(i), b(i + 1)) }
@@ -137,7 +140,7 @@ pub proof fn unmap_4k_other_step_implies_cpu_slice_unchanged(u: KernelU, u2: Ker
 
 /// A traced step of another cpu `d` leaves the cpu entry of `c` and its running thread unchanged.
 pub proof fn traced_other_step_implies_cpu_slice_unchanged(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, c: CpuId)
-    requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d), d != c, index_valid(NUM_CPUS, c),
+    requires kernel_u_ownership_wf(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d), d != c, index_valid(NUM_CPUS, c),
     ensures u2.cpu_arr[c as int] == u.cpu_arr[c as int], u.cpu_arr[c as int].current_thrd is Some ==> cur_thread(u2, c) == cur_thread(u, c),
 {
     if pilot_label(l) { pilot_other_step_implies_cpu_slice_unchanged(u, u2, l, d, c); } else { unmap_4k_other_step_implies_cpu_slice_unchanged(u, u2, l, d, c); }
@@ -146,7 +149,7 @@ pub proof fn traced_other_step_implies_cpu_slice_unchanged(u: KernelU, u2: Kerne
 /// An own traced step of `c` inside `unmap_4k` stays inside it, or is the exit step, which leaves every traced syscall and
 /// drops the read hold of `c` on its process's pagetable.
 pub proof fn unmap_4k_own_step_implies_stays_or_exits(u: KernelU, u2: KernelU, l: StepLabel, c: CpuId)
-    requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, c), in_unmap_4k(u, c),
+    requires kernel_u_ownership_wf(u), traced_label(l), held_step_allowed(u, l, c), labeled_step(l, u, u2, c), in_unmap_4k(u, c),
     ensures
         in_unmap_4k(u2, c) || ({
             let prc = cur_thread(u, c).owning_prc;
@@ -157,6 +160,8 @@ pub proof fn unmap_4k_own_step_implies_stays_or_exits(u: KernelU, u2: KernelU, l
 {
     reveal(kernel_u_cpu_ownership_wf);
     match l {
+        StepLabel::ContainerLock => { reveal(container_lock_step_pre); },
+        StepLabel::ContainerRelease => {},
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); },
         StepLabel::NewEndpointFinish => { reveal(new_endpoint_exit_step_pre); },
         StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); },
