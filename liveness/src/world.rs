@@ -216,9 +216,7 @@ proof fn op_in_step_kept_implies_locked_cpus_in_step(u: KernelU, u2: KernelU, d:
 proof fn held_victim_step_is_env(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d), cpu_held_victim(u, d),
     ensures
-        env_label(l) && victim_env_frame(u, u2, d)
-        // A U-level go-off step needs the cpu write-locked by anyone; it unlocks the cpu.
-        || l is CpuOfflineCheck && u2.cpu_arr[d as int].lock_state is Unlocked,
+        env_label(l) && victim_env_frame(u, u2, d),
 {
     if traced_label(l) { traced_step_implies_others_kept(u, u2, l, d); }
     else if alloc_label(l) { alloc_step_implies_frame(u, u2, l, d); }
@@ -592,7 +590,7 @@ proof fn world_step_implies_world_inv_core_kept(u: KernelU, u2: KernelU, l: Step
     requires
         kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d),
         off_cpus_frame(u, u2, d), cpu_locks_frame(u, u2, d), outside_progress_none(u2),
-        cpu_held_victim(u, d) ==> env_label(l) && victim_env_frame(u, u2, d) || l is CpuOfflineCheck && u2.cpu_arr[d as int].lock_state is Unlocked,
+        cpu_held_victim(u, d) ==> env_label(l) && victim_env_frame(u, u2, d),
     ensures world_base_inv(u2), kill_world_inv(u2), exit_locks_held(u2),
 {
     off_cpus_frame_implies_unlocked_kept(u, u2, d);

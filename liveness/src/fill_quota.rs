@@ -8,6 +8,7 @@ use crate::*;
 use crate::trace::*;
 use crate::frame::*;
 use crate::pagetable_locks::*;
+use crate::family_kill::victim_cpus_held;
 use veriflat_map_4k::*;
 use veriflat_syscall_mmap_4k::syscall_mmap_4k::syscall_mmap_4k_spec::*;
 use veriflat_syscall_unmap_4k::syscall_unmap_4k::syscall_unmap_4k_spec::*;
@@ -205,7 +206,7 @@ pub proof fn tables_kept_implies_fill_quota_kept(u: KernelU, u2: KernelU, d: Cpu
 /// Never blocked inside `mmap_4k`, the fill phase included: with every window of the range in place the downgrade step is
 /// enabled, and while one is missing the fill quota exceeds the page count, so a directory step is.
 pub proof fn table_invariants_implies_mmap_4k_never_blocked(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), in_mmap_4k(u, c),
+    requires victim_cpus_held(u), kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), in_mmap_4k(u, c),
     ensures traced_next_pre(u, c),
 {
     reveal(mmap_release_step_pre);

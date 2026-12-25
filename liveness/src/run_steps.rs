@@ -136,7 +136,7 @@ pub open spec fn pull_shape(u: KernelU, u2: KernelU, d: CpuId, v: CpuId, x: RwLo
 /// and the pulled head moves from the head of shard `v` to shard `d`.
 proof fn pull_shape_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, v: CpuId, x: RwLockThreadPtr, t: RwLockThreadPtr)
     requires
-        queue_inv(u), pull_shape(u, u2, d, v, x), l is RebalancePull || l is OrphanPull, pops_head(u, l, d, u.cpu_arr[d as int].owning_ctn, v),
+        queue_inv(u), pull_shape(u, u2, d, v, x), l is RebalancePull || l is OrphanPull, pops_head(u, l, d, u.cpu_arr[d as int].owning_ctn, v), u.cpu_arr[d as int].lock_state is Unlocked,
         l is RebalancePull ==> u.ctn_mp[u.cpu_arr[d as int].owning_ctn].run_queues[d as int].len() == 0,
         l is OrphanPull ==> !cpu_serves_container(u, u.cpu_arr[d as int].owning_ctn, v),
     ensures queue_inv(u2), cpu_frame(u, u2, l, d), waiting(u, t) ==> waiting_step(u, u2, l, d, t),
@@ -260,6 +260,7 @@ proof fn kill_dequeue_implies_run_step(u: KernelU, u2: KernelU, d: CpuId, t: RwL
     ensures queue_inv(u2), cpu_frame(u, u2, StepLabel::KillProcessDequeueScheduled, d), waiting(u, t) ==> waiting_step(u, u2, StepLabel::KillProcessDequeueScheduled, d, t),
 {
     reveal(kill_process_kill_scheduled_victim_step); reveal(kernel_u_cpu_ownership_wf); reveal(queue_inv);
+    assert(u.cpu_arr[d as int].lock_state == (LockStateU::WriteLocked { writer: d })) by { reveal(kill_process_middle_step_pre); };
     let v = kill_process_stage(u, d)->Thread_thrd_ptr;
     let vt = u.thrd_mp[v];
     let c0 = vt.owning_ctn;
@@ -343,6 +344,7 @@ proof fn rendezvous_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, d: C
 {
     reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
     reveal(ipc_rendezvous_step_pre); reveal(kernel_u_ipc_rendezvous_changed); reveal(kernel_u_cpu_ownership_wf); reveal(queue_inv);
+    assert(u.cpu_arr[d as int].lock_state is Unlocked) by { reveal(ipc_endpoint_at_entry); };
     let ep_idx = l->IpcRendezvous_channel_index;
     let caller = u.cpu_arr[d as int].current_thrd->Some_0;
     let ep = u.thrd_mp[caller].edp_descriptors[ep_idx as int]->Some_0;
@@ -476,12 +478,13 @@ proof fn reclaim_not_woken_implies_sched_frame(u: KernelU, u2: KernelU, l: StepL
     reveal(kernel_u_killed_thread_reclaim_step);
     kill_reclaim_label_implies_reclaim_step(u, u2, l, d);
     reclaim_step_not_woken_implies_frames(u, u2, d);
+    assert(u.cpu_arr[d as int].lock_state == (LockStateU::WriteLocked { writer: d })) by { reveal(kill_process_middle_step_pre); };
     reclaim_frames_implies_sched_frame(u, u2, l, d);
 }
 
 /// A step with the reclaim frame that wakes no caller touches no run queue.
 proof fn reclaim_frames_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), reclaim_frame(u, u2, d), reclaim_wakes_none(u, u2),
+    requires kernel_u_ownership_wf(u), reclaim_frame(u, u2, d), reclaim_wakes_none(u, u2), u.cpu_arr[d as int].lock_state == (LockStateU::WriteLocked { writer: d }),
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
     reclaim_frame_implies_progress_and_running_kept(u, u2, d);
@@ -658,6 +661,7 @@ proof fn kill_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
     if l is KillProcessWaitingDescriptorDropped || l is KillProcessWaitingEndpointReleased || l is KillProcessWaitingEndpointReleasedToKiller
         || l is KillProcessLockDeadCaller {
         kill_waiting_step_implies_reclaim_frame(u, u2, l, d);
+        assert(u.cpu_arr[d as int].lock_state == (LockStateU::WriteLocked { writer: d })) by { reveal(kill_process_middle_step_pre); };
         reclaim_frames_implies_sched_frame(u, u2, l, d);
         return;
     }
@@ -949,9 +953,15 @@ proof fn call_reply_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLab
     reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step);
     reveal(kernel_u_cpu_ownership_wf);
     match l {
-        StepLabel::IpcCallHandoff { .. } => { reveal(ipc_call_handoff_step_pre); reveal(kernel_u_ipc_call_handoff_changed); },
-        StepLabel::IpcReplyHandoff { .. } => { reveal(ipc_reply_handoff_step_pre); reveal(kernel_u_ipc_reply_handoff_changed); },
-        StepLabel::IpcAcceptCall { .. } => { reveal(ipc_accept_call_step_pre); reveal(kernel_u_ipc_accept_call_changed); },
+        StepLabel::IpcCallHandoff { .. } => {
+            reveal(ipc_call_handoff_step_pre); reveal(kernel_u_ipc_call_handoff_changed); assert(u.cpu_arr[d as int].lock_state is Unlocked) by { reveal(ipc_endpoint_at_entry); };
+        },
+        StepLabel::IpcReplyHandoff { .. } => {
+            reveal(ipc_reply_handoff_step_pre); reveal(kernel_u_ipc_reply_handoff_changed); assert(u.cpu_arr[d as int].lock_state is Unlocked) by { reveal(ipc_endpoint_at_entry); };
+        },
+        StepLabel::IpcAcceptCall { .. } => {
+            reveal(ipc_accept_call_step_pre); reveal(kernel_u_ipc_accept_call_changed); assert(u.cpu_arr[d as int].lock_state is Unlocked) by { reveal(ipc_endpoint_at_entry); };
+        },
         StepLabel::SetPager { .. } => { reveal(set_pager_step_pre); reveal(set_pager_step); },
         _ => {},
     }
@@ -1122,7 +1132,10 @@ proof fn cpu_queue_steps_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel
             assert(pull_shape(u, u2, d, v, u.ctn_mp[c0].run_queues[v as int][0]));
         },
         StepLabel::CpuOfflineCheck { .. } => { reveal(cpu_offline_check_go_off_step_pre); reveal(kernel_u_cpu_went_off); assert(cpu_frame(u, u2, l, d)); },
-        StepLabel::IpcRendezvous { .. } => { reveal(ipc_rendezvous_step_pre); reveal(kernel_u_ipc_rendezvous_changed); assert(cpu_frame(u, u2, l, d)); },
+        StepLabel::IpcRendezvous { .. } => {
+            reveal(ipc_rendezvous_step_pre); reveal(kernel_u_ipc_rendezvous_changed); assert(u.cpu_arr[d as int].lock_state is Unlocked) by { reveal(ipc_endpoint_at_entry); };
+            assert(cpu_frame(u, u2, l, d));
+        },
         _ => {},
     }
 }
@@ -1160,7 +1173,10 @@ proof fn ipc_endpoint_finish_to_thread_exit_enter_steps_implies_cpu_frame(u: Ker
     match l {
         StepLabel::IpcEndpointFinish => { reveal(ipc_endpoint_exit_step_pre); reveal(ipc_endpoint_exit_step); assert(cpu_frame(u, u2, l, d)); },
         StepLabel::IpcPagesFinish { .. } => { reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); assert(cpu_frame(u, u2, l, d)); },
-        StepLabel::KillProcessDequeueScheduled => { reveal(kill_process_kill_scheduled_victim_step); assert(cpu_frame(u, u2, l, d)); },
+        StepLabel::KillProcessDequeueScheduled => {
+            reveal(kill_process_kill_scheduled_victim_step); assert(u.cpu_arr[d as int].lock_state == (LockStateU::WriteLocked { writer: d })) by { reveal(kill_process_middle_step_pre); };
+            assert(cpu_frame(u, u2, l, d));
+        },
         StepLabel::ThreadExitEnter => { reveal(thread_exit_enter_step_pre); reveal(thread_exit_enter_step); assert(cpu_frame(u, u2, l, d)); },
         _ => {},
     }
@@ -1189,7 +1205,7 @@ proof fn caller_woken_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d
         l is KillProcessCallerWoken,
     ensures cpu_frame(u, u2, l, d),
 {
-    assert(index_valid(NUM_CPUS, d) && kernel_u_killed_thread_caller_woken(u, u2, d)) by {
+    assert(index_valid(NUM_CPUS, d) && kernel_u_killed_thread_caller_woken(u, u2, d) && u.cpu_arr[d as int].lock_state == (LockStateU::WriteLocked { writer: d })) by {
         kill_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(kill_process_middle_step_pre);
     };
     reveal(kernel_u_killed_thread_caller_woken); reveal(kernel_u_thread_ownership_wf);

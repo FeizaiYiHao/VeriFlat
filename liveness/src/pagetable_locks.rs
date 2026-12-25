@@ -1425,7 +1425,10 @@ pub proof fn table_invariants_implies_unmap_4k_never_blocked(u: KernelU, c: CpuI
     progress_cpu_self_held(u, c);
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
     reveal(unmap_4k_leaf_step_pre); reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_refund_step_pre);
-    assert(table_op(u, c) && table_op_holds_locks(u, c) && table_op_shape(u, c) && table_op_vas(u, c));
+    assert(table_op(u, c));
+    assert(table_op_holds_locks(u, c));
+    assert(table_op_shape(u, c));
+    assert(table_op_vas(u, c));
     assert(u.thrd_mp.dom().contains(u.cpu_arr[c as int].current_thrd->Some_0));
     let prog = cur_thread(u, c).syscall_progress->Some_0;
     if prog->Unmap4k_unmapped < prog->Unmap4k_range.len { assert(table_mapping(u, c).dom().contains(prog->Unmap4k_range.view()[prog->Unmap4k_unmapped as int])); }

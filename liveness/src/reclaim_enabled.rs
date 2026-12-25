@@ -270,7 +270,7 @@ proof fn changes_only_implies_in_container(u: KernelU, u2: KernelU, c: CpuId, t:
 
 /// Reclaimer `c` starts its reclaim steps from where it stands: the kill's middle pre, or the exit's descriptor-stage pre.
 proof fn reclaimer_implies_step_pre(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), reclaimer(u, c),
+    requires victim_cpus_held(u), kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), reclaimer(u, c),
     ensures in_kill(u, c) ==> kill_process_middle_step_pre(u, c), !in_kill(u, c) ==> in_exit(u, c) && thread_exit_drop_step_pre(u, c), index_valid(NUM_CPUS, c),
 {
     if in_kill(u, c) {
@@ -315,7 +315,7 @@ proof fn dead_caller_freed_witness(u: KernelU, c: CpuId, t: RwLockThreadPtr) -> 
 /// reclaim step.
 pub proof fn reclaim_wanted_free_implies_reclaim_enabled(u: KernelU, c: CpuId, t: RwLockThreadPtr)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), reclaimer(u, c), reclaim_held(u, c, t), reclaim_wanted_free(u, t),
+        victim_cpus_held(u), kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), reclaimer(u, c), reclaim_held(u, c, t), reclaim_wanted_free(u, t),
     ensures reclaim_enabled(u, c),
 {
     reveal(kernel_u_killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);

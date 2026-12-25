@@ -105,7 +105,7 @@ pub proof fn iommu_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: 
     ensures
         others_kept(u, u2, d), others_slices_same(u, u2, d), op_in_step_kept(u, u2, d), foreign_holds_kept(u, u2, d), iommu_tables_kept(u, u2, d),
         u2.ctn_mp.dom() == u.ctn_mp.dom(), u2.prc_mp.dom() == u.prc_mp.dom(),
-        !in_iommu(u, d) ==> u.prc_mp[cur_thread(u, d).owning_prc].lock_state is Unlocked, cpu_outside(u, d) || in_iommu(u, d) || l is IommuUnmap4kEnter && cpu_unbound(u, d),
+        !in_iommu(u, d) ==> u.prc_mp[cur_thread(u, d).owning_prc].lock_state is Unlocked, cpu_outside(u, d) || in_iommu(u, d) || l is IommuUnmap4kEnter && cpu_unbound(u, d) && u.cpu_arr[d as int].lock_state == (LockStateU::WriteLocked { writer: d }),
         cpu_outside(u2, d) || in_iommu(u2, d), !(cpu_outside(u, d) && cpu_outside(u2, d)),
         !in_new_endpoint(u2, d), !in_new_thread(u2, d), !in_new_process(u2, d), !in_exit(u2, d), !in_kill(u, d), !in_kill(u2, d),
         !table_sharer(u, d), !table_sharer(u2, d), !table_killer(u, d), !table_killer(u2, d),

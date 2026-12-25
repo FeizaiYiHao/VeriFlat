@@ -293,6 +293,7 @@ proof fn stuck_on_shard_implies_served_kept(b: Execution<Snap>, t: RwLockThreadP
     ensures cpu_serves_container(b(k).u, c, shard_of(b(k0).u, t)),
     decreases k - k0,
 {
+    hide(kc_marks_ok); hide(cpu_frame);
     if k > k0 {
         let j = (k - 1) as nat;
         assert(on_shard(b, t, shard_of(b(k0).u, t), k0, j)) by { assert forall|i: nat| #![trigger b(i)] k0 <= i <= j implies shard_of(b(i).u, t) == shard_of(b(k0).u, t) by { assert(b(i) == b(i)); }; };

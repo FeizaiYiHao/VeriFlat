@@ -606,7 +606,7 @@ proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
 /// Property (a) for `thread_exit`, never blocked on free objects: an exiting cpu that holds what its stage needs and whose
 /// wanted objects are free has an enabled exit step.
 pub proof fn exit_holds_wanted_free_implies_enabled(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), threads_wf(u), processes_wf(u), in_exit(u, c), exit_holds(u, c), exit_wanted_free(u, c), held_own_containers_owned(u),
+    requires victim_cpus_held(u), kernel_u_ownership_wf(u), threads_wf(u), processes_wf(u), in_exit(u, c), exit_holds(u, c), exit_wanted_free(u, c), held_own_containers_owned(u),
     ensures exit_enabled(u, c),
 {
     if cur_thread(u, c).syscall_progress->Some_0 is ThreadExit { exit_descriptors_implies_enabled(u, c); } else { exit_reclaim_implies_enabled(u, c); }
