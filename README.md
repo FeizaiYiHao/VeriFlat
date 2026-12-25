@@ -172,9 +172,10 @@ hypotheses of the theorems on `proofs`, with counts.
   `no_kill_container_marks`) from the boot state, or its behaviours from runs of
   the exec code. Its world excludes steps that the U specs allow and the proofs
   cannot yet handle: the open coverage gaps G26 (`share_directory_room`) and G36
-  to G38 (`kc_pages_backed`, `kc_retire_room`, `kc_root_parentless`) of
-  `liveness/u_gaps.md`; for G37 and G38 the kernel side is proved
-  (`liveness/src/kc_kernel.rs`), but they stay restrictions of the world. The theorem that a queued thread eventually runs assumes
+  (`kc_pages_backed`) of `liveness/u_gaps.md`. G37 and G38 are closed by a
+  per-state condition that the kernel invariant proves
+  (`kernel_u_kill_container_facts`, `liveness/src/kc_kernel.rs`), like
+  `kernel_u_ownership_wf`. The theorem that a queued thread eventually runs assumes
   that timer ticks arrive infinitely often (`timer_ticks_infinitely_often`), so
   it says nothing about the `no-timer` build. [TrustedBase.md](TrustedBase.md)
   §8 lists every hypothesis.

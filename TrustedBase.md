@@ -395,9 +395,9 @@ The theorem crates contain no trusted item of §1 (comments aside). They rest on
 `kernel_step_boundary_raw` and the hardware model, and each states its own hypotheses as `requires` or inside the
 predicates below. None of them is derived from the boot state or from a run of the exec code: a trace of U states is
 a hypothesis of each theorem, and the links to K are `kernel_wf_implies_u_ownership_wf`
-(`noninterference/u_facts/src/ownership.rs`), which gives `kernel_u_ownership_wf` from `KernelK::inv`, and the two
-lemmas of `liveness/src/kc_kernel.rs` (`kernel_wf_implies_u_container_retire_room`,
-`kernel_wf_implies_u_root_process_parentless`), which no theorem uses yet.
+(`noninterference/u_facts/src/ownership.rs`), which gives `kernel_u_ownership_wf` from `KernelK::inv`, and
+`kernel_wf_implies_u_kill_container_facts` (`liveness/src/kc_kernel.rs`), which gives the liveness world's container-kill
+facts (G37, G38) from `KernelK::inv`.
 
 ### 8.1 noninterference
 
@@ -443,12 +443,10 @@ Top theorems (`liveness/src/`):
 | per-call bounds (`bounds.rs`): thread_exit, kill_process, kill_container, the PCI BAR calls | the call's `*_syscall_trace` | the trace length bound (kill_process and kill_container relative to counts the trace states) |
 
 - `world_behavior` (`world.rs`): every step is a U step of a world family from a state with
-  `kernel_u_ownership_wf`, and satisfies `world_post_allowed`, which holds the restrictions the U specs lack:
-  `share_directory_room` (gap G26) and `kc_allowed` (`kc_pages_backed` G36, `kc_retire_room` G37,
-  `kc_root_parentless` G38; `liveness/u_gaps.md`). For G37 and G38 the kernel side is proved
-  (`liveness/src/kc_kernel.rs`: every container of a well-formed kernel has room for a container kill's retire credit,
-  and the root process of a container with processes has no parent), but the restriction stays in `world_post_allowed`
-  until `kernel_u_ownership_wf` carries the two facts.
+  `kernel_u_ownership_wf` and `kernel_u_kill_container_facts` (every container has room for a container kill's retire
+  credit, and the root process of a container with processes has no parent; both per-state conditions are proved from
+  `KernelK::inv`), and satisfies `world_post_allowed`, which holds the restrictions the U specs lack:
+  `share_directory_room` (gap G26) and `kc_allowed` (`kc_pages_backed`, gap G36; `liveness/u_gaps.md`).
 - `world_quiescent`: no cpu write-locked, no thread with syscall progress, all page tables and windows unlocked, no
   process or container marked, no cpu `InStep`.
 - `world_invocation_conformant`: the cpu's steps from its entry are a prefix of a trace its exec contract allows.
