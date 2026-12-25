@@ -455,8 +455,12 @@ pub unsafe fn init_cpu(cpu_id: usize) {
 
     // In the kernel the GS base is this CPU's `Cpu` and IA32_KERNEL_GSBASE holds the user's (0);
     // `swapgs` at every ring 3 crossing exchanges them, so user loads of `gs` cannot reach the kernel.
+    // The FS base is 0 too: a null load of `fs` keeps the base on some AMD CPUs, so the loader's leaves
+    // the firmware's. Both user bases then stay 0: CR4.FSGSBASE is clear and every descriptor ring 3
+    // can load has base 0.
     msr::wrmsr(msr::IA32_GS_BASE, address as u64);
     msr::wrmsr(msr::IA32_KERNEL_GSBASE, 0);
+    msr::wrmsr(msr::IA32_FS_BASE, 0);
     assert!(core::arch::x86_64::__cpuid(0x8000_0001).edx & (1 << 27) != 0, "rdtscp is required");
     msr::wrmsr(IA32_TSC_AUX, cpu_id as u64);
     // IO leaves set PCD|PWT, which select PAT entry 3 on a 4K leaf: it must be UC on every CPU (its reset value).

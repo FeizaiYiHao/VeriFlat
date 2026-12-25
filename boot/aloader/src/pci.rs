@@ -59,15 +59,53 @@ struct MemoryBar {
     is_64: bool,
 }
 
-/// Sizes the memory BAR at `offset` with memory decoding off; `None` for an I/O or unimplemented BAR. A 64-bit BAR
-/// in the last register of the header (`last`) has no upper half and panics.
-unsafe fn memory_bar(bus: u8, device: u8, function: u8, offset: u8, last: u8) -> Option<MemoryBar> {
+/// A BAR register whose values are not a memory BAR: its value and sizing readback as `check_memory_bar` takes them
+/// (the readback 0 when it was not sized), whether it claims 64 bits (it then takes its upper register along), and why.
+#[derive(Clone, Copy)]
+struct NotMemoryBar {
+    value: u64,
+    readback: u64,
+    is_64: bool,
+    reason: &'static str,
+}
+
+/// Checks the value and the sizing readback of a memory BAR by the PCI sizing rule: once all ones are written, the bits
+/// below the size read as zero and every address bit above them as one. Both are 64-bit with the flag bits; a 32-bit
+/// BAR has upper value 0 and upper readback all ones. `Ok(None)` for an unimplemented BAR (no address bit reads back as
+/// one), `Ok(Some((base, size)))` for a memory BAR: its address mask is one run of ones from bit 4 or above up to bit
+/// 63, so its size is a power of two of at least 16 bytes, and its base is a multiple of its size (`check_bar_slots` of
+/// the kernel needs both). `Err(reason)` otherwise, as for the Haswell-EP Power Control Unit (8086:2fc0, function 3 of
+/// device 1e on each socket's uncore bus of a c6320), whose register 0x10 reads 0x14 and ignores the write: the mask
+/// 0x10 would give a size of 2^64 - 0x10.
+fn check_memory_bar(value: u64, readback: u64) -> Result<Option<(u64, u64)>, &'static str> {
+    let is_64 = value as u32 & BAR_TYPE_MASK == BAR_TYPE_64;
+    let mask = readback & !0xf;
+    if mask as u32 == 0 && (!is_64 || mask >> 32 == 0) {
+        return Ok(None);
+    }
+    let (base, size) = (value & !0xf, (!mask).wrapping_add(1));
+    if !size.is_power_of_two() {
+        return Err("its sizing readback is not one run of ones up to bit 63");
+    }
+    if base % size != 0 {
+        return Err("its base is not a multiple of its size");
+    }
+    Ok(Some((base, size)))
+}
+
+/// Sizes the memory BAR at `offset` with memory decoding off: `None` for an I/O or unimplemented BAR, `Some(Err)` for
+/// values that are not a memory BAR (`check_memory_bar`) and for a 64-bit BAR in the last register of the header
+/// (`last`), which has no upper half.
+unsafe fn memory_bar(bus: u8, device: u8, function: u8, offset: u8, last: u8) -> Option<Result<MemoryBar, NotMemoryBar>> {
     let low = read(bus, device, function, offset);
     if low & BAR_IO != 0 {
         return None;
     }
     let is_64 = low & BAR_TYPE_MASK == BAR_TYPE_64;
-    assert!(!is_64 || offset < last, "PCI {:02x}:{:02x}.{}: 64-bit BAR at {:#x} has no upper register", bus, device, function, offset);
+    if is_64 && offset >= last {
+        let reason = "a 64-bit BAR in the last register has no upper half";
+        return Some(Err(NotMemoryBar { value: low as u64, readback: 0, is_64, reason }));
+    }
     let assigned = low & !0xf != 0 || is_64 && read(bus, device, function, offset + 4) != 0;
     // Decoding goes off while the BAR holds all ones, unless the BAR is unassigned (as on host bridges).
     let command = read(bus, device, function, COMMAND) & 0xffff;
@@ -89,12 +127,11 @@ unsafe fn memory_bar(bus: u8, device: u8, function: u8, offset: u8, last: u8) ->
     if assigned {
         write(bus, device, function, COMMAND, command);
     }
-    let mask = ((high_mask as u64) << 32) | (low_mask & !0xf) as u64;
-    if low_mask & !0xf == 0 && (!is_64 || high_mask == 0) {
-        return None;
+    let (value, readback) = (((high as u64) << 32) | low as u64, ((high_mask as u64) << 32) | low_mask as u64);
+    match check_memory_bar(value, readback) {
+        Ok(bar) => bar.map(|(base, size)| Ok(MemoryBar { offset, base, size, is_64 })),
+        Err(reason) => Some(Err(NotMemoryBar { value, readback, is_64, reason })),
     }
-    let size = (!mask).wrapping_add(1);
-    Some(MemoryBar { offset, base: ((high as u64) << 32) | (low & !0xf) as u64, size, is_64 })
 }
 
 /// The functions present on `bus` as `(device, function)`, multifunction devices included.
@@ -116,15 +153,17 @@ fn bar_count(header_type: u32) -> u8 {
     }
 }
 
-/// The memory BARs of `(bus, device, function)` as `(index, bar)`, a 64-bit BAR once under its low register.
-fn memory_bars(bus: u8, device: u8, function: u8) -> impl Iterator<Item = (u8, MemoryBar)> {
+/// The memory BARs of `(bus, device, function)` as `(index, Ok(bar))`, a 64-bit BAR once under its low register, and
+/// the registers that are not memory BARs as `(index, Err)`, one that claims 64 bits together with its upper register.
+fn memory_bars(bus: u8, device: u8, function: u8) -> impl Iterator<Item = (u8, Result<MemoryBar, NotMemoryBar>)> {
     let count = bar_count(unsafe { read(bus, device, function, HEADER_TYPE) } >> 16 & 0x7f);
     let mut index = 0;
     core::iter::from_fn(move || {
         while index < count {
             let (at, offset) = (index, BAR0 + 4 * index);
             let bar = unsafe { memory_bar(bus, device, function, offset, BAR0 + 4 * (count - 1)) };
-            index += if bar.is_some_and(|b| b.is_64) { 2 } else { 1 };
+            let is_64 = match bar { Some(Ok(bar)) => bar.is_64, Some(Err(not_bar)) => not_bar.is_64, None => false };
+            index += if is_64 { 2 } else { 1 };
             if let Some(bar) = bar {
                 return Some((at, bar));
             }
@@ -138,7 +177,7 @@ fn busy_ranges() -> ArrayVec<(u64, u64), MAX_BUSY_RANGES> {
     let mut ranges = ArrayVec::new();
     for (device, function) in functions(0) {
         let header_type = unsafe { read(0, device, function, HEADER_TYPE) } >> 16 & 0x7f;
-        for (_, bar) in memory_bars(0, device, function) {
+        for bar in memory_bars(0, device, function).filter_map(|(_, bar)| bar.ok()) {
             if bar.base != 0 && bar.base < FOUR_GIB {
                 ranges.push((bar.base, bar.size)).expect("too many PCI memory ranges");
             }
@@ -245,7 +284,14 @@ pub fn probe_devices(e820: &[(u64, u64)], mmconfig: &[(u64, u64)]) -> ArrayVec<P
                 log::warn!("PCI {:02x}:{:02x}.{} not recorded: more than {} PCI functions with a device BAR0", bus, dev, fun, MAX_PCI_DEVICES);
                 continue;
             }
-            let Some(mut bar) = (unsafe { memory_bar(bus, dev, fun, BAR0, BAR0 + 20) }) else { continue };
+            let mut bar = match unsafe { memory_bar(bus, dev, fun, BAR0, BAR0 + 20) } {
+                Some(Ok(bar)) => bar,
+                Some(Err(_)) => {
+                    log::warn!("PCI {:02x}:{:02x}.{} not recorded: its BAR0 is not a memory BAR", bus, dev, fun);
+                    continue;
+                }
+                None => continue,
+            };
             let size = bar.size.max(PAGE_SIZE as u64);
             if bar.base == 0 {
                 if bus != 0 {
@@ -292,15 +338,29 @@ pub fn dma_test_device(devices: &[PciDevice]) -> Option<DmaTestDevice> {
 }
 
 /// The BAR slots: every assigned memory BAR (nonzero base) of every function on every bus, devices (6 registers) and
-/// bridges (2) alike, with its exact byte range, in B/D/F and BAR order. Call it after `probe_devices`, which may
-/// assign a BAR0. Panics on more than `MAX_BAR_SLOTS` rather than leave a BAR out.
+/// bridges (2) alike, with its exact byte range, in B/D/F and BAR order. A register that is not a memory BAR (see
+/// `memory_bar`) describes no byte range: it gets a warning with its values and no slot. Call it after `probe_devices`,
+/// which may assign a BAR0. Panics on more than `MAX_BAR_SLOTS` rather than leave a BAR out.
 pub fn bar_slots() -> ArrayVec<BarSlot, MAX_BAR_SLOTS> {
     let mut slots = ArrayVec::new();
+    let mut skipped = 0usize;
     for bus in 0..=255u8 {
         for (dev, fun) in functions(bus) {
             let id = unsafe { read(bus, dev, fun, VENDOR_DEVICE) };
             let bdf = ((bus as u16) << 8) | ((dev as u16) << 3) | fun as u16;
-            for (index, bar) in memory_bars(bus, dev, fun).filter(|(_, bar)| bar.base != 0) {
+            for (index, bar) in memory_bars(bus, dev, fun) {
+                let bar = match bar {
+                    Ok(bar) if bar.base != 0 => bar,
+                    Ok(_) => continue,
+                    Err(not_bar) => {
+                        log::warn!(
+                            "PCI {:02x}:{:02x}.{} BAR{} skipped, not a memory BAR: {} (value {:#018x}, sizing readback {:#018x}, {}-bit type)",
+                            bus, dev, fun, index, not_bar.reason, not_bar.value, not_bar.readback, if not_bar.is_64 { 64 } else { 32 }
+                        );
+                        skipped += 1;
+                        continue;
+                    }
+                };
                 log::info!(
                     "PCI {:02x}:{:02x}.{} BAR{}: {:#x}..{:#x} ({}-bit)",
                     bus, dev, fun, index, bar.base, bar.base.wrapping_add(bar.size), if bar.is_64 { 64 } else { 32 }
@@ -311,5 +371,8 @@ pub fn bar_slots() -> ArrayVec<BarSlot, MAX_BAR_SLOTS> {
         }
     }
     log::info!("PCI BAR slots: {}", slots.len());
+    if skipped != 0 {
+        log::warn!("PCI: {} BAR registers skipped, not memory BARs", skipped);
+    }
     slots
 }
