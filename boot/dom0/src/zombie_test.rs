@@ -1,4 +1,5 @@
-//! The zombie test (`zombie_stress`): four threads that become zombies, one in each way the kernel makes them.
+//! The zombie test (`zombie_stress`): two threads that become zombies, one in a process killed by `kill_process` and one in the
+//! root process of a container killed by `kill_container`, and two threads that fault in the same kills.
 //!
 //! The kernel's zombie paths. A thread becomes a zombie only when its exit is refused because a killer has already marked what the
 //! exit would lock: the container for a thread of a container's root process, the process for any other thread (SystemCalls.md
@@ -6,23 +7,32 @@
 //! or ErrorContainerKilled, which the trap layer turns into an idle CPU), and the exit the trap layer makes for a thread that faults
 //! in ring 3 (`fault_exit` and `exit_current_thread` in boot/kernel/src/syscalls/mod.rs). Both count `zombie threads` in the
 //! kernel's exit line. The zombie is on no CPU and in no queue; only its killer reclaims it, in the zombie victim step of the kill
-//! walk (§18), which `kill_process` and `kill_container` share. A thread its killer has already marked is no zombie: its exit
-//! returns ErrorThreadKilled and the killer's running-to-idle IPI takes its CPU. Zombie *processes* and *containers* are another
+//! walk (§18), which `kill_process` and `kill_container` share. A thread the walk has already reached is no zombie: if it runs, the
+//! killer marks its CPU and forces the CPU to idle with the running-to-idle IPI, and an exit that meets that mark is refused on it
+//! (CpuIdle, not counted); a marked thread's `thread_exit` returns ErrorThreadKilled. Zombie *processes* and *containers* are another
 //! matter: a process whose last thread exits, and a container whose root process does, are zombies until their parent kills them
 //! (`test_exit_process`, `test_exit_container`); every kill also turns the processes it empties into zombies before it retires them.
 //!
-//! This test covers all four refused exits: in a process killed by `kill_process`, a `thread_exit` and a fault (`ud2`); in the root
-//! process of a container killed by `kill_container`, a `thread_exit` and a fault. Each victim polls `new_endpoint` into its occupied
-//! descriptor 0 without yielding, alone on its CPU, until the call fails with ErrorProcessKilled or ErrorContainerKilled (the kill's
-//! first step marked its process or container), and exits at once. The kill walk takes the children of the victim's process first
-//! (depth first, bottom up) and marks the victim only after them, so each victim's process has a child process that holds
-//! `ZS_PAGES` mapped pages and `ZS_BLOCKED` blocked threads: its reclaim keeps the window between the mark of the victim's process
-//! and the mark of the victim open for hundreds of steps, while the victim reacts within one syscall. A victim's exit therefore
-//! comes before the walk can mark it; the test checks this from user space by time: each victim must reach its exit within the
-//! first half of its kill (between the killer's TSC reads around the kill syscall). User space cannot see the refusal itself
-//! (neither a zombie nor a marked thread returns to ring 3), so the count is asserted twice: here, as four victims that reached
-//! their exit early enough, and by boot/run.sh, which requires the kernel's `zombie threads` count to be at least what dom0's last
-//! line names.
+//! Each victim polls `new_endpoint` into its occupied descriptor 0 without yielding until the call fails with ErrorProcessKilled or
+//! ErrorContainerKilled (the kill's first step marked its process or container), records the TSC, and exits at once: by `thread_exit`
+//! (victims 0 and 2) or by a fault (`ud2`, victims 1 and 3). The kill walk takes the children of the victim's process first (depth
+//! first, bottom up) and reaches the victim only after them, so each victim's process has a child process that holds `ZS_PAGES`
+//! mapped pages and `ZS_BLOCKED` blocked threads. Measured with a probe of the kernel's exit results (2026-12-25, 8 boots, SMP 4,
+//! with and without `fp_save=xsaveopt`): the walk reached the victims' CPUs 47k to 140k TSC cycles after the victim saw the mark,
+//! a `thread_exit` victim entered the kernel within 2k cycles, and every `thread_exit` victim became a zombie (ErrorProcessKilled,
+//! ErrorContainerKilled). A fault victim never does: the trap layer prints a warning line for a ring-3 fault before it makes the
+//! exit (`exit_faulting_thread`), with interrupts off, and that line took 4.2M to 5.5M cycles of serial output, so the walk has
+//! marked the victim's CPU by then and the exit is refused on the mark (CpuIdle). The fault victims therefore check that a fault in
+//! a dying process or container ends without harm, not the fault path's zombie arm, which this self-test does not reach.
+//!
+//! What dom0 checks, and what it cannot see. Neither a zombie nor a thread whose exit was refused on its CPU's mark returns to ring
+//! 3, so user space cannot tell them apart. dom0 checks that every victim saw its kill and that each `thread_exit` victim reached
+//! its exit within the first half of its kill, and adds the two `thread_exit` victims to the count that boot/run.sh requires of the
+//! kernel's `zombie threads` (at least what dom0's last line names). Not checked from user space: the instant between a victim's
+//! last instruction and its `thread_exit` taking its CPU's lock; a host that deschedules the vCPU there for longer than the walk's
+//! lead (47k cycles or more) makes that exit refused instead of a zombie, and the kernel's count then fails the boot rather than
+//! letting it pass wrongly. Other self-tests (the FP zombie test, the kills of the kill stress) add zombies the count does not
+//! include, so it is a lower bound.
 //!
 //! The container gets `ZS_CPU_A` and `ZS_CPU_B`. Its root thread runs on A and is the killer of the process rounds; a keeper thread
 //! of the root process runs on B, where it creates each round's victim process, so the victim and its memory holder run on B; for
@@ -46,7 +56,10 @@ const VA_ZS: usize = 0xd0_0000_0000;
 const ZS_VICTIMS: usize = 4;
 const ZS_VICTIM_NAMES: [&str; ZS_VICTIMS] = ["a thread of a killed process by thread_exit", "a thread of a killed process by a #UD fault",
     "the root thread of a killed container by thread_exit", "a root-process thread of a killed container by a #UD fault"];
-/// Attempts at the whole test: a victim delayed past the first half of its kill (a host preempting its vCPU) fails one attempt.
+/// The victims that exit by `thread_exit` and become zombies; the others fault (see the module comment).
+const ZS_ZOMBIES: [usize; 2] = [0, 2];
+/// Attempts at the whole test: a `thread_exit` victim delayed past the first half of its kill (a host preempting its vCPU) fails one
+/// attempt.
 const ZS_ATTEMPTS: usize = 3;
 /// Stacks: 0 the root thread, 1 the keeper, 2 the process victim, 3-6 the threads of its memory holder, 7-10 the threads of the
 /// root process's memory holder.
@@ -217,7 +230,7 @@ extern "C" fn zs_blocked() -> ! {
 }
 
 /// One attempt: runs the zombie test container, killing it once its root thread polls. Returns the victims' exit times in per mille
-/// of their kills when every victim exited within the first half of its kill.
+/// of their kills when every `thread_exit` victim exited within the first half of its kill.
 fn zs_attempt() -> Option<[u64; ZS_VICTIMS]> {
     let (image, pages) = image_range();
     ZS_KEEPER_CMD.store(0, Ordering::SeqCst);
@@ -260,7 +273,7 @@ fn zs_attempt() -> Option<[u64; ZS_VICTIMS]> {
             unsafe { sys_debug_exit(1) };
         }
         at[i] = (exit - start) * 1000 / (end - start);
-        early &= at[i] < 500;
+        early &= !ZS_ZOMBIES.contains(&i) || at[i] < 500;
     }
     if early {
         Some(at)
@@ -270,17 +283,17 @@ fn zs_attempt() -> Option<[u64; ZS_VICTIMS]> {
     }
 }
 
-/// Four zombie threads, one per refused-exit path (see the module comment); adds them to the count the kernel must report.
+/// Two zombie threads, one per kill (see the module comment); adds them to the count the kernel must report.
 pub(crate) fn test_zombie_stress() {
     for attempt in 1..=ZS_ATTEMPTS {
         if let Some(at) = zs_attempt() {
-            ZOMBIES_EXPECTED.fetch_add(ZS_VICTIMS, Ordering::SeqCst);
-            checked!("zombie_stress", "attempt {}: {} zombie threads: {}, {}, {} and {}; each reached its exit at {:?} per mille of its kill, \
-                before the kill walk could mark it", attempt, ZS_VICTIMS, ZS_VICTIM_NAMES[0], ZS_VICTIM_NAMES[1], ZS_VICTIM_NAMES[2],
-                ZS_VICTIM_NAMES[3], at);
+            ZOMBIES_EXPECTED.fetch_add(ZS_ZOMBIES.len(), Ordering::SeqCst);
+            checked!("zombie_stress", "attempt {}: {} zombie threads: {} and {}, each at its exit before the kill walk reached it; and {} and {}, \
+                whose exits the walk's CPU mark refuses; exits at {:?} per mille of their kills", attempt, ZS_ZOMBIES.len(), ZS_VICTIM_NAMES[0],
+                ZS_VICTIM_NAMES[2], ZS_VICTIM_NAMES[1], ZS_VICTIM_NAMES[3], at);
             return;
         }
     }
-    log::error!("self-test: zombie_stress: no attempt of {} had every victim exit within the first half of its kill", ZS_ATTEMPTS);
+    log::error!("self-test: zombie_stress: no attempt of {} had both thread_exit victims exit within the first half of their kills", ZS_ATTEMPTS);
     unsafe { sys_debug_exit(1) }
 }
