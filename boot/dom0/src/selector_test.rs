@@ -130,6 +130,6 @@ pub(crate) fn test_selectors() {
         log::error!("self-test: a read through fs or gs with null selectors does not hit the address itself: a nonzero FS or user GS base");
         unsafe { sys_debug_exit(1) };
     }
-    log::info!("self-test: segment_selectors ok (a thread of a new container on CPU {} reads {} = 0 after a killed container's thread had loaded {:x?} there; every return to ring 3, by sysretq or iretq, resets them; FS and user GS base 0)",
+    checked!("segment_selectors", "a thread of a new container on CPU {} reads {} = 0 after a killed container's thread had loaded {:x?} there; every return to ring 3, by sysretq or iretq, resets them; FS and user GS base 0",
         SELECTOR_CPU, NAMES, WRITER_SELECTORS);
 }
