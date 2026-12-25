@@ -490,7 +490,8 @@ Do NOT use opaque on:
 
 The verified model treats the VT-d hardware through a few trusted
 (`external_body`) operations and boot checks; everything else about DIDs,
-anchors, and caches is proved. The anchor-DID items below come from
+anchors, and caches is proved ([TrustedBase.md](TrustedBase.md) lists these
+items with the rest of the trusted base). The anchor-DID items below come from
 Batch 3 (workspace run #34166, noninterference run #34165, monolith run
 #34167).
 
@@ -545,12 +546,99 @@ Batch 3 (workspace run #34166, noninterference run #34165, monolith run
 
 ## Open items
 
-- The `ipi_remote_running_to_idle_raw` IPI wait is `external_body`; TODO at
-  `src/cpu/atomic_pcid_cr3.rs:62` to model it as a virtual lock in the lock
-  order.
-- 2M/1G user mappings are not modeled; kill and thread_exit reclaim remove
-  only 4K leaves (`src/kernel/memory_management/process_emptied_tables_spec.rs:6`).
-- Demand paging: `PageFault { vaddr }` IPC payload TODO
-  (`src/proc/thread_def.rs:1004`).
-- `wlock`/`wunlock` on `PPtr<RwLock>` in `src/locks/locked_points_to.rs`
-  (lines 37–39, 60–62) are `external_body` raw-pointer glue (TCB).
+- The killer's spin-wait for the acknowledgement of
+  `ipi_remote_running_to_idle_raw` (`external_body`) is not modelled as a
+  virtual lock in the lock order ([SystemCalls.md](SystemCalls.md) §18);
+  `deadlockfree/src/lib.rs` (branch `proofs`) lists the acknowledgement as
+  trusted.
+- The `ds`/`es`/`fs`/`gs` selectors and the FS and user GS bases are not
+  modelled: the trap layer (trusted) makes them 0 at every return to ring 3
+  but an NMI's return, and the bases 0 from boot
+  ([TrustedBase.md](TrustedBase.md) §6.3; `src/proc/trap_frame_def.rs`).
+- The running thread's lock could be covered by its cpu's lock. Today every
+  syscall entry write-locks its own cpu first ([SystemCalls.md](SystemCalls.md)
+  §2 R8), and most then lock the running thread (not, for example,
+  `cpu_offline_request`, `cpu_online`, `pci_claim`): on the IPC call path
+  `syscall_call` (`syscall_ipc_call.rs`) enters `ipc_lock_entry`, whose
+  `ipc_lock_entry_thread` (`syscall_ipc_dispatch.rs`) calls
+  `wlock_cpu_if_running` and then `wlock_current_running_thread_unless_killed`.
+  A RUNNING thread is in no run queue and no endpoint queue (`thread_scheduler_wf`
+  and the endpoint-queue clause in `thread_endpoint_spec.rs`); of the thread lock
+  functions (`locker_unlocker_thread.rs`) only that one, which requires the
+  thread's cpu held, and `wlock_kill_victim_thread` take a RUNNING thread, so
+  other cpus reach it only to kill it. If the cpu lock stood for the running
+  thread's lock and a killer took the victim's cpu lock instead, a call round
+  trip would take 6 locks instead of 8; in an unverified research copy this
+  measured about -14 cycles per call round trip and about -30 of about 1300
+  per IPC round trip. Not done: it changes the lock design (the thread-lock
+  ownership rule, the kill protocol, the lock order) and the proofs that rest
+  on it.
+- Interrupts are not modelled: the model has no timer and no wake-up of a
+  halted cpu. Every entry from user mode, at `syscall` or an interrupt gate, is
+  the environment event `kernel_k_trap_enter`
+  (`src/kernel/kernel_env_step_spec.rs`), which carries no cause: syscall,
+  fault, timer and IPI entries are one event. A timer tick from user mode is
+  that event followed by whatever kernel step the glue calls (`timer_interrupt`
+  in `boot/kernel/src/syscalls/mod.rs`: the scheduler, and on every
+  `ORPHAN_PULL_TICKS`-th tick the orphan pull first); a tick that arrives in
+  the kernel (a trampoline, the idle loop, or its `hlt`) is no event at all.
+  Halting and being woken have no counterpart: no verified code halts, the
+  trap layer halts in its idle loop and its Off wait (`run_idle`,
+  `wait_until_online`, `veriflat_halt_until_ipi`), and the wake-up IPI of
+  `cpu_online` (`ipi_wake`) is modelled only as its target's move from Off to
+  Idle in `cpu_op`, not as the end of a halt. That every online cpu eventually
+  runs its scheduling entries exists only as hypothesis (1),
+  `timer_ticks_infinitely_often`, of the liveness theorem
+  (`liveness/src/run_fair.rs`, branch `proofs`). NMIs are different: they are
+  used only for remote TLB flushes and are modelled as an effect of the
+  sender's step, in the trusted contracts of `flush_remote_pcid` and
+  `flush_remote_va_range` (`src/cpu/cpu_tlb_def/cpu_tlb_flush.rs`: the
+  target's TLB entries of the PCID or range, and its store buffer); so is the
+  running-to-idle IPI (`ipi_remote_running_to_idle`, `src/cpu/cpu_def.rs`).
+- Hence a missing wake-up cannot be found by verification. An iteration of
+  `run_idle` halts only when the offline check, the schedule step and both
+  pulls looked and found nothing (`Continue`, `Idle`, `Nothing`, `Nothing`)
+  and no interrupt arrived since the iteration began; a step refused on a kill
+  mark returns `Refused` and the loop looks again at once (44f7db668). A
+  halted cpu runs again at its next interrupt: the next tick, or an IPI; in
+  the `no-timer` build only an unrelated interrupt. The cases left open on
+  this revision, each a change that no IPI announces:
+  - an offline request (`cpu_offline_request`, `cpu_offline_request_child`)
+    sets the target's request bit and sends no interrupt; a halted target
+    notices it at its next tick, in the `no-timer` build never, which is why
+    dom0's self-test fails in that build at a wait for a cpu to go Off;
+  - a thread woken onto another cpu's shard: a cross-container IPC wake joins
+    the shard of the peer's `last_cpu`, which may belong to a halted idle cpu;
+  - a thread queued on a busy waker's own shard (a same-container IPC wake, a
+    reply, `new_thread` / `new_process`, a kill or exit that wakes a caller)
+    while other cpus of the container are halted: they could pull it, but
+    nothing wakes them;
+  - `kill_container` moves an Idle cpu of the dying container to the
+    container that takes it over (`transfer_idle_cpu_to_container` in
+    `syscall_kill_container_cpus.rs`) without an interrupt, although that
+    container's shard for the cpu already holds threads;
+  - the same move when other shards of that container hold threads;
+  - orphan shards: a thread left on the shard of a cpu that went Off or left
+    the container waits for an idle pass of one of the container's cpus, and
+    each pass looks at one orphan shard only, the first at or after the cpu's
+    cursor, which advances by one per pass (`orphan_pull` in
+    `boot/kernel/src/syscalls/mod.rs`, `rebalance_orphan_pull_syscall_result`);
+    nothing wakes a halted cpu when a shard becomes orphaned.
+- Model interrupts: a halted cpu state; a pending-wake bit per cpu (a
+  lock-free-visible word, so its sets and clears must sit at commit points);
+  the timer as an environment event; an invariant that a cpu with work is not
+  halted or has a wake pending; the halt decision as a verified step. Then add
+  the wake-up interrupts, starting with the one for an offline request. An
+  offline kick IPI existed: commit b372a2c06 (2026-10-28) removed it, and its
+  message says "ipi_wake / CpuLockedArray::wake_remote replace send_ipi;
+  offline kick IPI removed" ([SystemCalls.md](SystemCalls.md) §15: "The
+  offline kick IPI and `send_ipi` are removed").
+- The `kill_container` move-cpu step (`kill_container_move_cpu_step` in
+  `syscall_kill_container_spec.rs`) states no clause on the killer
+  container's cpu-set lock, although the exec code takes and releases that
+  lock inside the step's section ([SystemCalls.md](SystemCalls.md) §19,
+  "Differences", item 1). Tightening the step's pre is a small model change,
+  not done.
+- [TrustedBase.md](TrustedBase.md) lists every trusted item, boot assumption,
+  and theorem hypothesis; [README.md](README.md#known-limitations) lists the
+  known limitations.

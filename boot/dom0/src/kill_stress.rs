@@ -4,10 +4,11 @@
 //!
 //! Timer build only: dom0 skips the stage when its tick probe saw no tick. The stress needs ticks to spread threads (an idle CPU
 //! pulls only when it wakes), to take CPUs Off between rounds (an offline request reaches an idle CPU only at a tick), and for its
-//! progress checks. It must not be a required test of a `no-timer` kernel: there an idle CPU can sleep for ever after a
-//! cross-CPU kill (the idle-loop lost wake-up, open on main; a probe exists on another branch). With the timer that defect delays a
-//! queued thread by up to one tick, which every wait here tolerates: no check depends on a thread running within less than about
-//! 3.2e9 TSC cycles (over a hundred ticks), and no check counts how often something ran.
+//! progress checks. It must not be a required test of a `no-timer` kernel: there a halted idle CPU wakes only for an interrupt, and
+//! no IPI wakes it for an offline request or for a thread queued where it could run it (README.md, Known limitations; the halt after
+//! a cross-CPU kill is fixed since 44f7db668). With the timer those cases delay a thread or an offline request by up to one tick,
+//! which every wait here tolerates: no check depends on a thread running within less than about 3.2e9 TSC cycles (over a hundred
+//! ticks), and no check counts how often something ran.
 //!
 //! Layout. dom0 keeps the CPU it runs on. A bystander container BC gets about half of the other CPUs, a victim container VC the
 //! rest. In BC the root thread M (on BC's first CPU) places a keeper thread on each BC CPU and creates the bystander process B,

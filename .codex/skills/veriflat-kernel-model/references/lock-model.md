@@ -53,6 +53,27 @@
   depth and stutter with `ErrorContainerLockOrderConflict`; marking a deeper
   container requests `Min`; a new child container is published with
   `Some(0)`. `ContainerU.write_owner` projects the recorded owner.
+- Lock-free-visible words change only at commit points. This covers a word that
+  another cpu reads without holding the lock that protects it when the value
+  read decides a return value or U-visible state; spinning until a lock is free
+  decides neither. A store that makes the word show a value such a reader acts
+  on (a kill mark, a recorded container owner) is made by a trusted primitive
+  that ends the Acquire phase (`dynamic_wlock`, `try_wlock_and_mark_kill`) or
+  requires the Release phase (`mark_kill`), so the section acquires nothing
+  after it. A store that withdraws such a value (clears the mark or the owner)
+  is made by a trusted primitive that requires the Acquire phase
+  (`dynamic_wunlock`, `unkill`, and the running-to-idle IPI that opens the
+  `unkill` section), so the section releases nothing before it. A set and its clear
+  therefore never share a section: a step boundary lies between them, and the
+  state there shows the word set. When a reader acts on the word's absence
+  without the lock (the hardware walker on a page-table entry), absence is such
+  a value: the store that ends it requires the Acquire phase, and the store
+  that restores it ends the Acquire phase. A reader's acting load happens in
+  its own Acquire phase (a hardware reader acts in one atomic event), and when
+  the value it acts on can be withdrawn, the reader acquires nothing after that
+  load. A word no other cpu can read yet (an object born write-held by a
+  retype) is exempt until it can be read. A trusted primitive that cannot meet
+  this is listed in `TrustedBase.md` with the assumption it rests on.
 - Thread ownership metadata never disappears. Running, scheduled, and blocked
   states use their established dynamic lock-id majors; a `None` owner
   component changes only lock ordering and does not restrict IPC topology.
