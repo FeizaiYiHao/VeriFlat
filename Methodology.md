@@ -573,6 +573,61 @@ Batch 3 (workspace run #34166, noninterference run #34165, monolith run
   per IPC round trip. Not done: it changes the lock design (the thread-lock
   ownership rule, the kill protocol, the lock order) and the proofs that rest
   on it.
+- Interrupts are not modelled: the model has no timer and no wake-up of a
+  halted cpu. Every entry from user mode, at `syscall` or an interrupt gate, is
+  the environment event `kernel_k_trap_enter`
+  (`src/kernel/kernel_env_step_spec.rs`), which carries no cause: syscall,
+  fault, timer and IPI entries are one event. A timer tick from user mode is
+  that event followed by whatever kernel step the glue calls (`timer_interrupt`
+  in `boot/kernel/src/syscalls/mod.rs`: the scheduler, and on every
+  `ORPHAN_PULL_TICKS`-th tick the orphan pull first); a tick that arrives in
+  the kernel (a trampoline, the idle loop, or its `hlt`) is no event at all.
+  Halting and being woken have no counterpart: `halt_until_ipi`
+  (`src/cpu/cpu_ipi.rs`, trusted) has no model effect, the idle loop's halt
+  (`run_idle`, `veriflat_halt_until_ipi`) is glue, and the wake-up IPI of
+  `cpu_online` (`ipi_wake`) is modelled only as its target's move from Off to
+  Idle in `cpu_op`, not as the end of a halt. That every online cpu eventually
+  runs its scheduling entries exists only as hypothesis (1),
+  `timer_ticks_infinitely_often`, of the liveness theorem
+  (`liveness/src/run_fair.rs`, branch `proofs`). NMIs are different: they are
+  used only for remote TLB flushes and are modelled as an effect of the
+  sender's step, in the trusted contracts of `flush_remote_pcid` and
+  `flush_remote_va_range` (`src/cpu/cpu_tlb_def/cpu_tlb_flush.rs`: the
+  target's TLB entries of the PCID or range, and its store buffer); so is the
+  running-to-idle IPI (`ipi_remote_running_to_idle`, `src/cpu/cpu_def.rs`).
+- Hence a missing wake-up cannot be found by verification. `run_idle` halts
+  when its schedule step returns Idle and both pulls return Nothing; a halted
+  cpu runs again at its next interrupt (the next tick, or an IPI; in the
+  `no-timer` build only an unrelated interrupt). Known instances on this
+  revision:
+  - an offline request (`cpu_offline_request`, `cpu_offline_request_child`)
+    sets the target's request flag and sends no interrupt to the target; a
+    halted target notices the request at its next tick, in the `no-timer`
+    build never, which is why dom0's self-test fails in that build at a wait
+    for a cpu to go Off;
+  - a thread woken onto another cpu's shard (a cross-container IPC wake joins
+    the shard of the peer's `last_cpu`) does not wake that cpu when it is idle;
+  - `kill_container` moves an Idle cpu of the dying container to the
+    container that takes it over (`transfer_idle_cpu_to_container` in
+    `syscall_kill_container_cpus.rs`) without an interrupt, although that
+    container's shard for the cpu may already hold threads;
+  - the orphan pull of one idle pass looks at one orphan shard only, the first
+    at or after the cpu's cursor, and the cursor advances by one per pass
+    (`orphan_pull` in `boot/kernel/src/syscalls/mod.rs`,
+    `rebalance_orphan_pull_syscall_result`): when that shard is empty the cpu
+    halts although another orphan shard of its container may hold threads;
+  - the halt after a scheduling step refused on a kill mark (of the cpu, set
+    by a kill from another cpu, or of the head of its queue;
+    [README.md](README.md#known-limitations)) is open on this revision.
+- Model interrupts: a halted cpu state; a pending-wake bit per cpu (a
+  lock-free-visible word, so its sets and clears must sit at commit points);
+  the timer as an environment event; an invariant that a cpu with work is not
+  halted or has a wake pending; the halt decision as a verified step. Then add
+  the wake-up interrupts, starting with the one for an offline request. An
+  offline kick IPI existed: commit b372a2c06 (2026-10-28) removed it, and its
+  message says "ipi_wake / CpuLockedArray::wake_remote replace send_ipi;
+  offline kick IPI removed" ([SystemCalls.md](SystemCalls.md) §15: "The
+  offline kick IPI and `send_ipi` are removed").
 - [TrustedBase.md](TrustedBase.md) lists every trusted item, boot assumption,
   and theorem hypothesis; [README.md](README.md#known-limitations) lists the
   known limitations.

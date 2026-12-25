@@ -131,6 +131,17 @@ hypotheses of the theorems on `proofs`, with counts.
   time out: at SMP 4, `zombie_stress` times out waiting for cpu 2 to go Off
   (reproduced on efa58cad1 and on c6d56db24). The first item can also halt a
   cpu for ever in this build.
+- Interrupts are not modelled: the model has no timer, no halted cpu and no
+  wake-up (a timer tick is an entry event that carries no cause, followed by
+  whatever kernel step the glue calls), so a missing wake-up cannot be found by
+  verification. Besides the three items above, `kill_container` moves an idle
+  cpu to the container that takes it over without waking it, although that
+  container's shard for the cpu may already hold threads, and the orphan pull
+  of one idle pass looks at one orphan shard only. That every online cpu
+  eventually runs its scheduling entries is only hypothesis (1) of the
+  liveness theorem. NMIs (remote TLB flushes) and the running-to-idle IPI are
+  modelled, as effects of the sender's step. Modelling interrupts is an open
+  item of [Methodology.md](Methodology.md#open-items).
 - Fixed in c6d56db24: the `ds`/`es`/`fs`/`gs` selectors were neither saved nor
   reset across a thread switch, so a thread could read what a thread of another
   container had left on its cpu. The trap layer now loads the null selector into
