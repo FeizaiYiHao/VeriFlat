@@ -73,7 +73,7 @@ pub proof fn kernel_cpu_thread_wlocked_pagetable_rlocked_and_progress_changed_im
             &&& pre_u.thrd_mp.spec_index(thrd_ptr).syscall_progress == thread.syscall_progress.view()
             &&& pre_u.prc_mp.dom().contains(prc_ptr)
             &&& process.pt is Some
-            &&& typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write) ==> pre_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write) ==> pre_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: lctx.cpu_id() })
             &&& typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write) ==> pre_u.thrd_mp.spec_index(thrd_ptr).lock_state is WriteLocked
             &&& pre_u.cpu_arr[cpu_id as int].lock_state == pre.cpu_arr.spec_index(cpu_id).value.lock_state_u()
             &&& pre_u.cpu_arr[cpu_id as int].state == pre.cpu_arr.spec_index(cpu_id).view().view().view().state
@@ -175,7 +175,7 @@ pub proof fn kernel_cpu_thread_unlocked_pagetable_runlocked_and_progress_changed
             &&& pre_u.thrd_mp.spec_index(thrd_ptr).syscall_progress == thread.syscall_progress.view()
             &&& pre_u.prc_mp.dom().contains(prc_ptr)
             &&& process.pt is Some
-            &&& typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write) ==> pre_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write) ==> pre_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: lctx.cpu_id() })
             &&& typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write) ==> pre_u.thrd_mp.spec_index(thrd_ptr).lock_state is WriteLocked
             &&& typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Read) ==> process.pt->Some_0.lock_state is ReadLocked
             &&& pre_u.cpu_arr[cpu_id as int].lock_state == pre.cpu_arr.spec_index(cpu_id).value.lock_state_u()
@@ -273,7 +273,7 @@ pub proof fn kernel_pagetable_downgraded_and_progress_changed_implies_u_step(pre
             &&& pre_u.prc_mp.dom().contains(prc_ptr)
             &&& process.pt is Some
             &&& process.pt->Some_0.lock_state is WriteLocked
-            &&& typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write) ==> pre_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write) ==> pre_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: lctx.cpu_id() })
             &&& typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write) ==> pre_u.thrd_mp.spec_index(thrd_ptr).lock_state is WriteLocked
             &&& pre_u.cpu_arr[cpu_id as int].lock_state == pre.cpu_arr.spec_index(cpu_id).value.lock_state_u()
             &&& pre_u.cpu_arr[cpu_id as int].current_thrd == pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd
@@ -358,7 +358,7 @@ pub proof fn kernel_thread_quota_4k_and_progress_changed_pagetable_rlocked_impli
             let pre_u = kernel_k_to_kernel_u(*pre);
             let thread = pre.thrd_mp.spec_index(thrd_ptr).view();
             let process = pre_u.prc_mp.spec_index(prc_ptr);
-            &&& pre_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& pre_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: lctx.cpu_id() })
             &&& pre_u.cpu_arr[cpu_id as int].current_thrd == pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd
             &&& pre_u.thrd_mp.dom().contains(thrd_ptr)
             &&& pre_u.thrd_mp.spec_index(thrd_ptr).lock_state is WriteLocked
@@ -477,7 +477,7 @@ pub proof fn kernel_thread_quota_4k_progress_and_4k_mapping_added_pagetable_rloc
             let thread = pre.thrd_mp.spec_index(thrd_ptr).view();
             let process = pre_u.prc_mp.spec_index(prc_ptr);
             let addr = whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_4k().spec_index(va).addr;
-            &&& pre_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& pre_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: lctx.cpu_id() })
             &&& pre_u.cpu_arr[cpu_id as int].current_thrd == pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd
             &&& pre_u.thrd_mp.dom().contains(thrd_ptr)
             &&& pre_u.thrd_mp.spec_index(thrd_ptr).lock_state is WriteLocked

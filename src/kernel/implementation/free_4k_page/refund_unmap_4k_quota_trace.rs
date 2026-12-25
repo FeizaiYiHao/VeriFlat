@@ -29,7 +29,7 @@ pub proof fn refund_unmap_4k_step_pre_from_k(krnl: &KernelK, entry: &KernelK, lc
             let u = kernel_k_to_kernel_u(*krnl);
             let entry_u = kernel_k_to_kernel_u(*entry);
             let thread = entry.thrd_mp.spec_index(thrd_ptr).view();
-            &&& u.cpu_arr[held.cpu_id() as int].lock_state is WriteLocked
+            &&& u.cpu_arr[held.cpu_id() as int].lock_state == (LockStateU::WriteLocked { writer: held.cpu_id() })
             &&& u.cpu_arr[held.cpu_id() as int].current_thrd == entry.cpu_arr.spec_index(held.cpu_id()).view().view().view().current_thrd
             &&& u.thrd_mp.dom().contains(thrd_ptr)
             &&& u.thrd_mp[thrd_ptr].lock_state is WriteLocked
@@ -114,7 +114,7 @@ pub proof fn refund_unmap_4k_steps_from_k(steps: Seq<KernelStep>, start: int, re
             let old_u = steps[j].old_u;
             let thread = entry.thrd_mp.spec_index(thrd_ptr).view();
             &&& kernel_u_container_quota_4k_increased(old_u, steps[j].new_u, thread.owning_ctn)
-            &&& old_u.cpu_arr[held.cpu_id() as int].lock_state is WriteLocked
+            &&& old_u.cpu_arr[held.cpu_id() as int].lock_state == (LockStateU::WriteLocked { writer: held.cpu_id() })
             &&& old_u.cpu_arr[held.cpu_id() as int].current_thrd == entry.cpu_arr.spec_index(held.cpu_id()).view().view().view().current_thrd
             &&& old_u.thrd_mp.dom().contains(thrd_ptr)
             &&& old_u.thrd_mp[thrd_ptr].lock_state is WriteLocked

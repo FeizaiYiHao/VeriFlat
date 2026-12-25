@@ -5,11 +5,14 @@ use crate::*;
 pub mod kernel_u_steps;
 /// User-level clauses shared by several syscalls' step relations.
 pub mod kernel_u_syscall_common;
+/// User-level steps that write-lock the running process's container in a call's first section and release it.
+pub mod kernel_u_container_lock;
 /// Kernel-level field relations of the context-switch, rebalance, and IPC steps.
 pub mod kernel_schedule_ipc_fields;
 
 pub use kernel_u_steps::*;
 pub use kernel_u_syscall_common::*;
+pub use kernel_u_container_lock::*;
 pub use kernel_schedule_ipc_fields::*;
 
 verus! {
@@ -1858,28 +1861,36 @@ pub open spec fn share_4k_objects_k(krnl: KernelK, cpu_id: CpuId) -> Share4kObje
 
 /// `syscall_cpu_offline_request` and `syscall_cpu_offline_request_child` with every lock released again:
 /// only the `target_cpu_id` request bit of the table of `ctn_ptr`, the caller's container or a direct child
-/// of that live, non-zombie container, is set. On the child path the caller's container was locked and released.
+/// of that live, non-zombie container, is set. On the child path (`held`) the cpu and the caller's container were
+/// write-held by the cpu since `pre`, the container for the running process's depth, and are released.
 #[verifier::opaque]
-pub open spec fn kernel_cpu_offline_request_changed(pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target_cpu_id: CpuId) -> bool {
+pub open spec fn kernel_cpu_offline_request_changed(pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target_cpu_id: CpuId, held: bool) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let caller = pre.ctn_mp.spec_index(cpu.owning_ctn);
     let cpu_set_ptr = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set;
     let flags_ptr = cpu_offline_flags_ptr(ctn_ptr);
     &&& pre.inv()
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
+    &&& if held { pre.cpu_arr.spec_index(cpu_id).value.wlocked_by_thread(cpu_id) } else { pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None }
     &&& cpu.state is Running
     &&& pre.ctn_mp.dom().contains(ctn_ptr)
     &&& pre.ctn_mp.dom().contains(cpu.owning_ctn)
-    &&& cpu.owning_ctn == ctn_ptr || (pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().parent == Some(cpu.owning_ctn) && caller.locking_thread() is None
-        && !caller.being_killed() && !caller.view().zombie)
+    &&& cpu.owning_ctn == ctn_ptr || (pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().parent == Some(cpu.owning_ctn)
+        && (if held { caller.wlocked_by_thread(cpu_id) } else { caller.locking_thread() is None }) && !caller.being_killed() && !caller.view().zombie)
+    &&& held ==> {
+        &&& cpu.owning_ctn != ctn_ptr
+        &&& cpu.current_prc is Some
+        &&& pre.prc_mp.dom().contains(cpu.current_prc->Some_0)
+        &&& caller.write_owner_u() == Some(LockOwnerId::Some(pre.prc_mp.spec_index(cpu.current_prc->Some_0).view_rodata().view().depth))
+        &&& pre.cpu_op.view().view()[cpu_id as int] is InStep
+    }
     &&& pre.cpu_set_mp.spec_index(cpu_set_ptr).locking_thread() is None
     &&& index_valid(NUM_CPUS, target_cpu_id)
     &&& pre.cpu_arr.spec_index(target_cpu_id).value.view().view().owning_ctn == ctn_ptr
     &&& !(pre.cpu_arr.spec_index(target_cpu_id).value.view().view().state is Off)
     &&& !pre.cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(target_cpu_id).view().view().requested
     &&& *post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, cpu_set_mp: post.cpu_set_mp, cpu_offline_mp: post.cpu_offline_mp, ctn_mp: post.ctn_mp, ..*pre })
-    &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
+    &&& post.cpu_op.view().view() == if held { pre.cpu_op.view().view().update(cpu_id as int, cpu_op_after_step(cpu.state)) } else { pre.cpu_op.view().view() }
     &&& post.cpu_arr.entries_unchanged_except(&pre.cpu_arr, cpu_id)
     &&& post.cpu_arr.spec_index(cpu_id).value.view().view() == pre.cpu_arr.spec_index(cpu_id).value.view().view()
     &&& post.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
@@ -1889,7 +1900,7 @@ pub open spec fn kernel_cpu_offline_request_changed(pre: &KernelK, post: &Kernel
     &&& post.ctn_mp.spec_index(cpu.owning_ctn).view_rodata() == caller.view_rodata()
     &&& post.ctn_mp.spec_index(cpu.owning_ctn).view_ghost() == caller.view_ghost()
     &&& post.ctn_mp.spec_index(cpu.owning_ctn).being_killed() == caller.being_killed()
-    &&& post.ctn_mp.spec_index(cpu.owning_ctn).locking_thread() == caller.locking_thread()
+    &&& post.ctn_mp.spec_index(cpu.owning_ctn).locking_thread() == if held { RwLockState::None } else { caller.locking_thread() }
     &&& post.cpu_set_mp.unchanged_except(&pre.cpu_set_mp, cpu_set_ptr)
     &&& post.cpu_set_mp.spec_index(cpu_set_ptr).locking_thread() is None
     &&& post.cpu_set_mp.spec_index(cpu_set_ptr).being_killed() == pre.cpu_set_mp.spec_index(cpu_set_ptr).being_killed()
@@ -1899,21 +1910,29 @@ pub open spec fn kernel_cpu_offline_request_changed(pre: &KernelK, post: &Kernel
 
 /// `syscall_cpu_online` and `syscall_cpu_online_child` with every lock released again: `target_cpu_id` left Off
 /// for Idle and was reopened in the cpu set of `ctn_ptr`, the caller's container or a direct child of
-/// that live, non-zombie container. On the child path the caller's container was locked and released.
+/// that live, non-zombie container. On the child path (`held`) the cpu and the caller's container were write-held by
+/// the cpu since `pre`, the container for the running process's depth, and are released.
 #[verifier::opaque]
-pub open spec fn kernel_cpu_online_changed(pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target_cpu_id: CpuId) -> bool {
+pub open spec fn kernel_cpu_online_changed(pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, target_cpu_id: CpuId, held: bool) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let caller = pre.ctn_mp.spec_index(cpu.owning_ctn);
     let target_cpu = pre.cpu_arr.spec_index(target_cpu_id).value.view().view();
     let cpu_set_ptr = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set;
     &&& pre.inv()
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
+    &&& if held { pre.cpu_arr.spec_index(cpu_id).value.wlocked_by_thread(cpu_id) } else { pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None }
     &&& cpu.state is Running
     &&& pre.ctn_mp.dom().contains(ctn_ptr)
     &&& pre.ctn_mp.dom().contains(cpu.owning_ctn)
-    &&& cpu.owning_ctn == ctn_ptr || (pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().parent == Some(cpu.owning_ctn) && caller.locking_thread() is None
-        && !caller.being_killed() && !caller.view().zombie)
+    &&& cpu.owning_ctn == ctn_ptr || (pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().parent == Some(cpu.owning_ctn)
+        && (if held { caller.wlocked_by_thread(cpu_id) } else { caller.locking_thread() is None }) && !caller.being_killed() && !caller.view().zombie)
+    &&& held ==> {
+        &&& cpu.owning_ctn != ctn_ptr
+        &&& cpu.current_prc is Some
+        &&& pre.prc_mp.dom().contains(cpu.current_prc->Some_0)
+        &&& caller.write_owner_u() == Some(LockOwnerId::Some(pre.prc_mp.spec_index(cpu.current_prc->Some_0).view_rodata().view().depth))
+        &&& pre.cpu_op.view().view()[cpu_id as int] is InStep
+    }
     &&& pre.cpu_set_mp.spec_index(cpu_set_ptr).locking_thread() is None
     &&& index_valid(NUM_CPUS, target_cpu_id)
     &&& pre.cpu_arr.spec_index(target_cpu_id).value.locking_thread() is None
@@ -1921,7 +1940,8 @@ pub open spec fn kernel_cpu_online_changed(pre: &KernelK, post: &KernelK, cpu_id
     &&& target_cpu.state is Off
     &&& *post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, cpu_set_mp: post.cpu_set_mp, ctn_mp: post.ctn_mp, ..*pre })
     &&& pre.cpu_op.view().view().len() == NUM_CPUS
-    &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(target_cpu_id as int, CpuOpState::Idle)
+    &&& post.cpu_op.view().view() == if held { pre.cpu_op.view().view().update(cpu_id as int, cpu_op_after_step(cpu.state)).update(target_cpu_id as int, CpuOpState::Idle) }
+        else { pre.cpu_op.view().view().update(target_cpu_id as int, CpuOpState::Idle) }
     &&& forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)] index_valid(NUM_CPUS, i) && i != cpu_id && i != target_cpu_id ==> post.cpu_arr.spec_index(i) == pre.cpu_arr.spec_index(i)
     &&& post.cpu_arr.spec_index(cpu_id).value.view().view() == pre.cpu_arr.spec_index(cpu_id).value.view().view()
     &&& post.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
@@ -1934,7 +1954,7 @@ pub open spec fn kernel_cpu_online_changed(pre: &KernelK, post: &KernelK, cpu_id
     &&& post.ctn_mp.spec_index(cpu.owning_ctn).view_rodata() == caller.view_rodata()
     &&& post.ctn_mp.spec_index(cpu.owning_ctn).view_ghost() == caller.view_ghost()
     &&& post.ctn_mp.spec_index(cpu.owning_ctn).being_killed() == caller.being_killed()
-    &&& post.ctn_mp.spec_index(cpu.owning_ctn).locking_thread() == caller.locking_thread()
+    &&& post.ctn_mp.spec_index(cpu.owning_ctn).locking_thread() == if held { RwLockState::None } else { caller.locking_thread() }
     &&& post.cpu_set_mp.unchanged_except(&pre.cpu_set_mp, cpu_set_ptr)
     &&& post.cpu_set_mp.spec_index(cpu_set_ptr).locking_thread() is None
     &&& post.cpu_set_mp.spec_index(cpu_set_ptr).being_killed() == pre.cpu_set_mp.spec_index(cpu_set_ptr).being_killed()
@@ -2194,9 +2214,10 @@ pub open spec fn kernel_new_endpoint_fields(
 /// container's thread set; its process drops it, absorbs its quota, and becomes a zombie without threads; a zombie
 /// releases its PCID to its container; a zombie root process makes its container a zombie; the container owning the
 /// thread's page regains one 4K quota; and at most the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is flushed. The cpu's extended
-/// registers return to their initial content.
+/// registers return to their initial content. The cpu's operation becomes Idle, or stays InStep while `cpu_held`: the cpu, still
+/// write-held, has its own release step left.
 #[verifier::opaque]
-pub open spec fn kernel_thread_exit_fields(pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool) -> bool {
+pub open spec fn kernel_thread_exit_fields(pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool, cpu_held: bool) -> bool {
     let thread = pre.thrd_mp.spec_index(thrd_ptr).view();
     let prc_ptr = thread.owning_prc;
     let ctn_ptr = thread.owning_ctn;
@@ -2208,7 +2229,7 @@ pub open spec fn kernel_thread_exit_fields(pre: &KernelK, post: &KernelK, cpu_id
     let sole_holder = pre.pcid_counters_mp.spec_index(pcid_counters_ptr(pre.ctn_mp.spec_index(pre_process.view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr)).cells.spec_index(pre_process.view().pcid).view().view().count == 1;
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& pre.cpu_op.view().view().len() == NUM_CPUS
-    &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::Idle)
+    &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, if cpu_held { CpuOpState::InStep } else { CpuOpState::Idle })
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().remove(cpu_id)
     &&& post.cpu_fp.view().view() == if pre_cpu.fp_on { pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state()) } else { pre.cpu_fp.view().view() }

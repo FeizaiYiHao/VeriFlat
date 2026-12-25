@@ -472,15 +472,15 @@ impl<const N: usize> LockedArray<Cpu, (), Option<CpuId>, N, HAS_KILL_STATE, Toke
 }
 
 impl LockedArray<Cpu, (), Option<CpuId>, NUM_CPUS, HAS_KILL_STATE, TokenCells<Cpu, (), Option<CpuId>, NUM_CPUS, HAS_KILL_STATE>> {
-    /// Clear the mark of cpu `index` while its killer still write-holds it. Only a cpu lock can be unmarked;
-    /// every other object keeps its mark until it is destroyed.
+    /// Clear the mark of cpu `index` while its killer still write-holds it, as the first release of the section. Only a
+    /// cpu lock can be unmarked; every other object keeps its mark until it is destroyed.
     pub fn unkill(&mut self, index: usize, Tracked(lctx): Tracked<&LocalContext>)
         requires
             old(self).inv(),
             index_valid(NUM_CPUS, index),
             old(self).spec_index(index).view().wlocked_by(lctx),
             old(self).spec_index(index).view().being_killed(),
-            lctx.lock_phase() is Release,
+            lctx.lock_phase() is Acquire,
         ensures
             final(self).inv(),
             final(self).view().len() == old(self).view().len(),

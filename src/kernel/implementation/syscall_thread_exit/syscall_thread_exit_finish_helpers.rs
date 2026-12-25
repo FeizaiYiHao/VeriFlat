@@ -127,8 +127,8 @@ pub(super) fn thread_exit_finish_lock_page_and_cache(
 /// Exit step of the exit of the running thread whose page and the 4K allocator cache on `cpu_id` of the page's owner
 /// `owner` are write-held: take that allocator's quota, for its process's last thread (`last`) the container's PCID
 /// allocator, and the default-pcid needflush cell of `cpu_id`, remove the thread, release every lock, and record the
-/// exit step. The step starts at the snapshot of `steps`, where `finish_lctx` holds the cpu, container, process, and
-/// thread.
+/// exit step, followed for the container's root process (`root`) by the container release step. The step starts at the
+/// snapshot of `steps`, where `finish_lctx` holds the cpu, container, process, and thread.
 pub(super) fn thread_exit_finish_destroy_and_record(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, Ghost(finish_lctx): Ghost<LocalContext>, cpu_id: CpuId,
     ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, last: bool,
@@ -209,6 +209,7 @@ pub(super) fn thread_exit_finish_destroy_and_record(
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
         root ==> !old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed(),
+        root ==> old(krnl).ctn_mp.spec_index(ctn_ptr).control() is WriteOwner,
         !old(krnl).prc_mp.spec_index(prc_ptr).being_killed(),
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
@@ -249,7 +250,7 @@ pub(super) fn thread_exit_finish_destroy_and_record(
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-        thread_exit_syscall_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, kernel_k_to_kernel_u(*final(krnl)), cpu_id),
+        thread_exit_entered_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, kernel_k_to_kernel_u(*final(krnl)), cpu_id, root),
 {
     let Tracked(quota_lock_perm) = krnl.wlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx));
     let ghost quota_k = *krnl;
@@ -288,17 +289,24 @@ pub(super) fn thread_exit_finish_destroy_and_record(
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&quota_k, &KernelK { pcid_allc_mp: quota_k.pcid_allc_mp, ..*krnl })) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&finish_k, &KernelK { pcid_allc_mp: finish_k.pcid_allc_mp, ..*krnl })) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
     }
-    thread_exit_destroy(krnl, Tracked(&mut *lctx), Ghost(finish_k), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, pcid_allc_ptr, pcid_counters_table_ptr, pcid, last, last_holder,
-        Tracked(cpu_lock_perm), Tracked(container_lock_perm), Tracked(process_lock_perm), Tracked(thread_lock_perm), Tracked(page_lock_perm), Tracked(cache_lock_perm),
-        Tracked(quota_lock_perm), Tracked(needflush_lock_perm), Tracked(counter_lock_perm), Tracked(pcid_allocator_lock_perm), root);
+    let Ghost(exited) = thread_exit_destroy(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), Ghost(finish_k), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr,
+        pcid_allc_ptr, pcid_counters_table_ptr, pcid, last, last_holder, Tracked(cpu_lock_perm), Tracked(container_lock_perm), Tracked(process_lock_perm),
+        Tracked(thread_lock_perm), Tracked(page_lock_perm), Tracked(cache_lock_perm), Tracked(quota_lock_perm), Tracked(needflush_lock_perm),
+        Tracked(counter_lock_perm), Tracked(pcid_allocator_lock_perm), root);
     proof {
-        steps.end_kernel_step_thread_exit(&*krnl, &*lctx, cpu_id, thrd_ptr, flushed);
-        assert(thread_exit_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, kernel_k_to_kernel_u(*krnl), cpu_id)) by {
-            thread_exit_exit_step_pre_from_k(&finish_k, &finish_lctx, cpu_id, ctn_ptr, prc_ptr, thrd_ptr);
+        thread_exit_exit_step_pre_from_k(&finish_k, &finish_lctx, cpu_id, ctn_ptr, prc_ptr, thrd_ptr);
+        if root {
+            let release = steps.view().last();
+            kernel_thread_exit_fields_and_process_unlock_implies_u_step(&finish_k, &exited, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, flushed);
+            thread_exit_exit_step_from_u(kernel_k_to_kernel_u(finish_k), kernel_k_to_kernel_u(exited), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, flushed, root);
+            thread_exit_trace_release_step(&*steps, finish_before, start, pre, kernel_k_to_kernel_u(finish_k), kernel_k_to_kernel_u(exited), release.old_u,
+                kernel_k_to_kernel_u(*krnl), cpu_id);
+        } else {
+            steps.end_kernel_step_thread_exit(&*krnl, &*lctx, cpu_id, thrd_ptr, flushed);
             kernel_thread_exit_fields_and_unlocks_implies_u_step(&finish_k, &*krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, flushed, root);
             thread_exit_exit_step_from_u(kernel_k_to_kernel_u(finish_k), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, flushed, root);
             thread_exit_trace_exit_step(&*steps, finish_before, start, pre, kernel_k_to_kernel_u(finish_k), kernel_k_to_kernel_u(*krnl), cpu_id);
-        };
+        }
     }
 }
 } // verus!

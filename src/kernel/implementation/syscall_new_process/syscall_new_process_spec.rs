@@ -110,7 +110,7 @@ pub open spec fn new_process_publish_step_pre(old_u: KernelU, cpu_id: CpuId) -> 
     let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
     let process = old_u.prc_mp.spec_index(thread.owning_prc);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_thrd is Some
     &&& old_u.thrd_mp.dom().contains(cpu.current_thrd->Some_0)
     &&& thread.lock_state is WriteLocked
@@ -182,7 +182,7 @@ pub open spec fn new_process_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> boo
     let child_process = old_u.prc_mp.spec_index(origin->NewProcess_0.child->Some_0);
     let edp_ptr = thread.edp_descriptors.spec_index(origin->NewProcess_0.edp_idx->Some_0 as int)->Some_0;
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_thrd is Some
     &&& old_u.thrd_mp.dom().contains(cpu.current_thrd->Some_0)
     &&& thread.lock_state is WriteLocked

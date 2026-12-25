@@ -75,6 +75,7 @@ pub(crate) open spec fn kill_retire_eof_transition_framing(
         owned_prcs: Ghost(pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().remove(target)), ..pre.ctn_mp.spec_index(ctn_ptr).view_ghost() })
     &&& post.ctn_mp.spec_index(ctn_ptr).is_init() == pre.ctn_mp.spec_index(ctn_ptr).is_init()
     &&& post.ctn_mp.spec_index(ctn_ptr).locking_thread() == pre.ctn_mp.spec_index(ctn_ptr).locking_thread()
+    &&& post.ctn_mp.spec_index(ctn_ptr).control() == pre.ctn_mp.spec_index(ctn_ptr).control()
     &&& post.ctn_mp.spec_index(ctn_ptr).being_killed() == pre.ctn_mp.spec_index(ctn_ptr).being_killed()
     &&& post.ctn_mp.spec_index(ctn_ptr).killer_info() == pre.ctn_mp.spec_index(ctn_ptr).killer_info()
     &&& post.ctn_mp.unchanged_except(&pre.ctn_mp, ctn_ptr)

@@ -190,6 +190,7 @@ impl KernelK{
         // each container's endpoints and cpus
         &&& container_endpoint_wf(self.ctn_mp, self.edp_mp)
         &&& container_cpu_wf(self.ctn_mp, self.cpu_set_mp, self.cpu_arr)
+        &&& cpu_own_container_write_owner_wf(self.ctn_mp, self.cpu_arr)
         // IPC: endpoint references and queues, callers and callees
         &&& thread_endpoint_descriptors_wf(self.thrd_mp, self.edp_mp)
         &&& thread_endpoint_queue_wf(self.thrd_mp, self.edp_mp)

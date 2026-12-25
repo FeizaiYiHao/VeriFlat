@@ -99,7 +99,7 @@ pub open spec fn kill_process_middle_step_pre(old_u: KernelU, cpu_id: CpuId) -> 
     let progress = killer_thread.syscall_progress->Some_0;
     let target_process = old_u.prc_mp.spec_index(kill_process_target(old_u, cpu_id));
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_prc is Some
     &&& cpu.current_thrd is Some
     &&& old_u.prc_mp.dom().contains(cpu.current_prc->Some_0)
@@ -374,10 +374,10 @@ pub open spec fn kill_process_kill_waiting_victim_step(old_u: KernelU, new_u: Ke
     })
 }
 
-/// Another cpu running the marked victim, unlocked and outside a kernel step, is forced from running to idle without a
-/// process or thread, and the victim becomes killed and loses its FP content; that cpu may show nothing under a PCID marked for a flush.
+/// Another cpu running the marked victim, unlocked, becomes write-locked by `cpu_id` and marked: from this state on each of
+/// its own-cpu acquisitions returns at once (CpuIdle for a syscall), until the step that forces it to idle.
 #[verifier::opaque]
-pub open spec fn kill_process_kill_running_victim_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn kill_process_mark_running_victim_cpu_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let victim_thrd_ptr = kill_process_stage(old_u, cpu_id)->Thread_thrd_ptr;
     let victim = old_u.thrd_mp.spec_index(victim_thrd_ptr);
     let remote_cpu_id = victim.state->RUNNING_cpu_id;
@@ -389,7 +389,31 @@ pub open spec fn kill_process_kill_running_victim_step(old_u: KernelU, new_u: Ke
     &&& remote_cpu.lock_state is Unlocked
     &&& !(remote_cpu.op is InStep)
     &&& new_u == (KernelU {
-        cpu_arr: old_u.cpu_arr.update(remote_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..remote_cpu }),
+        cpu_arr: old_u.cpu_arr.update(remote_cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..remote_cpu }),
+        ..old_u
+    })
+}
+
+/// Another cpu running the marked victim, which `cpu_id` write-holds and marked, is forced from running to idle without a
+/// process or thread, unmarked, and released, and the victim becomes killed and loses its FP content; that cpu may show
+/// nothing under a PCID marked for a flush.
+#[verifier::opaque]
+pub open spec fn kill_process_kill_running_victim_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+    let victim_thrd_ptr = kill_process_stage(old_u, cpu_id)->Thread_thrd_ptr;
+    let victim = old_u.thrd_mp.spec_index(victim_thrd_ptr);
+    let remote_cpu_id = victim.state->RUNNING_cpu_id;
+    let remote_cpu = old_u.cpu_arr.spec_index(remote_cpu_id as int);
+    &&& kill_process_victim_marked(old_u, cpu_id)
+    &&& victim.state is RUNNING
+    &&& index_valid(NUM_CPUS, remote_cpu_id)
+    &&& remote_cpu_id != cpu_id
+    &&& remote_cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+    &&& remote_cpu.being_killed
+    &&& !(remote_cpu.op is InStep)
+    &&& new_u == (KernelU {
+        cpu_arr: old_u.cpu_arr.update(remote_cpu_id as int, CpuU {
+            lock_state: LockStateU::Unlocked, being_killed: false, state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..remote_cpu
+        }),
         thrd_mp: old_u.thrd_mp.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, fp: None, ..victim }),
         cpu_tlb: new_u.cpu_tlb,
         ..old_u
@@ -674,7 +698,8 @@ pub open spec fn kill_process_refund_step(old_u: KernelU, new_u: KernelU, cpu_id
 }
 
 /// A step between entering and finishing: descending into a child, turning a thread waiting for a reply into a dangling thread
-/// (without a caller, or waking its live caller, or taking over its dangling caller), marking a thread, killing a marked victim that is scheduled, waiting on an endpoint, running on another cpu, or a zombie,
+/// (without a caller, or waking its live caller, or taking over its dangling caller), marking a thread, marking the other cpu a marked
+/// victim runs on, killing a marked victim that is scheduled, waiting on an endpoint, running on that marked cpu, or a zombie,
 /// unlinking the killed victim, reclaiming killed threads of the target's container, and, for an empty target, locking its page
 /// table, hiding its lowest L4 entry, flushing one cpu's TLB for its PCID (a cpu inside a kernel step or running the target),
 /// recording the flush, releasing its PCI functions and locking its IOMMU table, removing one IOMMU 4K leaf, refunding quota of
@@ -701,6 +726,7 @@ pub open spec fn kill_process_middle_step(step: KernelStep, cpu_id: CpuId) -> bo
         ||| kill_process_mark_thread_step(old_u, new_u, cpu_id)
         ||| kill_process_kill_scheduled_victim_step(old_u, new_u, cpu_id)
         ||| kill_process_kill_waiting_victim_step(old_u, new_u, cpu_id)
+        ||| kill_process_mark_running_victim_cpu_step(old_u, new_u, cpu_id)
         ||| kill_process_kill_running_victim_step(old_u, new_u, cpu_id)
         ||| kill_process_kill_zombie_victim_step(old_u, new_u, cpu_id)
         ||| kill_process_unlink_step(old_u, new_u, cpu_id)
@@ -728,7 +754,7 @@ pub open spec fn kill_process_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
     let prc_ptr = cpu.current_prc->Some_0;
     let thrd_ptr = cpu.current_thrd->Some_0;
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_prc is Some
     &&& cpu.current_thrd is Some
     &&& old_u.prc_mp.dom().contains(prc_ptr)

@@ -214,7 +214,7 @@ pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
         container_pcid_allocator_wf(pre.ctn_mp, pre.pcid_allc_mp),
         pcid_allocator_pcid_counters_wf(pre.pcid_allc_mp, pre.pcid_counters_mp),
         thread_cpu_wf(post.thrd_mp, post.cpu_arr),
-        kernel_thread_exit_fields(pre, post, cpu_id, thrd_ptr, flushed_default_pcid),
+        kernel_thread_exit_fields(pre, post, cpu_id, thrd_ptr, flushed_default_pcid, false),
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         post.cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
@@ -262,10 +262,10 @@ pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
     assert(post_u.iommu_root_table == pre_u.iommu_root_table) by { reveal(kernel_thread_exit_fields); reveal(IommuRootTable::to_u); };
     assert(kernel_u_thread_exit_changed(pre_u, post_u, cpu_id, thrd_ptr, flushed_default_pcid)) by {
         kernel_thread_exit_fields_and_unlocks_implies_u_cpu_array(pre, post, cpu_id, thrd_ptr, flushed_default_pcid);
-        kernel_thread_exit_fields_and_unlocks_implies_u_container_map(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, flushed_default_pcid, container_held);
-        kernel_thread_exit_fields_and_unlocks_implies_u_process_map(pre, post, cpu_id, prc_ptr, thrd_ptr, flushed_default_pcid);
-        kernel_thread_exit_fields_and_unlocks_implies_u_thread_map(pre, post, cpu_id, thrd_ptr, flushed_default_pcid);
-        kernel_thread_exit_fields_and_unlocks_implies_u_endpoint_map(pre, post, cpu_id, thrd_ptr, flushed_default_pcid);
+        kernel_thread_exit_fields_and_unlocks_implies_u_container_map(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, flushed_default_pcid, false, container_held);
+        kernel_thread_exit_fields_and_unlocks_implies_u_process_map(pre, post, cpu_id, prc_ptr, thrd_ptr, flushed_default_pcid, false);
+        kernel_thread_exit_fields_and_unlocks_implies_u_thread_map(pre, post, cpu_id, thrd_ptr, flushed_default_pcid, false);
+        kernel_thread_exit_fields_and_unlocks_implies_u_endpoint_map(pre, post, cpu_id, thrd_ptr, flushed_default_pcid, false);
         assert(pre_u.prc_mp.spec_index(prc_ptr) == (ProcessU { lock_state: mode, ..old_u.prc_mp[prc_ptr] })) by {
             vstd::map::lemma_map_insert_same(old_u.prc_mp, prc_ptr, ProcessU { lock_state: mode, ..old_u.prc_mp[prc_ptr] });
         };
@@ -282,7 +282,7 @@ pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
 /// A thread exit with the exiting cpu released projects to that cpu, unlocked and idle.
 proof fn kernel_thread_exit_fields_and_unlocks_implies_u_cpu_array(pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool)
     requires
-        kernel_thread_exit_fields(pre, post, cpu_id, thrd_ptr, flushed_default_pcid),
+        kernel_thread_exit_fields(pre, post, cpu_id, thrd_ptr, flushed_default_pcid, false),
         post.cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
     ensures
         ({
@@ -302,11 +302,12 @@ proof fn kernel_thread_exit_fields_and_unlocks_implies_u_cpu_array(pre: &KernelK
     });
 }
 
-/// A thread exit with the exiting container released when `container_held` projects to that container, unlocked then, without the
-/// thread, and a zombie once its root process becomes one, and to one more 4K quota for the container owning the thread's page.
-proof fn kernel_thread_exit_fields_and_unlocks_implies_u_container_map(
+/// A thread exit, the cpu still write-held while `cpu_held`, with the exiting container released when `container_held` projects to
+/// that container, unlocked then, without the thread, and a zombie once its root process becomes one, and to one more 4K quota for the
+/// container owning the thread's page.
+pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_container_map(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool,
-    container_held: bool,
+    cpu_held: bool, container_held: bool,
 )
     requires
         process_pcid_counter_wf(pre.ctn_mp, pre.prc_mp, pre.pcid_counters_mp),
@@ -314,7 +315,7 @@ proof fn kernel_thread_exit_fields_and_unlocks_implies_u_container_map(
         pcid_counters_objects_wf(pre.pcid_counters_mp),
         container_pcid_allocator_wf(pre.ctn_mp, pre.pcid_allc_mp),
         pcid_allocator_pcid_counters_wf(pre.pcid_allc_mp, pre.pcid_counters_mp),
-        kernel_thread_exit_fields(pre, post, cpu_id, thrd_ptr, flushed_default_pcid),
+        kernel_thread_exit_fields(pre, post, cpu_id, thrd_ptr, flushed_default_pcid, cpu_held),
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)]
@@ -371,11 +372,11 @@ proof fn kernel_thread_exit_fields_and_unlocks_implies_u_container_map(
 
 /// A thread exit with the exiting process released projects to that process, unlocked, without the thread, holding
 /// the thread's quota, and without page tables once it becomes a zombie.
-proof fn kernel_thread_exit_fields_and_unlocks_implies_u_process_map(
-    pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool,
+pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_process_map(
+    pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool, cpu_held: bool,
 )
     requires
-        kernel_thread_exit_fields(pre, post, cpu_id, thrd_ptr, flushed_default_pcid),
+        kernel_thread_exit_fields(pre, post, cpu_id, thrd_ptr, flushed_default_pcid, cpu_held),
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         post.prc_mp.spec_index(prc_ptr).locking_thread() is None,
     ensures
@@ -411,9 +412,10 @@ proof fn kernel_thread_exit_fields_and_unlocks_implies_u_process_map(
 }
 
 /// A thread exit removes the thread from the thread projection.
-proof fn kernel_thread_exit_fields_and_unlocks_implies_u_thread_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool)
+pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_thread_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool,
+    cpu_held: bool)
     requires
-        kernel_thread_exit_fields(pre, post, cpu_id, thrd_ptr, flushed_default_pcid),
+        kernel_thread_exit_fields(pre, post, cpu_id, thrd_ptr, flushed_default_pcid, cpu_held),
         thread_cpu_wf(post.thrd_mp, post.cpu_arr),
     ensures kernel_k_to_kernel_u(*post).thrd_mp == kernel_k_to_kernel_u(*pre).thrd_mp.remove(thrd_ptr),
 {
@@ -428,8 +430,9 @@ proof fn kernel_thread_exit_fields_and_unlocks_implies_u_thread_map(pre: &Kernel
 }
 
 /// A thread exit leaves the endpoint projection unchanged.
-proof fn kernel_thread_exit_fields_and_unlocks_implies_u_endpoint_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool)
-    requires kernel_thread_exit_fields(pre, post, cpu_id, thrd_ptr, flushed_default_pcid),
+pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_endpoint_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool,
+    cpu_held: bool)
+    requires kernel_thread_exit_fields(pre, post, cpu_id, thrd_ptr, flushed_default_pcid, cpu_held),
     ensures kernel_k_to_kernel_u(*post).edp_mp == kernel_k_to_kernel_u(*pre).edp_mp,
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);

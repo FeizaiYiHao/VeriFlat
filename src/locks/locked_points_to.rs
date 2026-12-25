@@ -292,7 +292,8 @@ pub fn dynamic_wlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: L
     }
 }
 
-/// Release this thread's live dynamic write acquisition of the object at `pptr`, registered under `lock_id`.
+/// Release this thread's live dynamic write acquisition of the object at `pptr`, registered under `lock_id`, as the first release
+/// of the caller's section.
 #[verifier::external_body]
 pub fn dynamic_wunlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait, GhostT, I: KillableLockInner>(pptr: &PPtr<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>,
     Tracked(perm): Tracked<&mut LockObjPerm<T, ROT, GhostT, HAS_KILL_STATE, I>>, Tracked(lctx): Tracked<&mut LocalContext>, lock_perm: Tracked<LockPerm>, lock_id: Ghost<LockId>,
@@ -303,6 +304,8 @@ pub fn dynamic_wunlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT:
         old(perm).value().view_rodata().process_source() is Dynamic,
         !old(perm).value().being_killed(),
         old(perm).value().wlocked_by(old(lctx)),
+        // The release clears the published owner, so it is the first release of its section.
+        old(lctx).lock_phase() is Acquire,
         old(perm).value().inv(),
         lock_perm.view().state() is WriteLock,
         lock_perm.view().thread_id() == old(lctx).thread_id(),
@@ -737,7 +740,10 @@ pub fn wunlock_object_minor<T: LockInvTrait + LockMajorTrait + LockMinorTrait + 
 }
 
 /// TCB: clear the mark of the cpu lock at `pptr` while its killer still write-holds it. Only a cpu lock can be
-/// unmarked; every other object keeps its mark until it is destroyed.
+/// unmarked; every other object keeps its mark until it is destroyed. The marked cpu reads the mark without the lock
+/// (each of its own-cpu acquisitions returns at once while it is set), so the clear is the first release of its section:
+/// it needs the Acquire phase. `mark_kill` needs Release, so a mark and its clear never fall in one section, and every
+/// state in which the cpu reads its mark is a recorded state.
 #[verifier::external_body]
 pub fn unkill(pptr: &PPtr<LockCell<Cpu, (), Option<CpuId>, HAS_KILL_STATE>>, Tracked(perm): Tracked<&mut LockObjPerm<Cpu, (), Option<CpuId>, HAS_KILL_STATE>>,
     Tracked(lctx): Tracked<&LocalContext>)
@@ -746,7 +752,7 @@ pub fn unkill(pptr: &PPtr<LockCell<Cpu, (), Option<CpuId>, HAS_KILL_STATE>>, Tra
         old(perm).is_init(),
         old(perm).value().wlocked_by(lctx),
         old(perm).value().being_killed(),
-        lctx.lock_phase() is Release,
+        lctx.lock_phase() is Acquire,
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),

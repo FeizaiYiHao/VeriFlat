@@ -25,6 +25,12 @@ requests a concrete owner `r`; under the lock guard: a kill record wins
 (`Killed`); a live holder with recorded owner `h < r` returns `DepthConflict`
 at once; a holder with `h >= r` is waited for and rechecked; a free lock is
 acquired and records `LockControl::WriteOwner(r)`; unlock clears it.
+Other cpus read the recorded owner without the lock and decide on it, so both
+writes are commit points: the successful acquisition ends the caller's
+Acquire phase (`dynamic_wlock_ensures`), and `dynamic_wunlock` requires the
+Acquire phase, so the release is the first release of its section and never
+in the section that acquired. Every hold therefore spans a step boundary and
+is visible in U (`SystemCalls.md` R9, R10).
 Ordinary container-locking syscalls request the caller's current process
 depth and stutter with `ErrorContainerLockOrderConflict` (ABI index 49) on a
 conflict. Marking a deeper container requests `Min`. A newly created child

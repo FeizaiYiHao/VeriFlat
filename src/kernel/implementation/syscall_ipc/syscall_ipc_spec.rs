@@ -267,7 +267,7 @@ pub open spec fn ipc_endpoint_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
     let source_edp_idx = if caller_sends { progress->IpcEndpoint_payload_edp_idx } else { peer_thread.ipc_payload->Endpoint_edp_idx };
     let payload_descriptor = old_u.thrd_mp.spec_index(sender_thrd_ptr).edp_descriptors.spec_index(source_edp_idx as int);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_prc is Some
     &&& cpu.current_thrd is Some
     &&& old_u.thrd_mp.dom().contains(thrd_ptr)
@@ -349,7 +349,7 @@ pub open spec fn ipc_pages_held(u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx)
     let peer_thread = u.thrd_mp.spec_index(peer_thrd_ptr);
     let edp_ptr = thread.edp_descriptors.spec_index(edp_idx as int)->Some_0;
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_prc is Some
     &&& cpu.current_thrd is Some
     &&& u.thrd_mp.dom().contains(thrd_ptr)

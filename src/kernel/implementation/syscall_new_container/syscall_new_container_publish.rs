@@ -21,6 +21,7 @@ pub(super) fn publish_new_container_staged_root(
         index_valid(NUM_CPUS, caller_cpu_id),
         index_valid(NUM_CPUS, transfer_cpu_id),
         transfer_cpu_id != caller_cpu_id,
+        old(lctx).cpu_id() == caller_cpu_id,
         old(krnl).cpu_set_mp.dom().contains(parent_cpu_set),
         old(krnl).cpu_set_mp.spec_index(parent_cpu_set).view().owned_cpus.off_view().contains(transfer_cpu_id),
         typed_lock_map_contains_mode(old(lctx).cpu_set_lock_map(), parent_cpu_set, TypedLockMode::Write),

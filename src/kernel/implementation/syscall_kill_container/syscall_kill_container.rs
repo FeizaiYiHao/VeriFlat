@@ -10,11 +10,13 @@ use super::syscall_kill_container_walk_trace::*;
 
 verus! {
 /// Kill the child container at `child_idx` of the running thread's container together with everything below it.
-/// Success records an entering step that write-locks the cpu, the container, the process, and the thread and marks and
-/// write-locks the child; the steps of the walk, which descends into the first child of each marked container, kills
-/// the processes of a childless one, moves its cpus and free pages to the killer's container, and retires it; and a
-/// finishing step that unlocks the cpu, the container, the process, and the thread. Failure records no step. The result
-/// is `kill_container_syscall_result` of the state at entry.
+/// The first section write-locks the cpu and the container and ends with the container lock step. A kill then records an
+/// entering step that write-locks the process and the thread and marks and write-locks the child; the steps of the walk,
+/// which descends into the first child of each marked container, kills the processes of a childless one, moves its cpus
+/// and free pages to the killer's container, and retires it; and a finishing step that unlocks the container, the
+/// thread, the process, and the cpu. A rejection after the container lock records the release step; one before it records
+/// no step. The result is `kill_container_syscall_result` of the state at entry and of the state the second section starts
+/// from.
 #[verifier::spinoff_prover]
 pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, child_idx: usize) -> (ret: RetValueType)
     requires
@@ -45,43 +47,30 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
     let cpu_lock_res = wlock_cpu_if_running(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id);
     if cpu_lock_res.is_none() {
         proof {
-            kill_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, child_idx);
             kill_container_idle_pre_from_k(&*old(krnl), cpu_id, child_idx);
+            kill_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, child_idx, RetValueType::CpuIdle);
         }
         return RetValueType::CpuIdle;
     }
     let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
     assert({
         let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view();
-        let process = krnl.prc_mp.spec_index(cpu.current_process().unwrap());
-        let thread = krnl.thrd_mp.spec_index(cpu.current_thread().unwrap()).view();
         &&& cpu.current_process() is Some
         &&& cpu.current_thread() is Some
         &&& krnl.prc_mp.dom().contains(cpu.current_process().unwrap())
         &&& krnl.thrd_mp.dom().contains(cpu.current_thread().unwrap())
         &&& krnl.ctn_mp.dom().contains(cpu.owning_container())
         &&& krnl.ctn_mp.spec_index(cpu.owning_container()).view_rodata().view().depth == cpu.view().ctn_depth
-        &&& process.view_rodata().view().owning_ctn == cpu.owning_container()
-        &&& process.view().owned_thrds.view().len() != 0
-        &&& thread.owning_prc == cpu.current_process().unwrap()
-        &&& thread.owning_ctn == cpu.owning_container()
-        &&& thread.state == (ThreadState::RUNNING { cpu_id })
-        &&& cpu.view().prc_depth == process.view_rodata().view().depth
-        &&& cpu.view().ctn_depth == process.view_rodata().view().ctn_depth
-        &&& thread.ctn_depth == process.view_rodata().view().ctn_depth
-        &&& thread.prc_depth == process.view_rodata().view().depth
+        &&& krnl.prc_mp.spec_index(cpu.current_process().unwrap()).view_rodata().view().depth == cpu.view().prc_depth
     }) by {
-        let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
         thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
-        container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, cpu.current_prc->Some_0); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, cpu.current_thrd->Some_0);
-        process_thread_wf_ctn_depth_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(cpu.current_thrd->Some_0).view().owning_prc, cpu.current_thrd->Some_0);
     };
     let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
     let prc_ptr = cpu.current_process().unwrap();
     let thrd_ptr = cpu.current_thread().unwrap();
     let ctn_ptr = cpu.owning_container();
     let requested = LockOwnerId::Some(cpu.process_depth());
-    let container_res = krnl.wlock_container_unless_killed(ctn_ptr, requested, Tracked(&mut *lctx));
+    let container_res = wlock_own_container_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, requested);
     let Tracked(container_lock_perm) = match container_res {
         DynamicWLockResult::Acquired(perm) => perm,
         DynamicWLockResult::Killed(_) => {
@@ -89,8 +78,9 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
             proof {
                 assert(krnl.cpu_op.view().view() =~= old(krnl).cpu_op.view().view());
                 steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), None, None, None, None, None);
-                kill_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, child_idx);
-                kill_container_result_pre_from_k(&*old(krnl), cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr);
+                kill_container_result_pre_from_k(&*old(krnl), &*old(krnl), cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr);
+                kill_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, child_idx,
+                    RetValueType::ErrorContainerKilled);
             }
             return RetValueType::ErrorContainerKilled;
         },
@@ -99,51 +89,75 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
             proof {
                 assert(krnl.cpu_op.view().view() =~= old(krnl).cpu_op.view().view());
                 steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), None, None, None, None, None);
-                kill_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, child_idx);
-                kill_container_result_pre_from_k(&*old(krnl), cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr);
+                kill_container_result_pre_from_k(&*old(krnl), &*old(krnl), cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr);
+                kill_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, child_idx,
+                    RetValueType::ErrorContainerLockOrderConflict);
             }
             return RetValueType::ErrorContainerLockOrderConflict;
         },
     };
+    let ghost mid = *krnl;
+    let ghost locked_steps = steps.view();
+    assert({
+        let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view();
+        let process = krnl.prc_mp.spec_index(prc_ptr);
+        let thread = krnl.thrd_mp.spec_index(thrd_ptr).view();
+        &&& krnl.prc_mp.dom().contains(prc_ptr)
+        &&& krnl.thrd_mp.dom().contains(thrd_ptr)
+        &&& krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(prc_ptr)
+        &&& process.view_rodata().view().owning_ctn == ctn_ptr
+        &&& process.view().owned_thrds.view().len() != 0
+        &&& thread.owning_prc == prc_ptr
+        &&& thread.owning_ctn == ctn_ptr
+        &&& thread.state == (ThreadState::RUNNING { cpu_id })
+        &&& cpu.view().prc_depth == process.view_rodata().view().depth
+        &&& cpu.view().ctn_depth == process.view_rodata().view().ctn_depth
+        &&& thread.ctn_depth == process.view_rodata().view().ctn_depth
+        &&& thread.prc_depth == process.view_rodata().view().depth
+        &&& krnl.cpu_hw_cr3_pcid[cpu_id as int].view() == (cpu.view().current_cr3, cpu.view().current_pcid)
+    }) by {
+        thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
+        container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
+        process_thread_wf_ctn_depth_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);
+        cpu_hw_cr3_pcid_needflush_wf_at(krnl.cpu_hw_cr3_pcid, krnl.cpu_arr, krnl.pcid_needflush, krnl.cpu_op.view().view(), cpu_id); reveal(LockedArray2D::typed_lock_map_aligned);
+    };
     let process_res = krnl.wlock_process_unless_killed(prc_ptr, Ghost(cpu_id), Tracked(&mut *lctx));
     if process_res.is_none() {
-        krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_lock_perm));
-        krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
+        release_container_and_cpu_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, Tracked(container_lock_perm), Tracked(cpu_lock_perm), Ghost(Some(prc_ptr)));
         proof {
-            assert(krnl.cpu_op.view().view() =~= old(krnl).cpu_op.view().view());
-            steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), Some(prc_ptr), None, None, None, None);
-            kill_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, child_idx);
-            kill_container_result_pre_from_k(&*old(krnl), cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr);
+            kill_container_result_pre_from_k(&*old(krnl), &mid, cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr);
+            kill_container_trace_release(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl),
+                cpu_id, child_idx, RetValueType::ErrorProcessKilled);
         }
         return RetValueType::ErrorProcessKilled;
     }
     let Tracked(process_lock_perm) = process_res.unwrap();
     let thread_res = krnl.wlock_current_running_thread_unless_killed(thrd_ptr, Tracked(&mut *lctx));
     if thread_res.is_none() {
-        krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_lock_perm));
         krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_lock_perm));
+        krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_lock_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
-            assert(krnl.cpu_op.view().view() =~= old(krnl).cpu_op.view().view());
-            steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), Some(prc_ptr), Some(thrd_ptr), None, None, None);
-            kill_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, child_idx);
-            kill_container_result_pre_from_k(&*old(krnl), cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr);
+            steps.end_kernel_step_restored_locks_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr, Some(prc_ptr), Some(thrd_ptr));
+            kill_container_result_pre_from_k(&*old(krnl), &mid, cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr);
+            kill_container_trace_release(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl),
+                cpu_id, child_idx, RetValueType::ErrorThreadKilled);
         }
         return RetValueType::ErrorThreadKilled;
     }
     let Tracked(thread_lock_perm) = thread_res.unwrap();
-    proof { container_objects_wf_implies_map_perms_wf(krnl.ctn_mp); krnl.ctn_mp.spec_index(ctn_ptr).view().children.wf_implies_view_len_eq_len(); }
+    proof { container_objects_wf_implies_map_perms_wf(krnl.ctn_mp); container_objects_wf_at(krnl.ctn_mp, ctn_ptr); krnl.ctn_mp.spec_index(ctn_ptr).view().children.wf_implies_view_len_eq_len(); }
     let num_children = krnl.ctn_mp.borrow_typed(ctn_ptr, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(&container_lock_perm)).children.len();
     if child_idx >= num_children {
+        krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_lock_perm));
         krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_lock_perm));
         krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_lock_perm));
-        krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_lock_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
-            assert(krnl.cpu_op.view().view() =~= old(krnl).cpu_op.view().view());
-            steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), Some(prc_ptr), Some(thrd_ptr), None, None, None);
-            kill_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, child_idx);
-            kill_container_result_pre_from_k(&*old(krnl), cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr);
+            steps.end_kernel_step_restored_locks_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr, Some(prc_ptr), Some(thrd_ptr));
+            kill_container_result_pre_from_k(&*old(krnl), &mid, cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr);
+            kill_container_trace_release(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl),
+                cpu_id, child_idx, RetValueType::ErrorInvalidChild);
         }
         return RetValueType::ErrorInvalidChild;
     }
@@ -170,15 +184,15 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
     }
     let child_res = krnl.try_wlock_container_and_mark_kill(child_ptr, Ghost(killer_info), Tracked(&mut *lctx));
     if child_res.is_none() {
+        krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_lock_perm));
         krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_lock_perm));
         krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_lock_perm));
-        krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_lock_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
-            assert(krnl.cpu_op.view().view() =~= old(krnl).cpu_op.view().view());
-            steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), Some(prc_ptr), Some(thrd_ptr), None, None, None);
-            kill_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, child_idx);
-            kill_container_result_pre_from_k(&*old(krnl), cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr);
+            steps.end_kernel_step_restored_locks_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr, Some(prc_ptr), Some(thrd_ptr));
+            kill_container_result_pre_from_k(&*old(krnl), &mid, cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr);
+            kill_container_trace_release(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl),
+                cpu_id, child_idx, RetValueType::ErrorContainerKilled);
         }
         return RetValueType::ErrorContainerKilled;
     }
@@ -187,28 +201,32 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
     let ghost marked_k = *krnl;
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(kill_container_progress(child_ptr, ContainerKillStage::Walk)), Tracked(&*lctx), Tracked(&thread_lock_perm));
     let ghost entered_k = *krnl;
-    let ghost start = old(steps).view().len() as int;
+    let ghost n = old(steps).view().len() as int;
     let ghost pre = kernel_k_to_kernel_u(*old(krnl));
+    let ghost mid_u = kernel_k_to_kernel_u(mid);
     proof {
-        let enter_before = steps.view();
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
-        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &locked_k)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-        assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &locked_k)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, locked_k.edp_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
-        kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_step(old(krnl), &locked_k, &locked_lctx, cpu_id, prc_ptr, thrd_ptr, None, true, Some(ctn_ptr), false, None);
+        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &locked_k)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+        assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &locked_k)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(mid.edp_mp, locked_k.edp_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
+        kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_step(&mid, &locked_k, &locked_lctx, cpu_id, prc_ptr, thrd_ptr, None, true, None, false, None);
         kernel_container_locked_and_marked_implies_u_step(&locked_k, &marked_k, child_ptr, cpu_id);
         kernel_thread_syscall_progress_changed_implies_u_step(&marked_k, &entered_k, thrd_ptr);
-        kill_container_enter_pre_from_k(&*old(krnl), cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr, child_ptr);
-        kill_container_enter_step_from_u(pre, kernel_k_to_kernel_u(locked_k), kernel_k_to_kernel_u(marked_k), kernel_k_to_kernel_u(entered_k), cpu_id, child_idx, ctn_ptr,
+        kill_container_enter_pre_from_k(&*old(krnl), &mid, cpu_id, child_idx, ctn_ptr, prc_ptr, thrd_ptr, child_ptr);
+        kill_container_enter_step_from_u(mid_u, kernel_k_to_kernel_u(locked_k), kernel_k_to_kernel_u(marked_k), kernel_k_to_kernel_u(entered_k), cpu_id, child_idx, ctn_ptr,
             prc_ptr, thrd_ptr, child_ptr);
-        kill_container_trace_enter_step(&*steps, enter_before, pre, kernel_k_to_kernel_u(entered_k), cpu_id, child_idx);
+        kill_container_trace_enter_step(&*steps, old(steps).view(), pre, locked_steps.last().new_u, mid_u, kernel_k_to_kernel_u(entered_k), cpu_id, child_idx);
     }
+    let ghost entered_steps = steps.view();
     let tracked mut chain_perms: Map<RwLockContainerPtr, LockPerm> = Map::tracked_empty();
     proof { chain_perms.tracked_insert(child_ptr, child_perm); }
     assert(kill_container_walk_state(*krnl, *lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, killer_info, seq![child_ptr], cpu_lock_perm, process_lock_perm, thread_lock_perm,
         container_lock_perm, chain_perms));
     kill_container_walk_and_finish(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, child_ptr, Ghost(killer_info), Tracked(cpu_lock_perm),
-        Tracked(process_lock_perm), Tracked(thread_lock_perm), Tracked(container_lock_perm), Tracked(chain_perms), Ghost(start), Ghost(pre), Ghost(child_idx));
+        Tracked(process_lock_perm), Tracked(thread_lock_perm), Tracked(container_lock_perm), Tracked(chain_perms), Ghost(n + 1), Ghost(mid_u), Ghost(child_idx));
+    proof {
+        kill_container_trace_from_entered(entered_steps, steps.view(), n, pre, locked_steps.last().new_u, mid_u, kernel_k_to_kernel_u(*krnl), cpu_id, child_idx);
+    }
     RetValueType::Success
 }
 } // verus!

@@ -4,16 +4,16 @@ use crate::*;
 use super::unmap_4k_spec::*;
 
 verus! {
-/// The cpu, its running thread, and the thread's recorded caller of the same container are write-locked, the caller is still blocked
-/// by the page-fault entry, the page table of the caller's process is locked in either mode, and the running thread records a syscall
-/// in progress.
+/// The cpu is write-locked by itself, its running thread and the thread's recorded caller of the same container are write-locked, the
+/// caller is still blocked by the page-fault entry, the page table of the caller's process is locked in either mode, and the running
+/// thread records a syscall in progress.
 pub open spec fn caller_process_pagetable_op_in_progress(u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = u.cpu_arr.spec_index(cpu_id as int);
     let thrd_ptr = cpu.current_thrd->Some_0;
     let thread = u.thrd_mp.spec_index(thrd_ptr);
     let caller_thread = u.thrd_mp.spec_index(thread.caller->Some_0);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_thrd is Some
     &&& u.thrd_mp.dom().contains(thrd_ptr)
     &&& thread.lock_state is WriteLocked

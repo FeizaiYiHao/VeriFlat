@@ -82,7 +82,9 @@ pub(super) proof fn cpu_offline_check_release_step_from_u(before: &KernelK, afte
         before.cpu_op.view().view()[cpu_id as int] is InStep,
         ({
             let ct = before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd;
+            let owner = before.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn;
             &&& ct is Some && before.thrd_mp.dom().contains(ct->Some_0) ==> !before.thrd_mp.spec_index(ct->Some_0).wlocked_by_thread(cpu_id)
+            &&& before.ctn_mp.dom().contains(owner) ==> !before.ctn_mp.spec_index(owner).wlocked_by_thread(cpu_id)
         }),
         after.cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
         after.cpu_op.view().view()[cpu_id as int] == cpu_op_after_step(before.cpu_arr.spec_index(cpu_id).view().view().view().state),
@@ -98,8 +100,10 @@ pub(super) proof fn cpu_offline_check_release_step_from_u(before: &KernelK, afte
         cpu_offline_check_release_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
 {
     let ct = before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd;
+    let owner = before.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn;
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_cpu_projection_at(before, cpu_id);
     if ct is Some && before.thrd_mp.dom().contains(ct->Some_0) { kernel_thread_projection_at(before, ct->Some_0); }
+    if before.ctn_mp.dom().contains(owner) { kernel_container_projection_at(before, owner); }
     reveal(cpu_offline_check_release_step_pre); reveal(cpu_offline_check_release_step);
 }
 
@@ -112,7 +116,7 @@ pub(super) proof fn cpu_offline_check_go_off_step_from_u(snap: &KernelK, post: K
             let old_u = kernel_k_to_kernel_u(*snap);
             let cpu = old_u.cpu_arr[cpu_id as int];
             &&& index_valid(NUM_CPUS, cpu_id)
-            &&& cpu.lock_state is WriteLocked
+            &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& !(cpu.state is Off)
             &&& old_u.ctn_mp.dom().contains(cpu.owning_ctn)
             &&& old_u.ctn_mp[cpu.owning_ctn].cpu_set_lock is Unlocked

@@ -179,5 +179,6 @@ pub(crate) proof fn kill_container_retire_eof(pre: KernelK, post: KernelK, ctn_p
     kill_container_retire_eof_allocator_1g_free_lists(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     kill_container_retire_eof_allocator_quotas(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     reveal(kill_container_retire_eof_transition_framing);
+    cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
 }
 } // verus!

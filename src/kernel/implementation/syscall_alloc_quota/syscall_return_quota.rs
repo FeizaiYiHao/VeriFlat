@@ -5,8 +5,9 @@ use super::syscall_return_quota_spec::*;
 use super::syscall_return_quota_trace::*;
 
 verus! {
-        /// Move `return_amount` 4K quota from the process running on `cpu_id` back to its container. The result is
-        /// `return_quota_4k_syscall_result` of the state at entry.
+        /// Move `return_amount` 4K quota from the process running on `cpu_id` back to its container. The first section locks the
+        /// cpu and the container and ends with the container lock step; the result is `return_quota_4k_syscall_result` of the
+        /// state at entry and of the state the second section starts from.
         pub fn syscall_return_quota_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, return_amount: usize) -> (ret: RetValueType)
             requires
                 index_valid(NUM_CPUS, cpu_id),
@@ -36,34 +37,26 @@ verus! {
             if cpu_lock_res.is_none() {
                 proof {
                     return_quota_4k_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, return_amount, RetValueType::CpuIdle);
-                    return_quota_4k_result_from_k(&*old(krnl), cpu_id, return_amount, RetValueType::CpuIdle);
+                    return_quota_4k_result_from_k(&*old(krnl), &*old(krnl), cpu_id, return_amount, RetValueType::CpuIdle);
                 }
                 return RetValueType::CpuIdle;
             }
             let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
-            assert(
-                {   &&& krnl.ctn_mp.dom().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn)
-                    &&& krnl.ctn_mp.spec_index(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn).view_ghost().owned_prcs.view()
-                        .contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc.unwrap())
-                    &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc is Some
-                    &&& krnl.prc_mp.dom().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc.unwrap())
-                    &&& krnl.prc_mp.spec_index(krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc.unwrap()).view_rodata().view().owning_ctn
-                        == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn
-                    &&& krnl.ctn_mp.spec_index(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth
-                    &&& krnl.prc_mp.spec_index(krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc.unwrap()).view_rodata().view().ctn_depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth
-                    &&& krnl.prc_mp.spec_index(krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc.unwrap()).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().prc_depth
-                }
-            ) by {
-                container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
-                process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
-                container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc.unwrap());
+            assert({
+                let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
+                &&& krnl.ctn_mp.dom().contains(cpu.owning_ctn)
+                &&& cpu.current_prc is Some
+                &&& krnl.prc_mp.dom().contains(cpu.current_prc.unwrap())
+                &&& krnl.ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().depth == cpu.ctn_depth
+                &&& krnl.prc_mp.spec_index(cpu.current_prc.unwrap()).view_rodata().view().depth == cpu.prc_depth
+            }) by {
+                container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
             };
-
             let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
             let prc_ptr = cpu.current_process().unwrap();
             let ctn_ptr = cpu.owning_container();
             let requested = LockOwnerId::Some(cpu.process_depth());
-            let container_res = krnl.wlock_container_unless_killed(ctn_ptr, requested, Tracked(lctx));
+            let container_res = wlock_own_container_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, requested);
             let Tracked(container_lock_perm) = match container_res {
                 DynamicWLockResult::Acquired(perm) => perm,
                 DynamicWLockResult::Killed(_) => {
@@ -71,7 +64,7 @@ verus! {
                     proof {
                         steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), None, None, None, None, None);
                         return_quota_4k_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, return_amount, RetValueType::ErrorContainerKilled);
-                        return_quota_4k_result_from_k(&*old(krnl), cpu_id, return_amount, RetValueType::ErrorContainerKilled);
+                        return_quota_4k_result_from_k(&*old(krnl), &*old(krnl), cpu_id, return_amount, RetValueType::ErrorContainerKilled);
                     }
                     return RetValueType::ErrorContainerKilled;
                 },
@@ -80,19 +73,28 @@ verus! {
                     proof {
                         steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), None, None, None, None, None);
                         return_quota_4k_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, return_amount, RetValueType::ErrorContainerLockOrderConflict);
-                        return_quota_4k_result_from_k(&*old(krnl), cpu_id, return_amount, RetValueType::ErrorContainerLockOrderConflict);
+                        return_quota_4k_result_from_k(&*old(krnl), &*old(krnl), cpu_id, return_amount, RetValueType::ErrorContainerLockOrderConflict);
                     }
                     return RetValueType::ErrorContainerLockOrderConflict;
                 },
             };
+            let ghost mid = *krnl;
+            let ghost locked_steps = steps.view();
+            assert({
+                &&& krnl.prc_mp.dom().contains(prc_ptr)
+                &&& krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(prc_ptr)
+                &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr
+                &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().ctn_depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth
+                &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().prc_depth
+            }) by {
+                process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
+            };
             let container = krnl.ctn_mp.borrow_typed(ctn_ptr, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(&container_lock_perm));
             if container.zombie {
-                krnl.wunlock_container(ctn_ptr, Tracked(lctx), Tracked(container_lock_perm));
-                krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));
+                release_container_and_cpu_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, Tracked(container_lock_perm), Tracked(cpu_lock_perm), Ghost(None));
                 proof {
-                    steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), None, None, None, None, None);
-                    return_quota_4k_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, return_amount, RetValueType::ErrorContainerZombie);
-                    return_quota_4k_result_from_k(&*old(krnl), cpu_id, return_amount, RetValueType::ErrorContainerZombie);
+                    return_quota_4k_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, return_amount, RetValueType::ErrorContainerZombie);
+                    return_quota_4k_result_from_k(&*old(krnl), &mid, cpu_id, return_amount, RetValueType::ErrorContainerZombie);
                 }
                 return RetValueType::ErrorContainerZombie;
             }
@@ -102,12 +104,10 @@ verus! {
 
             let process_res = krnl.wlock_process_unless_killed(prc_ptr, Ghost(cpu_id), Tracked(lctx));
             if process_res.is_none() {
-                krnl.wunlock_container(ctn_ptr, Tracked(lctx), Tracked(container_lock_perm));
-                krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));
+                release_container_and_cpu_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, Tracked(container_lock_perm), Tracked(cpu_lock_perm), Ghost(Some(prc_ptr)));
                 proof {
-                    steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), Some(prc_ptr), None, None, None, None);
-                    return_quota_4k_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, return_amount, RetValueType::ErrorProcessKilled);
-                    return_quota_4k_result_from_k(&*old(krnl), cpu_id, return_amount, RetValueType::ErrorProcessKilled);
+                    return_quota_4k_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, return_amount, RetValueType::ErrorProcessKilled);
+                    return_quota_4k_result_from_k(&*old(krnl), &mid, cpu_id, return_amount, RetValueType::ErrorProcessKilled);
                 }
                 return RetValueType::ErrorProcessKilled;
             }
@@ -118,13 +118,15 @@ verus! {
 
             let process_quota_4k = krnl.prc_mp.borrow_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(&process_lock_perm)).quota_4k;
             if process_quota_4k < return_amount {
-                krnl.wunlock_process(prc_ptr, Tracked(lctx), Tracked(process_lock_perm));
                 krnl.wunlock_container(ctn_ptr, Tracked(lctx), Tracked(container_lock_perm));
+                krnl.wunlock_process(prc_ptr, Tracked(lctx), Tracked(process_lock_perm));
                 krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));
                 proof {
-                    steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), Some(prc_ptr), None, None, None, None);
-                    return_quota_4k_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, return_amount, RetValueType::ErrorNoQuota);
-                    return_quota_4k_result_from_k(&*old(krnl), cpu_id, return_amount, RetValueType::ErrorNoQuota);
+                    assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+                    assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+                    steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
+                    return_quota_4k_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, return_amount, RetValueType::ErrorNoQuota);
+                    return_quota_4k_result_from_k(&*old(krnl), &mid, cpu_id, return_amount, RetValueType::ErrorNoQuota);
                 }
                 return RetValueType::ErrorNoQuota;
             }
@@ -132,11 +134,14 @@ verus! {
             let Tracked(quota_lock_perm) = krnl.wlock_allocator_quota_4k(alloc_ptr_4k, Tracked(lctx));
 
             proof {
-                assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-                assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-                return_quota_4k_result_from_k(&*old(krnl), cpu_id, return_amount, RetValueType::Success);
+                assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+                assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+                return_quota_4k_result_from_k(&*old(krnl), &mid, cpu_id, return_amount, RetValueType::Success);
             }
             commit_return_quota_4k(krnl, Tracked(lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, prc_ptr, alloc_ptr_4k, return_amount, Tracked(cpu_lock_perm), Tracked(container_lock_perm), Tracked(quota_lock_perm), Tracked(process_lock_perm));
+            proof {
+                return_quota_4k_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, return_amount, RetValueType::Success);
+            }
             return RetValueType::Success;
         }
 
@@ -263,8 +268,9 @@ verus! {
             return RetValueType::Success;
         }
 
-        /// Move `return_amount` 2M quota from the process running on `cpu_id` back to its container. The result is
-        /// `return_quota_2m_syscall_result` of the state at entry.
+        /// Move `return_amount` 2M quota from the process running on `cpu_id` back to its container. The first section locks the
+        /// cpu and the container and ends with the container lock step; the result is `return_quota_2m_syscall_result` of the
+        /// state at entry and of the state the second section starts from.
         pub fn syscall_return_quota_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, return_amount: usize) -> (ret: RetValueType)
             requires
                 index_valid(NUM_CPUS, cpu_id),
@@ -294,34 +300,26 @@ verus! {
             if cpu_lock_res.is_none() {
                 proof {
                     return_quota_2m_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, return_amount, RetValueType::CpuIdle);
-                    return_quota_2m_result_from_k(&*old(krnl), cpu_id, return_amount, RetValueType::CpuIdle);
+                    return_quota_2m_result_from_k(&*old(krnl), &*old(krnl), cpu_id, return_amount, RetValueType::CpuIdle);
                 }
                 return RetValueType::CpuIdle;
             }
             let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
-            assert(
-                {   &&& krnl.ctn_mp.dom().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn)
-                    &&& krnl.ctn_mp.spec_index(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn).view_ghost().owned_prcs.view()
-                        .contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc.unwrap())
-                    &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc is Some
-                    &&& krnl.prc_mp.dom().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc.unwrap())
-                    &&& krnl.prc_mp.spec_index(krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc.unwrap()).view_rodata().view().owning_ctn
-                        == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn
-                    &&& krnl.ctn_mp.spec_index(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth
-                    &&& krnl.prc_mp.spec_index(krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc.unwrap()).view_rodata().view().ctn_depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth
-                    &&& krnl.prc_mp.spec_index(krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc.unwrap()).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().prc_depth
-                }
-            ) by {
-                container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
-                process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
-                container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc.unwrap());
+            assert({
+                let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
+                &&& krnl.ctn_mp.dom().contains(cpu.owning_ctn)
+                &&& cpu.current_prc is Some
+                &&& krnl.prc_mp.dom().contains(cpu.current_prc.unwrap())
+                &&& krnl.ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().depth == cpu.ctn_depth
+                &&& krnl.prc_mp.spec_index(cpu.current_prc.unwrap()).view_rodata().view().depth == cpu.prc_depth
+            }) by {
+                container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
             };
-
             let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
             let prc_ptr = cpu.current_process().unwrap();
             let ctn_ptr = cpu.owning_container();
             let requested = LockOwnerId::Some(cpu.process_depth());
-            let container_res = krnl.wlock_container_unless_killed(ctn_ptr, requested, Tracked(lctx));
+            let container_res = wlock_own_container_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, requested);
             let Tracked(container_lock_perm) = match container_res {
                 DynamicWLockResult::Acquired(perm) => perm,
                 DynamicWLockResult::Killed(_) => {
@@ -329,7 +327,7 @@ verus! {
                     proof {
                         steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), None, None, None, None, None);
                         return_quota_2m_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, return_amount, RetValueType::ErrorContainerKilled);
-                        return_quota_2m_result_from_k(&*old(krnl), cpu_id, return_amount, RetValueType::ErrorContainerKilled);
+                        return_quota_2m_result_from_k(&*old(krnl), &*old(krnl), cpu_id, return_amount, RetValueType::ErrorContainerKilled);
                     }
                     return RetValueType::ErrorContainerKilled;
                 },
@@ -338,19 +336,28 @@ verus! {
                     proof {
                         steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), None, None, None, None, None);
                         return_quota_2m_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, return_amount, RetValueType::ErrorContainerLockOrderConflict);
-                        return_quota_2m_result_from_k(&*old(krnl), cpu_id, return_amount, RetValueType::ErrorContainerLockOrderConflict);
+                        return_quota_2m_result_from_k(&*old(krnl), &*old(krnl), cpu_id, return_amount, RetValueType::ErrorContainerLockOrderConflict);
                     }
                     return RetValueType::ErrorContainerLockOrderConflict;
                 },
             };
+            let ghost mid = *krnl;
+            let ghost locked_steps = steps.view();
+            assert({
+                &&& krnl.prc_mp.dom().contains(prc_ptr)
+                &&& krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(prc_ptr)
+                &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr
+                &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().ctn_depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth
+                &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().prc_depth
+            }) by {
+                process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
+            };
             let container = krnl.ctn_mp.borrow_typed(ctn_ptr, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(&container_lock_perm));
             if container.zombie {
-                krnl.wunlock_container(ctn_ptr, Tracked(lctx), Tracked(container_lock_perm));
-                krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));
+                release_container_and_cpu_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, Tracked(container_lock_perm), Tracked(cpu_lock_perm), Ghost(None));
                 proof {
-                    steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), None, None, None, None, None);
-                    return_quota_2m_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, return_amount, RetValueType::ErrorContainerZombie);
-                    return_quota_2m_result_from_k(&*old(krnl), cpu_id, return_amount, RetValueType::ErrorContainerZombie);
+                    return_quota_2m_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, return_amount, RetValueType::ErrorContainerZombie);
+                    return_quota_2m_result_from_k(&*old(krnl), &mid, cpu_id, return_amount, RetValueType::ErrorContainerZombie);
                 }
                 return RetValueType::ErrorContainerZombie;
             }
@@ -360,12 +367,10 @@ verus! {
 
             let process_res = krnl.wlock_process_unless_killed(prc_ptr, Ghost(cpu_id), Tracked(lctx));
             if process_res.is_none() {
-                krnl.wunlock_container(ctn_ptr, Tracked(lctx), Tracked(container_lock_perm));
-                krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));
+                release_container_and_cpu_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, Tracked(container_lock_perm), Tracked(cpu_lock_perm), Ghost(Some(prc_ptr)));
                 proof {
-                    steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), Some(prc_ptr), None, None, None, None);
-                    return_quota_2m_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, return_amount, RetValueType::ErrorProcessKilled);
-                    return_quota_2m_result_from_k(&*old(krnl), cpu_id, return_amount, RetValueType::ErrorProcessKilled);
+                    return_quota_2m_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, return_amount, RetValueType::ErrorProcessKilled);
+                    return_quota_2m_result_from_k(&*old(krnl), &mid, cpu_id, return_amount, RetValueType::ErrorProcessKilled);
                 }
                 return RetValueType::ErrorProcessKilled;
             }
@@ -376,13 +381,15 @@ verus! {
 
             let process_quota_2m = krnl.prc_mp.borrow_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(&process_lock_perm)).quota_2m;
             if process_quota_2m < return_amount {
-                krnl.wunlock_process(prc_ptr, Tracked(lctx), Tracked(process_lock_perm));
                 krnl.wunlock_container(ctn_ptr, Tracked(lctx), Tracked(container_lock_perm));
+                krnl.wunlock_process(prc_ptr, Tracked(lctx), Tracked(process_lock_perm));
                 krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));
                 proof {
-                    steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), Some(prc_ptr), None, None, None, None);
-                    return_quota_2m_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, return_amount, RetValueType::ErrorNoQuota);
-                    return_quota_2m_result_from_k(&*old(krnl), cpu_id, return_amount, RetValueType::ErrorNoQuota);
+                    assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+                    assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+                    steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
+                    return_quota_2m_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, return_amount, RetValueType::ErrorNoQuota);
+                    return_quota_2m_result_from_k(&*old(krnl), &mid, cpu_id, return_amount, RetValueType::ErrorNoQuota);
                 }
                 return RetValueType::ErrorNoQuota;
             }
@@ -390,11 +397,14 @@ verus! {
             let Tracked(quota_lock_perm) = krnl.wlock_allocator_quota_2m(alloc_ptr_2m, Tracked(lctx));
 
             proof {
-                assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-                assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-                return_quota_2m_result_from_k(&*old(krnl), cpu_id, return_amount, RetValueType::Success);
+                assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+                assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+                return_quota_2m_result_from_k(&*old(krnl), &mid, cpu_id, return_amount, RetValueType::Success);
             }
             commit_return_quota_2m(krnl, Tracked(lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, prc_ptr, alloc_ptr_2m, return_amount, Tracked(cpu_lock_perm), Tracked(container_lock_perm), Tracked(quota_lock_perm), Tracked(process_lock_perm));
+            proof {
+                return_quota_2m_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, return_amount, RetValueType::Success);
+            }
             return RetValueType::Success;
         }
 

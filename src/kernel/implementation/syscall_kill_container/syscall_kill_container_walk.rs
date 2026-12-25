@@ -18,7 +18,8 @@ use super::syscall_kill_container_walk_trace::*;
 
 verus! {
 /// Walk the marked child container `child_ptr` of the killer's container `owner_ptr` until every container below it is
-/// retired, then clear the kill and unlock the cpu, the killer's container, the process, and the thread.
+/// retired, then clear the kill and unlock the killer's container, which is the first release of the section, the thread,
+/// the process, and the cpu.
 pub(crate) fn kill_container_walk_and_finish(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, owner_ptr: RwLockContainerPtr, child_ptr: RwLockContainerPtr, Ghost(killer_info): Ghost<KillerInfo>, Tracked(cpu_perm): Tracked<LockPerm>,
@@ -48,7 +49,7 @@ pub(crate) fn kill_container_walk_and_finish(
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-        kill_container_syscall_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, kernel_k_to_kernel_u(*final(krnl)), cpu_id, child_idx, true),
+        kill_container_entered_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, kernel_k_to_kernel_u(*final(krnl)), cpu_id, child_idx),
 {
     let ghost ctx = KillCall::Container { child_idx };
     let tracked mut chain_perms = chain_perms;
@@ -114,7 +115,6 @@ pub(crate) fn kill_container_walk_and_finish(
             if parent == owner_ptr { walking = false; } else { target = parent; processes_left = true; }
         }
     }
-    proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); }
     let ghost walk_k = *krnl;
     let ghost walk_lctx = *lctx;
     let ghost finish_before = steps.view();
@@ -126,9 +126,9 @@ pub(crate) fn kill_container_walk_and_finish(
             process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
         };
     }
+    krnl.wunlock_container(owner_ptr, Tracked(&mut *lctx), Tracked(owner_perm));
     krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_perm));
     krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_perm));
-    krnl.wunlock_container(owner_ptr, Tracked(&mut *lctx), Tracked(owner_perm));
     assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
     proof {

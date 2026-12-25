@@ -12,72 +12,92 @@ pub(crate) proof fn kill_container_idle_pre_from_k(krnl: &KernelK, cpu_id: CpuId
     requires
         index_valid(NUM_CPUS, cpu_id),
         !(krnl.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !krnl.cpu_arr.spec_index(cpu_id).view().being_killed()),
-    ensures kill_container_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, child_idx) is CpuIdle,
+    ensures kill_container_syscall_result(kernel_k_to_kernel_u(*krnl), kernel_k_to_kernel_u(*krnl), cpu_id, child_idx) is CpuIdle,
 { kernel_cpu_projection_at(krnl, cpu_id); }
 
-/// On a running unmarked cpu that runs `thrd_ptr` of `prc_ptr` in `ctn_ptr`, a marked container, a
-/// container write-held by a live owner below the process's depth, a marked process or thread, a child index past the
-/// container's children, and a marked child container each reject the kill.
+/// On a running unmarked cpu that runs `thrd_ptr` of `prc_ptr` in `ctn_ptr`, a marked container or a container write-held
+/// by a live owner below the process's depth at entry `pre`, and a marked process or thread, a child index past the
+/// container's children, and a marked child container in `mid`, the state the second section starts from, each reject
+/// the kill.
 pub(crate) proof fn kill_container_result_pre_from_k(
-    krnl: &KernelK, cpu_id: CpuId, child_idx: usize, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
+    pre: &KernelK, mid: &KernelK, cpu_id: CpuId, child_idx: usize, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        !krnl.cpu_arr.spec_index(cpu_id).view().being_killed(),
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
-        krnl.ctn_mp.dom().contains(ctn_ptr),
-        krnl.prc_mp.dom().contains(prc_ptr),
-        krnl.thrd_mp.dom().contains(thrd_ptr),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
+        !pre.cpu_arr.spec_index(cpu_id).view().being_killed(),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        pre.ctn_mp.dom().contains(ctn_ptr),
+        pre.prc_mp.dom().contains(prc_ptr),
+        mid.ctn_mp.dom().contains(ctn_ptr),
+        mid.prc_mp.dom().contains(prc_ptr),
+        mid.thrd_mp.dom().contains(thrd_ptr),
     ensures
         ({
-            let container = krnl.ctn_mp.spec_index(ctn_ptr);
-            let children = container.view().children.view();
+            let container = pre.ctn_mp.spec_index(ctn_ptr);
+            let children = mid.ctn_mp.spec_index(ctn_ptr).view().children.view();
             let owner = container.write_owner_u();
-            let conflict = owner is Some && owner->Some_0 < LockOwnerId::Some(krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth);
-            let live = !container.being_killed() && !conflict && !krnl.prc_mp.spec_index(prc_ptr).being_killed() && !krnl.thrd_mp.spec_index(thrd_ptr).being_killed();
-            let result = kill_container_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, child_idx);
+            let conflict = owner is Some && owner->Some_0 < LockOwnerId::Some(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().depth);
+            let live = !container.being_killed() && !conflict && !mid.prc_mp.spec_index(prc_ptr).being_killed() && !mid.thrd_mp.spec_index(thrd_ptr).being_killed();
+            let result = kill_container_syscall_result(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*mid), cpu_id, child_idx);
+            &&& kernel_k_to_kernel_u(*pre).cpu_arr[cpu_id as int].owning_ctn == ctn_ptr
+            &&& kernel_k_to_kernel_u(*pre).ctn_mp[ctn_ptr].being_killed == container.being_killed()
             &&& container.being_killed() ==> result is ErrorContainerKilled
             &&& !container.being_killed() && conflict ==> result is ErrorContainerLockOrderConflict
-            &&& !container.being_killed() && !conflict && krnl.prc_mp.spec_index(prc_ptr).being_killed() ==> result is ErrorProcessKilled
-            &&& !container.being_killed() && !conflict && !krnl.prc_mp.spec_index(prc_ptr).being_killed() && krnl.thrd_mp.spec_index(thrd_ptr).being_killed() ==> result is ErrorThreadKilled
+            &&& !container.being_killed() && !conflict && mid.prc_mp.spec_index(prc_ptr).being_killed() ==> result is ErrorProcessKilled
+            &&& !container.being_killed() && !conflict && !mid.prc_mp.spec_index(prc_ptr).being_killed() && mid.thrd_mp.spec_index(thrd_ptr).being_killed() ==> result is ErrorThreadKilled
             &&& live && child_idx >= children.len() ==> result is ErrorInvalidChild
-            &&& live && child_idx < children.len() && krnl.ctn_mp.dom().contains(children[child_idx as int]) && krnl.ctn_mp.spec_index(children[child_idx as int]).being_killed() ==> result is ErrorContainerKilled
+            &&& live && child_idx < children.len() && mid.ctn_mp.dom().contains(children[child_idx as int]) && mid.ctn_mp.spec_index(children[child_idx as int]).being_killed() ==> result is ErrorContainerKilled
         }),
 {
-    let children = krnl.ctn_mp.spec_index(ctn_ptr).view().children.view();
-    kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); kernel_thread_projection_at(krnl, thrd_ptr); kernel_container_projection_at(krnl, ctn_ptr);
-    kernel_process_projection_at(krnl, prc_ptr);
-    if child_idx < children.len() && krnl.ctn_mp.dom().contains(children[child_idx as int]) { kernel_container_projection_at(krnl, children[child_idx as int]); }
+    let children = mid.ctn_mp.spec_index(ctn_ptr).view().children.view();
+    kernel_cpu_projection_at(pre, cpu_id); kernel_container_projection_at(pre, ctn_ptr); kernel_process_projection_at(pre, prc_ptr);
+    kernel_thread_projection_at(mid, thrd_ptr); kernel_container_projection_at(mid, ctn_ptr); kernel_process_projection_at(mid, prc_ptr);
+    if child_idx < children.len() && mid.ctn_mp.dom().contains(children[child_idx as int]) { kernel_container_projection_at(mid, children[child_idx as int]); }
 }
 
-/// The unlocked running unmarked cpu, container, process, and thread with no syscall in progress, whose container's
-/// live child at `child_idx` is `child_ptr`, are so on the projection, where the container kill succeeds.
+/// The running unmarked cpu and its container, held by the cpu since the container lock step at `mid`, and the unlocked
+/// live process and thread with no syscall in progress, whose container's live child at `child_idx` is `child_ptr`, are so
+/// on the projection of `mid`, where the container kill succeeds from the unlocked live container at entry `pre`.
 pub(crate) proof fn kill_container_enter_pre_from_k(
-    krnl: &KernelK, cpu_id: CpuId, child_idx: usize, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, child_ptr: RwLockContainerPtr,
+    pre: &KernelK, mid: &KernelK, cpu_id: CpuId, child_idx: usize, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
+    child_ptr: RwLockContainerPtr,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
         ({
-            let cpu = krnl.cpu_arr.spec_index(cpu_id).view();
-            let container = krnl.ctn_mp.spec_index(ctn_ptr);
-            let process = krnl.prc_mp.spec_index(prc_ptr);
-            let thread = krnl.thrd_mp.spec_index(thrd_ptr);
-            &&& !cpu.locked()
+            let cpu = pre.cpu_arr.spec_index(cpu_id).view();
             &&& cpu.view().view().state is Running
             &&& !cpu.being_killed()
             &&& cpu.view().view().owning_ctn == ctn_ptr
             &&& cpu.view().view().current_prc == Some(prc_ptr)
             &&& cpu.view().view().current_thrd == Some(thrd_ptr)
-            &&& krnl.ctn_mp.dom().contains(ctn_ptr)
-            &&& !container.locked()
+            &&& pre.ctn_mp.dom().contains(ctn_ptr)
+            &&& !pre.ctn_mp.spec_index(ctn_ptr).locked()
+            &&& !pre.ctn_mp.spec_index(ctn_ptr).being_killed()
+            &&& pre.prc_mp.dom().contains(prc_ptr)
+        }),
+        ({
+            let cpu = mid.cpu_arr.spec_index(cpu_id).view();
+            let container = mid.ctn_mp.spec_index(ctn_ptr);
+            let process = mid.prc_mp.spec_index(prc_ptr);
+            let thread = mid.thrd_mp.spec_index(thrd_ptr);
+            &&& cpu.wlocked_by_thread(cpu_id)
+            &&& cpu.view().view().state is Running
+            &&& !cpu.being_killed()
+            &&& cpu.view().view().owning_ctn == ctn_ptr
+            &&& cpu.view().view().current_prc == Some(prc_ptr)
+            &&& cpu.view().view().current_thrd == Some(thrd_ptr)
+            &&& mid.ctn_mp.dom().contains(ctn_ptr)
+            &&& container.wlocked_by_thread(cpu_id)
+            &&& container.write_owner_u() == Some(LockOwnerId::Some(process.view_rodata().view().depth))
             &&& !container.being_killed()
-            &&& krnl.prc_mp.dom().contains(prc_ptr)
+            &&& mid.prc_mp.dom().contains(prc_ptr)
             &&& !process.locked()
             &&& !process.being_killed()
-            &&& krnl.thrd_mp.dom().contains(thrd_ptr)
+            &&& mid.thrd_mp.dom().contains(thrd_ptr)
             &&& !thread.locked()
             &&& !thread.being_killed()
             &&& thread.view().syscall_progress.view() is None
@@ -85,27 +105,25 @@ pub(crate) proof fn kill_container_enter_pre_from_k(
             &&& thread.view().owning_prc == prc_ptr
             &&& child_idx < container.view().children.view().len()
             &&& container.view().children.view()[child_idx as int] == child_ptr
-            &&& krnl.ctn_mp.dom().contains(child_ptr)
-            &&& !krnl.ctn_mp.spec_index(child_ptr).being_killed()
-            &&& !krnl.ctn_mp.spec_index(child_ptr).locked()
+            &&& mid.ctn_mp.dom().contains(child_ptr)
+            &&& !mid.ctn_mp.spec_index(child_ptr).being_killed()
+            &&& !mid.ctn_mp.spec_index(child_ptr).locked()
         }),
     ensures
         ({
-            let u = kernel_k_to_kernel_u(*krnl);
+            let u = kernel_k_to_kernel_u(*mid);
             let cpu = u.cpu_arr[cpu_id as int];
             let container = u.ctn_mp[ctn_ptr];
             let process = u.prc_mp[prc_ptr];
             let thread = u.thrd_mp[thrd_ptr];
-            &&& cpu.lock_state is Unlocked
+            &&& cpu_and_container_held(u, cpu_id)
+            &&& cpu.op == mid.cpu_op.view().view()[cpu_id as int]
             &&& cpu.state is Running
             &&& !cpu.being_killed
             &&& cpu.owning_ctn == ctn_ptr
             &&& cpu.current_prc == Some(prc_ptr)
             &&& cpu.current_thrd == Some(thrd_ptr)
-            &&& u.ctn_mp.dom().contains(ctn_ptr)
-            &&& container.lock_state is Unlocked
             &&& !container.being_killed
-            &&& u.prc_mp.dom().contains(prc_ptr)
             &&& process.lock_state is Unlocked
             &&& !process.being_killed
             &&& u.thrd_mp.dom().contains(thrd_ptr)
@@ -119,16 +137,17 @@ pub(crate) proof fn kill_container_enter_pre_from_k(
             &&& u.ctn_mp.dom().contains(child_ptr)
             &&& !u.ctn_mp[child_ptr].being_killed
             &&& u.ctn_mp[child_ptr].lock_state is Unlocked
-            &&& process.depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth
+            &&& process.depth == mid.prc_mp.spec_index(prc_ptr).view_rodata().view().depth
         }),
-        kill_container_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, child_idx) is Success,
+        kill_container_syscall_result(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*mid), cpu_id, child_idx) is Success,
 {
-    kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); kernel_thread_projection_at(krnl, thrd_ptr); kernel_process_projection_at(krnl, prc_ptr);
-    kernel_container_projection_at(krnl, ctn_ptr); kernel_container_projection_at(krnl, child_ptr);
+    kernel_cpu_projection_at(pre, cpu_id); kernel_container_projection_at(pre, ctn_ptr); kernel_process_projection_at(pre, prc_ptr);
+    kernel_cpu_projection_at(mid, cpu_id); kernel_thread_projection_at(mid, thrd_ptr); kernel_process_projection_at(mid, prc_ptr);
+    kernel_container_projection_at(mid, ctn_ptr); kernel_container_projection_at(mid, child_ptr);
 }
 
-/// Write-locking the cpu, its container `ctn_ptr`, the process, and the thread, marking and write-locking the
-/// container's child `child_ptr` at `child_idx`, and recording the walk of the child is the enter step.
+/// Write-locking the process and the thread of the cpu, which holds itself and its container `ctn_ptr`, marking and
+/// write-locking the container's child `child_ptr` at `child_idx`, and recording the walk of the child is the enter step.
 pub(crate) proof fn kill_container_enter_step_from_u(
     pre: KernelU, locked: KernelU, marked: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, child_ptr: RwLockContainerPtr,
@@ -141,16 +160,13 @@ pub(crate) proof fn kill_container_enter_step_from_u(
             let container = pre.ctn_mp[ctn_ptr];
             let process = pre.prc_mp[prc_ptr];
             let thread = pre.thrd_mp[thrd_ptr];
-            &&& cpu.lock_state is Unlocked
+            &&& cpu_and_container_held(pre, cpu_id)
             &&& cpu.state is Running
             &&& !cpu.being_killed
             &&& cpu.owning_ctn == ctn_ptr
             &&& cpu.current_prc == Some(prc_ptr)
             &&& cpu.current_thrd == Some(thrd_ptr)
-            &&& pre.ctn_mp.dom().contains(ctn_ptr)
-            &&& container.lock_state is Unlocked
             &&& !container.being_killed
-            &&& pre.prc_mp.dom().contains(prc_ptr)
             &&& process.lock_state is Unlocked
             &&& !process.being_killed
             &&& pre.thrd_mp.dom().contains(thrd_ptr)
@@ -166,10 +182,7 @@ pub(crate) proof fn kill_container_enter_step_from_u(
             &&& pre.ctn_mp[child_ptr].lock_state is Unlocked
         }),
         locked == (KernelU {
-            cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..pre.cpu_arr[cpu_id as int] }),
-            ctn_mp: pre.ctn_mp.insert(ctn_ptr, ContainerU {
-                lock_state: LockStateU::WriteLocked { writer: cpu_id }, write_owner: Some(LockOwnerId::Some(pre.prc_mp[prc_ptr].depth)), ..pre.ctn_mp[ctn_ptr]
-            }),
+            cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: pre.cpu_arr[cpu_id as int].op, ..pre.cpu_arr[cpu_id as int] }),
             prc_mp: pre.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.prc_mp[prc_ptr] }),
             thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp[thrd_ptr] }),
             ..pre
@@ -186,19 +199,75 @@ pub(crate) proof fn kill_container_enter_step_from_u(
         kill_container_enter_step(pre, post, cpu_id, child_idx),
 {
     reveal(kill_container_enter_step_pre); reveal(kill_container_enter_step);
+    assert_seqs_equal!(locked.cpu_arr, pre.cpu_arr);
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU {
         lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: kill_container_progress(child_ptr, ContainerKillStage::Walk), ..pre.thrd_mp[thrd_ptr]
     }));
 }
 
-/// The one step pushed since `before` is the partial trace of the container kill after entering.
-pub(crate) proof fn kill_container_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize)
+/// The container lock step from `pre` to `locked` and the enter step from `mid` to `post`, pushed since `before`: the enter
+/// step alone is the partial trace of the container kill after entering, from `mid`.
+pub(crate) proof fn kill_container_trace_enter_step(
+    steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, locked: KernelU, mid: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize,
+)
     requires
-        steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
-        kill_container_enter_step_pre(pre, cpu_id, child_idx),
-        kill_container_enter_step(pre, post, cpu_id, child_idx),
-    ensures kill_partial_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, KillCall::Container { child_idx }),
+        steps.view() == before.push(KernelStep { old_u: pre, new_u: locked }).push(KernelStep { old_u: mid, new_u: post }),
+        container_lock_step_pre(pre, cpu_id),
+        container_lock_step(pre, locked, cpu_id),
+        kill_container_enter_step_pre(mid, cpu_id, child_idx),
+        kill_container_enter_step(mid, post, cpu_id, child_idx),
+    ensures
+        kill_partial_trace(steps.view().subrange(before.len() + 1int, steps.view().len() as int), mid, cpu_id, KillCall::Container { child_idx }),
+        steps.view()[before.len() as int] == (KernelStep { old_u: pre, new_u: locked }),
+        steps.view()[before.len() + 1int].old_u == mid,
 { reveal(kill_partial_trace); reveal(kill_container_partial_trace); }
+
+/// The container lock step from `pre` to `locked` and the release step from `mid` to `post`, pushed since `before`, are the
+/// complete trace of a container kill rejected after its container lock; its second section starts from `mid`.
+pub(crate) proof fn kill_container_trace_release(
+    steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, locked: KernelU, mid: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize, ret: RetValueType,
+)
+    requires
+        steps.view() == before.push(KernelStep { old_u: pre, new_u: locked }).push(KernelStep { old_u: mid, new_u: post }),
+        !(ret is CpuIdle || ret is ErrorContainerLockOrderConflict || ret is Success),
+        ret is ErrorContainerKilled ==> !pre.ctn_mp.spec_index(pre.cpu_arr.spec_index(cpu_id as int).owning_ctn).being_killed,
+        container_lock_step_pre(pre, cpu_id),
+        container_lock_step(pre, locked, cpu_id),
+        container_release_step_pre(mid, cpu_id),
+        container_release_step(mid, post, cpu_id),
+    ensures
+        kill_container_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, child_idx, ret),
+        second_section_state(steps.view().subrange(before.len() as int, steps.view().len() as int), pre) == mid,
+{ reveal(kill_container_syscall_trace); }
+
+/// The container lock step from `pre` to `locked` at index `n` of `entered` and the trace from entering that starts at
+/// `n + 1` of `steps`, an extension of `entered`, from `mid`, are the complete trace of a container kill; its second section starts
+/// from `mid`.
+pub(crate) proof fn kill_container_trace_from_entered(
+    entered: Seq<KernelStep>, steps: Seq<KernelStep>, n: int, pre: KernelU, locked: KernelU, mid: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize,
+)
+    requires
+        0 <= n,
+        n + 2 <= entered.len(),
+        entered[n] == (KernelStep { old_u: pre, new_u: locked }),
+        entered[n + 1].old_u == mid,
+        container_lock_step_pre(pre, cpu_id),
+        container_lock_step(pre, locked, cpu_id),
+        forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, entered) ==> #[trigger] kernel_steps_prefix_unchanged(base, steps),
+        kill_container_entered_trace(steps.subrange(n + 1, steps.len() as int), mid, post, cpu_id, child_idx),
+    ensures
+        kill_container_syscall_trace(steps.subrange(n, steps.len() as int), pre, post, cpu_id, child_idx, RetValueType::Success),
+        second_section_state(steps.subrange(n, steps.len() as int), pre) == mid,
+{
+    assert(kernel_steps_prefix_unchanged(entered, entered)) by { reveal(kernel_steps_prefix_unchanged); assert(entered.subrange(0, entered.len() as int) =~= entered); };
+    assert(kernel_steps_prefix_unchanged(entered, steps));
+    reveal(kernel_steps_prefix_unchanged);
+    assert(steps.subrange(0, entered.len() as int)[n] == entered[n]);
+    assert(steps.subrange(0, entered.len() as int)[n + 1] == entered[n + 1]);
+    reveal(kill_container_syscall_trace); reveal(kill_container_entered_trace);
+    let trace = steps.subrange(n, steps.len() as int);
+    assert(trace.subrange(1, trace.len() as int) =~= steps.subrange(n + 1, steps.len() as int));
+}
 
 /// The unlocked and unmarked container `child_ptr` on `krnl` is an unlocked and unmarked container on the projection.
 pub(crate) proof fn kill_container_mark_child_pre_from_k(krnl: &KernelK, child_ptr: RwLockContainerPtr)
@@ -358,7 +427,7 @@ pub(crate) proof fn kill_container_exit_step_from_u(
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..pre.thrd_mp[thrd_ptr] }));
 }
 
-/// The exit step pushed after the partial trace of the container kill that starts at `start` completes its trace.
+/// The exit step pushed after the partial trace of the container kill that starts at `start` completes its trace from entering.
 pub(crate) proof fn kill_container_trace_exit_step(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize,
 )
@@ -368,15 +437,19 @@ pub(crate) proof fn kill_container_trace_exit_step(
         steps.view() == before.push(KernelStep { old_u: finish_pre, new_u: post }),
         kill_container_exit_step_pre(finish_pre, cpu_id),
         kill_container_exit_step(finish_pre, post, cpu_id),
-    ensures kill_container_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, child_idx, true),
+    ensures kill_container_entered_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, child_idx),
 {
-    reveal(kill_partial_trace); reveal(kill_container_partial_trace); reveal(kill_container_syscall_trace);
+    reveal(kill_partial_trace); reveal(kill_container_partial_trace); reveal(kill_container_entered_trace);
     assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int).push(KernelStep { old_u: finish_pre, new_u: post }));
 }
 
-/// A rejected container kill records no step.
-pub(crate) proof fn kill_container_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, child_idx: usize)
-    requires trace.len() == 0,
-    ensures kill_container_syscall_trace(trace, pre, pre, cpu_id, child_idx, false),
+/// A container kill rejected at the cpu or the container lock records no step.
+pub(crate) proof fn kill_container_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, child_idx: usize, ret: RetValueType)
+    requires
+        trace.len() == 0,
+        ret is CpuIdle || ret is ErrorContainerLockOrderConflict || (ret is ErrorContainerKilled && pre.ctn_mp.spec_index(pre.cpu_arr.spec_index(cpu_id as int).owning_ctn).being_killed),
+    ensures
+        kill_container_syscall_trace(trace, pre, pre, cpu_id, child_idx, ret),
+        second_section_state(trace, pre) == pre,
 { reveal(kill_container_syscall_trace); }
 } // verus!

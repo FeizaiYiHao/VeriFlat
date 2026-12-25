@@ -299,6 +299,7 @@ pub(super) proof fn ipc_endpoint_exit_step_pre_from_k(
             let container = krnl.thrd_mp.spec_index(receiver).view().owning_ctn;
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& cpu.locking_thread() is Write
+            &&& cpu.locking_thread()->Write_thrd_id == cpu_id
             &&& cpu.view().view().current_prc == Some(prc_ptr)
             &&& cpu.view().view().current_thrd == Some(thrd_ptr)
             &&& krnl.prc_mp.dom().contains(prc_ptr)
@@ -427,7 +428,7 @@ pub(super) proof fn ipc_endpoint_exit_step_pre_from_u(pre: KernelU, cpu_id: CpuI
             let cpu = pre.cpu_arr[cpu_id as int];
             let thread = pre.thrd_mp[thrd_ptr];
             &&& index_valid(NUM_CPUS, cpu_id)
-            &&& cpu.lock_state is WriteLocked
+            &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& cpu.current_prc == Some(prc_ptr)
             &&& cpu.current_thrd == Some(thrd_ptr)
             &&& pre.prc_mp.dom().contains(prc_ptr)

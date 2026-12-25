@@ -1057,15 +1057,15 @@ pub open spec fn share_4k_objects(u: KernelU, cpu_id: CpuId) -> Share4kObjects {
     }
 }
 
-/// The cpu and its running thread are write-locked while the thread records a share, and so is the peer of a
-/// pages rendezvous, which is in transit with the running thread; a caller share names a present recorded caller.
+/// The cpu is write-locked by itself and its running thread is write-locked while the thread records a share, as is the peer
+/// of a pages rendezvous, which is in transit with the running thread; a caller share names a present recorded caller.
 pub open spec fn share_4k_locked(u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = u.cpu_arr.spec_index(cpu_id as int);
     let thrd_ptr = cpu.current_thrd->Some_0;
     let thread = u.thrd_mp.spec_index(thrd_ptr);
     let origin = thread.syscall_progress->Some_0->Share4k_origin;
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_thrd is Some
     &&& u.thrd_mp.dom().contains(thrd_ptr)
     &&& thread.lock_state is WriteLocked
@@ -1721,7 +1721,8 @@ pub open spec fn kernel_u_trap_return_step(old_u: KernelU, new_u: KernelU, cpu_i
     new_u == (KernelU { cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { op: CpuOpState::User, ..old_u.cpu_arr.spec_index(cpu_id as int) }), ..old_u })
 }
 
-/// Cpu `cpu_id` runs a thread on its trap path and a killer marked it, so `restore_frame` can divert it to its idle loop.
+/// Cpu `cpu_id` runs a thread on its trap path and a killer marked it, so `restore_frame`, or the return of a step that found
+/// the mark, can send it to its idle loop.
 #[verifier::opaque]
 pub open spec fn kernel_u_trap_divert_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);

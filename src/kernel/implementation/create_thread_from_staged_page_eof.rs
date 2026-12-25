@@ -37,6 +37,7 @@ pub(super) open spec fn create_thread_from_staged_page_eof_transition_framing(
             &&& post.ctn_mp.spec_index(c).view() == pre.ctn_mp.spec_index(c).view()
             &&& post.ctn_mp.spec_index(c).view_rodata() == pre.ctn_mp.spec_index(c).view_rodata()
             &&& post.ctn_mp.spec_index(c).locking_thread() == pre.ctn_mp.spec_index(c).locking_thread()
+            &&& post.ctn_mp.spec_index(c).control() == pre.ctn_mp.spec_index(c).control()
             &&& post.ctn_mp.spec_index(c).being_killed() == pre.ctn_mp.spec_index(c).being_killed()
             &&& post.ctn_mp.spec_index(c).killer_info() == pre.ctn_mp.spec_index(c).killer_info()
             &&& post.ctn_mp.spec_index(c).view_ghost() == (ContainerGhost { subtree_set: pre_ghost.subtree_set, owned_prcs: pre_ghost.owned_prcs,
@@ -560,6 +561,7 @@ proof fn create_thread_from_staged_page_eof_process_management_inv(
     create_thread_from_staged_page_eof_container_process_marks(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr);
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
     assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
+    cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
 }
 
 pub(super) proof fn create_thread_from_staged_page_eof_inv(
