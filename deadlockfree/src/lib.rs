@@ -45,7 +45,8 @@
 //!   releases it.
 //! - (f) Interrupts are delivered: the maskable IPIs of (d) and the wake IPI of `ipi_wake` (`src/cpu/cpu_ipi.rs`) reach
 //!   their targets.
-//! - (g) `halt_until_ipi` (`src/cpu/cpu_ipi.rs`) halts the cpu and returns on an IPI.
+//! - (g) The trap layer's halt (`veriflat_halt_until_ipi` in `boot/kernel/src/platform.rs`, called only by the idle loop
+//!   and the Off wait between kernel steps; no verified code halts) returns on an IPI.
 //!
 //! # 3. Argued
 //!
@@ -166,8 +167,8 @@
 //!   (`has_kill_state_rlock_unless_killed` in `locked_points_to.rs`; wrapper `rlock_cpu_set_unless_killed`) returns as
 //!   soon as it sees the mark and requires `lock_id_acyclic` only when the object is unmarked, like
 //!   `wlock_unless_killed`; a reader stopped by a writer's pending bit is a same-want edge, as for plain readers.
-//! - A halting cpu holds no lock: `halt_until_ipi` requires `no_locks_held` (**Verified**), so no cpu waits on it; the
-//!   halt itself is TCB (g).
+//! - A halting cpu holds no lock: the trap layer halts only between kernel steps, after the step's last release, so no
+//!   cpu waits on it (glue, TCB); the halt itself is TCB (g).
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;
