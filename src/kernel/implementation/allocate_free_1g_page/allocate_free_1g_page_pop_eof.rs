@@ -334,8 +334,6 @@ proof fn pop_stage_1g_page_eof_global_pool(pre: KernelK, post: KernelK, allocato
 
 proof fn pop_stage_1g_page_eof_cpu_cache(pre: KernelK, post: KernelK, allocator: RwLockPageAllocatorPtr, thread: RwLockThreadPtr, container: RwLockContainerPtr, page: PagePtr, node: usize)
     requires
-        allocator_objects_wf(pre.allc_1g_mp),
-        allocator_objects_wf(post.allc_1g_mp),
         allocator_free_page_ptrs_wf(pre.allc_1g_mp),
         allocator_1g_free_lists_wf(pre.allc_1g_mp, pre.pg_arr),
         pop_stage_1g_page_eof_transition_framing(pre, post, allocator, thread, container, page, node),

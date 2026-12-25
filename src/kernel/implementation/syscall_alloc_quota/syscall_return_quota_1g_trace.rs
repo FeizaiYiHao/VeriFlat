@@ -65,11 +65,15 @@ pub(super) proof fn return_quota_1g_step_from_u(pre: KernelU, post: KernelU, cpu
     ensures
         return_quota_1g_step_pre(pre, cpu_id, return_amount),
         return_quota_1g_step(pre, post, cpu_id, return_amount),
-{ kernel_u_process2container_quota_moved_implies_sized_quota_moved(cpu_and_container_unlocked(pre, cpu_id), post, cpu_id, prc_ptr, ctn_ptr, return_amount as int, PageSize::SZ1g); reveal(return_quota_1g_step_pre); }
+{
+    kernel_u_process2container_quota_moved_implies_sized_quota_moved(cpu_and_container_unlocked(pre, cpu_id), post, cpu_id, prc_ptr, ctn_ptr, return_amount as int, PageSize::SZ1g);
+    reveal(return_quota_1g_step_pre);
+}
 
 /// The container lock step from `pre` to `locked` and the second step from `mid` to `post`, pushed since `before`, are the
 /// complete trace of a call that passed the container lock; its second section starts from `mid`.
-pub(super) proof fn return_quota_1g_trace_steps(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, locked: KernelU, mid: KernelU, post: KernelU, cpu_id: CpuId, return_amount: usize, ret: RetValueType)
+pub(super) proof fn return_quota_1g_trace_steps(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU,
+    locked: KernelU, mid: KernelU, post: KernelU, cpu_id: CpuId, return_amount: usize, ret: RetValueType)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: locked }).push(KernelStep { old_u: mid, new_u: post }),
         !(ret is CpuIdle || ret is ErrorContainerKilled || ret is ErrorContainerLockOrderConflict),

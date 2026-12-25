@@ -94,7 +94,8 @@ verus! {
             if container.zombie {
                 release_container_and_cpu_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, Tracked(container_lock_perm), Tracked(cpu_lock_perm), Ghost(None));
                 proof {
-                    return_quota_1g_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, return_amount, RetValueType::ErrorContainerZombie);
+                    return_quota_1g_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u,
+                        kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, return_amount, RetValueType::ErrorContainerZombie);
                     return_quota_1g_result_from_k(&*old(krnl), &mid, cpu_id, return_amount, RetValueType::ErrorContainerZombie);
                 }
                 return RetValueType::ErrorContainerZombie;
@@ -107,7 +108,8 @@ verus! {
             if process_res.is_none() {
                 release_container_and_cpu_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, Tracked(container_lock_perm), Tracked(cpu_lock_perm), Ghost(Some(prc_ptr)));
                 proof {
-                    return_quota_1g_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, return_amount, RetValueType::ErrorProcessKilled);
+                    return_quota_1g_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u,
+                        kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, return_amount, RetValueType::ErrorProcessKilled);
                     return_quota_1g_result_from_k(&*old(krnl), &mid, cpu_id, return_amount, RetValueType::ErrorProcessKilled);
                 }
                 return RetValueType::ErrorProcessKilled;
@@ -127,7 +129,8 @@ verus! {
                     assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
                     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
                     steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
-                    return_quota_1g_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, return_amount, RetValueType::ErrorNoQuota);
+                    return_quota_1g_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u,
+                        kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, return_amount, RetValueType::ErrorNoQuota);
                     return_quota_1g_result_from_k(&*old(krnl), &mid, cpu_id, return_amount, RetValueType::ErrorNoQuota);
                 }
                 return RetValueType::ErrorNoQuota;
@@ -142,7 +145,8 @@ verus! {
             }
             commit_return_quota_1g(krnl, Tracked(lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, prc_ptr, alloc_ptr_1g, return_amount, Tracked(cpu_lock_perm), Tracked(container_lock_perm), Tracked(quota_lock_perm), Tracked(process_lock_perm));
             proof {
-                return_quota_1g_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, return_amount, RetValueType::Success);
+                return_quota_1g_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u,
+                    kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, return_amount, RetValueType::Success);
             }
             return RetValueType::Success;
         }

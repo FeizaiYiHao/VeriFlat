@@ -90,7 +90,8 @@ pub proof fn page_invariant_fields_unchanged_implies_memory_management_inv_prese
     ensures
         forall|pre: KernelK, post: KernelK|
             #![trigger pre.memory_management_inv(), post.memory_management_inv()]
-            pre.memory_management_inv() && container_objects_wf(pre.ctn_mp) && pagetable_lower_wf(pre.pt_mp, pre.pt_lower.view()) && iommu_table_objects_wf(pre.it_mp) && page_invariant_fields_unchanged(pre.pg_arr, post.pg_arr) && {
+            pre.memory_management_inv() && container_objects_wf(pre.ctn_mp) && pagetable_lower_wf(pre.pt_mp, pre.pt_lower.view())
+                && iommu_table_objects_wf(pre.it_mp) && page_invariant_fields_unchanged(pre.pg_arr, post.pg_arr) && {
                 &&& post.pci_bars.view() == pre.pci_bars.view()
                 &&& post.pt_mp == pre.pt_mp
                 &&& post.pt_lower == pre.pt_lower
@@ -108,8 +109,9 @@ pub proof fn page_invariant_fields_unchanged_implies_memory_management_inv_prese
             } ==> post.memory_management_inv(),
 {
     assert forall|pre: KernelK, post: KernelK| #![auto]
-        pre.memory_management_inv() && container_objects_wf(pre.ctn_mp) && pagetable_lower_wf(pre.pt_mp, pre.pt_lower.view()) && iommu_table_objects_wf(pre.it_mp) && page_invariant_fields_unchanged(pre.pg_arr, post.pg_arr) && {
-                &&& post.pci_bars.view() == pre.pci_bars.view()
+        pre.memory_management_inv() && container_objects_wf(pre.ctn_mp) && pagetable_lower_wf(pre.pt_mp, pre.pt_lower.view())
+            && iommu_table_objects_wf(pre.it_mp) && page_invariant_fields_unchanged(pre.pg_arr, post.pg_arr) && {
+            &&& post.pci_bars.view() == pre.pci_bars.view()
             &&& post.pt_mp == pre.pt_mp
             &&& post.pt_lower == pre.pt_lower
             &&& post.it_mp == pre.it_mp

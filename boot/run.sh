@@ -21,6 +21,19 @@
 # `+invtsc` makes the TSC rate known to QEMU, which then reports it in the hypervisor leaf 4000_0010H.
 # NVME_BLOCK_SIZE=4096 (default 512) formats the emulated NVMe namespace with that logical block size.
 # `-append fp_save=xsaveopt` (test only) makes every CPU save the extended registers with `xsaveopt` even where `xsavec` exists.
+#
+# The result: QEMU's exit status alone does not pass a boot. After status 1, tools/check-dom0-log.sh checks the guest log against
+# the plan dom0 logs first (every syscall and named check of boot/dom0/src/main.rs): each planned name reports `ok` once or
+# `skipped` once, the skipped names are exactly those this configuration cannot run (below), no line reports an error (a kernel or
+# dom0 ERROR line, a panic, a wait that timed out), and the kernel counts at least the zombie threads dom0 says it produced.
+# The names to skip follow from the configuration, unless EXPECT_SKIP="name ..." gives them: the 2M BAR syscalls and io_high_bar
+# without an `ivshmem` device among the arguments; the six 1G syscalls with VERIFLAT_BOOT_1G_BLOCKS=0, with `-pdpe1gb` among the
+# arguments, or under KVM on a host CPU without pdpe1gb; orphan_pull and kill_stress with NO_TIMER=1.
+# Exit status: 1 when the boot passed; QEMU's status when it is not 1 (3: dom0 failed, 9: kernel panic); 2 when a build check
+# fails; 124 when the boot runs longer than BOOT_TIMEOUT seconds (default 900); 6 when QEMU exited with 1 but the log check failed.
+# BOOT_LOG=path keeps the guest log there; otherwise it goes to a temporary file, kept (and named) only when the boot fails.
+# boot/run-all.sh boots every variant (SMP 4 twice, SMP 16, the high BAR, fp_save=xsaveopt, a CPU without xsavec, one without
+# pdpe1gb, and the known-failing no-timer kernel) and checks that each variant took effect.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -37,8 +50,21 @@ tools/check-dom0-fp-scope.sh "$OUT/dom0"
 [ -f "$OUT/nvme.img" ] || qemu-img create -q -f raw "$OUT/nvme.img" 64M
 
 JUMBO=$(mktemp --suffix=.veriflat-jumbo)
-trap 'rm -f "$JUMBO"' EXIT
+LOG=${BOOT_LOG:-$(mktemp --suffix=.veriflat-boot.log)}
+KEEP_LOG=${BOOT_LOG:+1}
+trap 'rm -f "$JUMBO"; [ -n "$KEEP_LOG" ] || rm -f "$LOG"' EXIT
 cat "$OUT/kernel" "$OUT/dom0" > "$JUMBO"
+
+if [ -n "${EXPECT_SKIP+set}" ]; then
+    SKIP=($EXPECT_SKIP)
+else
+    SKIP=()
+    [[ " $* " == *ivshmem* ]] || SKIP+=(map_pci_bar_2m unmap_pci_bar_2m io_high_bar)
+    if [ "${VERIFLAT_BOOT_1G_BLOCKS:-1}" = 0 ] || [[ " $* " == *-pdpe1gb* ]] || { [ -w /dev/kvm ] && ! grep -qw pdpe1gb /proc/cpuinfo; }; then
+        SKIP+=(alloc_quota_1g alloc_thread_quota_1g return_quota_1g return_thread_quota_1g mmap_1g unmap_1g)
+    fi
+    [ -z "${NO_TIMER:-}" ] || SKIP+=(orphan_pull kill_stress)
+fi
 
 if [ -w /dev/kvm ]; then
     ACCEL=(-enable-kvm -cpu host,+invtsc -machine q35,kernel_irqchip=split)
@@ -47,11 +73,26 @@ else
     ACCEL=(-cpu max,+pcid -machine q35)
 fi
 
-qemu-system-x86_64 "${ACCEL[@]}" -smp ${SMP:-4} -m 2304 \
+set +e
+timeout --foreground "${BOOT_TIMEOUT:-900}" qemu-system-x86_64 "${ACCEL[@]}" -smp ${SMP:-4} -m 2304 \
     -kernel "$OUT/aloader" -initrd "$JUMBO" \
     -nographic -serial mon:stdio \
     -device isa-debug-exit,iobase=0xf4,iosize=0x04 \
     -device intel-iommu,aw-bits=48,intremap=on -device edu,dma_mask=0xffffffffffff -nic none \
     -device pcie-root-port,id=rp1,chassis=1 \
     -drive file="$OUT/nvme.img",if=none,id=nvm,format=raw -device nvme,drive=nvm,serial=veriflat0,bus=rp1,logical_block_size=${NVME_BLOCK_SIZE:-512},physical_block_size=${NVME_BLOCK_SIZE:-512} \
-    -no-reboot "$@"
+    -no-reboot "$@" | tee "$LOG"
+STATUS=${PIPESTATUS[0]}
+set -e
+if [ "$STATUS" != 1 ]; then
+    [ "$STATUS" != 124 ] || echo "boot/run.sh: the boot timed out after ${BOOT_TIMEOUT:-900} s" >&2
+    KEEP_LOG=1
+    echo "boot/run.sh: QEMU exited with status $STATUS; guest log $LOG" >&2
+    exit "$STATUS"
+fi
+if ! tools/check-dom0-log.sh "$LOG" "${SKIP[@]}"; then
+    KEEP_LOG=1
+    echo "boot/run.sh: the guest log check failed; guest log $LOG" >&2
+    exit 6
+fi
+exit 1

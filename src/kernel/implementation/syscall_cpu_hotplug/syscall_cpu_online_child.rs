@@ -107,14 +107,16 @@ pub fn syscall_cpu_online_child(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut 
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, caller_ptr);
-            cpu_online_child_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, target_cpu_id, result);
+            cpu_online_child_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u,
+                kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, target_cpu_id, result);
             cpu_online_child_result_from_k(&*old(krnl), &mid, cpu_id, child_idx, target_cpu_id, result);
         }
         return result;
     }
     let ret = cpu_online_child_locked(krnl, Tracked(lctx), Tracked(steps), cpu_id, child_idx, target_cpu_id, caller_ptr, Tracked(cpu_lock_perm), Tracked(container_lock_perm), Ghost(*old(krnl)));
     proof {
-        cpu_online_child_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, target_cpu_id, ret);
+        cpu_online_child_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)),
+            locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, target_cpu_id, ret);
     }
     ret
 }

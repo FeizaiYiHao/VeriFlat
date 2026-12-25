@@ -84,7 +84,11 @@ pub(super) fn iommu_unmap_4k_unlock_and_exit(
     proof { held_cpu_projected_writer(&*krnl, &*lctx, cpu_id); }
     let ghost exit_before = steps.view();
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(None), Tracked(&*lctx), Tracked(&thread_perm));
-    proof { assert(!krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); }; }
+    proof {
+        assert(!krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()) by {
+            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
+        };
+    }
     krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_perm));
     krnl.wunlock_iommu_table(iommu_table, Tracked(&mut *lctx), Tracked(iommu_table_perm));
     krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_perm));

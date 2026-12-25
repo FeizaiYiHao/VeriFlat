@@ -53,6 +53,12 @@ const VA_FP_NMI: usize = 0xce_0000_0000;
 const VA_FP_FAULT: usize = 0xcd_0000_0000;
 /// map / unmap rounds of the remote-flush test while an FP thread spins on another CPU.
 const NMI_ROUNDS: usize = 64;
+/// The 4K quota the NMI test container's root thread needs: one for the spinner's thread page; two for the L2 and L1 pages that the
+/// first `mmap_4k` of `VA_FP_NMI` installs and that stay (the L3 page of L4 index 1 exists already: dom0's image, which every child
+/// process maps, lies in the same 512 GiB); and the four that `mmap_4k` requires for one page, of which it spends one, the page, which
+/// the `unmap_4k` of every round refunds to the thread. So the thread holds 7, 6, 3 after the first map, 4 after each unmap, and
+/// every map finds the four it checks for.
+const NMI_ROOT_QUOTA: usize = 7;
 /// The FP root's descriptor for the pager endpoint of its page-fault tests.
 const FAULT_ENDPOINT: usize = 3;
 /// The page-fault cases: the fault of an FP worker handed to a waiting pager or queued until one accepts it, while another FP thread
@@ -665,8 +671,7 @@ fn wait_spinning(what: &str, done: impl Fn() -> bool) {
 /// `NMI_ROUNDS` times; the spinner's CPU holds the process's page table, so every unmap flushes that CPU's TLB with an NMI, and after
 /// each the root waits for one more round of the spinner's checks. Counts the rounds in `NMI_REMOTE`.
 extern "C" fn nmi_root() -> ! {
-    // The spinner's page, three page-table pages, and one page per round.
-    fund(1 + 3 + NMI_ROUNDS);
+    fund(NMI_ROOT_QUOTA);
     let cpu = ok(NR_RECEIVE_CPU, unsafe { sys_receive_cpu(0) });
     if cpu != NMI_SECOND_CPU.load(Ordering::SeqCst) {
         log::error!("self-test: fp receive_cpu returned CPU {}, expected {}", cpu, NMI_SECOND_CPU.load(Ordering::SeqCst));
@@ -702,7 +707,9 @@ fn test_fp_nmi() -> (usize, usize) {
     let (image, pages) = image_range();
     let second = if current_cpu() == 2 { 1 } else { 2 };
     NMI_SECOND_CPU.store(second, Ordering::SeqCst);
-    let funding = CONTAINER_PROCESS_QUOTA + 4 + NMI_ROUNDS + 4;
+    // The root process's own quota, and the pool from which the root thread takes its `NMI_ROOT_QUOTA` (nothing else in the
+    // container draws 4K quota).
+    let funding = CONTAINER_PROCESS_QUOTA + NMI_ROOT_QUOTA;
     prepare_container(funding);
     wait_off(second);
     let ret = unsafe { sys_new_container_with_endpoint(image, pages, funding, CONTAINER_PROCESS_QUOTA, FP_CPU, FP_ENDPOINT, entry(nmi_root), fp_stack(1), false) };
@@ -1519,9 +1526,9 @@ pub(crate) fn test_fp() {
     fund(1);
     ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(FP_ENDPOINT) });
     test_fp_flag();
-    log::info!("self-test: fp_flag ok (new_thread, new_thread_with_endpoint and the four new_process syscalls start an FP thread in the initial configuration that keeps its content; every creation syscall refuses r15 bits other than bit 0)");
+    checked!("fp_flag", "new_thread, new_thread_with_endpoint and the four new_process syscalls start an FP thread in the initial configuration that keeps its content; every creation syscall refuses r15 bits other than bit 0");
     let (second, remote) = test_fp_nmi();
-    log::info!("self-test: fp_nmi ok (an FP thread spinning in user mode on CPU {} kept its content across {} of {} unmaps of a page of its process on CPU {}, each flushing CPU {}'s TLB with an NMI)",
+    checked!("fp_nmi", "an FP thread spinning in user mode on CPU {} kept its content across {} of {} unmaps of a page of its process on CPU {}, each flushing CPU {}'s TLB with an NMI",
         second, remote, NMI_ROUNDS, FP_CPU, second);
 
     let (image, pages) = image_range();
@@ -1534,13 +1541,13 @@ pub(crate) fn test_fp() {
     let killed_root = ret.rsi;
     ok(NR_CPU_ONLINE_CHILD, unsafe { sys_cpu_online_child(0, FP_CPU) });
     wait_yield("the FP initial-state test", || STAGE.load(Ordering::SeqCst) >= 1);
-    log::info!("self-test: fp_initial_state ok (the FP root of new_container_with_endpoint and three new FP threads start in the initial configuration, two of them switched in right after an FP thread dirtied CPU {})", FP_CPU);
-    log::info!("self-test: fp_exit ok (two FP threads exited; the FP thread switched in next kept its content)");
+    checked!("fp_initial_state", "the FP root of new_container_with_endpoint and three new FP threads start in the initial configuration, two of them switched in right after an FP thread dirtied CPU {}", FP_CPU);
+    checked!("fp_exit", "two FP threads exited; the FP thread switched in next kept its content");
     wait_yield("the FP switch test", || STAGE.load(Ordering::SeqCst) >= 2);
-    log::info!("self-test: fp_switch ok (two FP threads with different x87, SSE and AVX{} contents and a thread without floating point took turns on CPU {} by yields and timer preemption: {} preemptions seen)",
+    checked!("fp_switch", "two FP threads with different x87, SSE and AVX{} contents and a thread without floating point took turns on CPU {} by yields and timer preemption: {} preemptions seen",
         if avx512 { ", AVX-512" } else { "" }, FP_CPU, PREEMPTIONS.load(Ordering::SeqCst));
     wait_yield("the FP IPC test", || STAGE.load(Ordering::SeqCst) >= 3);
-    log::info!("self-test: fp_ipc ok ({} blocking send / receive pairs and {} call / reply round trips between FP threads, {} calls from a thread without floating point to the FP server)", IPC_ROUNDS, CALL_ROUNDS, PLAIN_CALLS);
+    checked!("fp_ipc", "{} blocking send / receive pairs and {} call / reply round trips between FP threads, {} calls from a thread without floating point to the FP server", IPC_ROUNDS, CALL_ROUNDS, PLAIN_CALLS);
     wait_yield("an FP thread to run before its CPU goes Off", || OFFLINE_READY.load(Ordering::SeqCst));
     let start = unsafe { core::arch::x86_64::_rdtsc() };
     loop {
@@ -1557,21 +1564,21 @@ pub(crate) fn test_fp() {
     ok(NR_CPU_ONLINE_CHILD, ret);
     OFFLINE_BACK.store(true, Ordering::SeqCst);
     wait_yield("the FP offline test", || STAGE.load(Ordering::SeqCst) >= 4);
-    log::info!("self-test: fp_offline ok (CPU {} went Off while it ran one of two yielding FP threads and came back online; both kept their contents)", FP_CPU);
+    checked!("fp_offline", "CPU {} went Off while it ran one of two yielding FP threads and came back online; both kept their contents", FP_CPU);
     wait_yield("the FP flag probes", || STAGE.load(Ordering::SeqCst) >= 5);
-    log::info!("self-test: fp_no_flag ok (SSE, AVX, x87, xsave64{} instructions stop a thread created without floating point; an FP thread that raises #XM ends)", if avx512 { " and AVX-512" } else { "" });
+    checked!("fp_no_flag", "SSE, AVX, x87, xsave64{} instructions stop a thread created without floating point; an FP thread that raises #XM ends", if avx512 { " and AVX-512" } else { "" });
     wait_yield("the FP kill of a parked thread", || STAGE.load(Ordering::SeqCst) >= 6);
     let (killed, next) = (KILLED_PAGE.load(Ordering::SeqCst), NEXT_PAGE.load(Ordering::SeqCst));
-    log::info!("self-test: fp_kill_parked ok (an FP thread blocked in a child process killed; the next new FP thread, on page {:#x} ({} the killed thread's page {:#x}), started in the initial configuration)",
+    checked!("fp_kill_parked", "an FP thread blocked in a child process killed; the next new FP thread, on page {:#x} ({} the killed thread's page {:#x}), started in the initial configuration",
         next, if next == killed { "reusing" } else { "not" }, killed);
     wait_yield("the FP page-fault tests", || STAGE.load(Ordering::SeqCst) >= 7);
-    log::info!("self-test: fp_page_fault ok (page faults of FP threads {}, {}, {} and {}: each faulting thread resumed with its content, the FP pagers and the FP thread that ran while a fault was queued kept theirs, and the pagers without floating point saw no FP content)",
+    checked!("fp_page_fault", "page faults of FP threads {}, {}, {} and {}: each faulting thread resumed with its content, the FP pagers and the FP thread that ran while a fault was queued kept theirs, and the pagers without floating point saw no FP content",
         FAULT_CASE_NAMES[0], FAULT_CASE_NAMES[1], FAULT_CASE_NAMES[2], FAULT_CASE_NAMES[3]);
     wait_yield("the FP fault-exit tests", || STAGE.load(Ordering::SeqCst) >= 8);
-    log::info!("self-test: fp_fault_exit ok (FP threads ended by {}, {}, {}, {} and {}; the thread without floating point that ran first after each saw no FP content, and a new FP thread started in the initial configuration)",
+    checked!("fp_fault_exit", "FP threads ended by {}, {}, {}, {} and {}; the thread without floating point that ran first after each saw no FP content, and a new FP thread started in the initial configuration",
         END_NAMES[0], END_NAMES[1], END_NAMES[2], END_NAMES[3], END_NAMES[4]);
     wait_yield("the FP block tests", || STAGE.load(Ordering::SeqCst) >= 9);
-    log::info!("self-test: fp_block ok (an FP thread {} and an FP thread {}: the thread without floating point that ran next saw no FP content, and each FP thread, woken by a send or resumed by that thread as its pager, kept its content)",
+    checked!("fp_block", "an FP thread {} and an FP thread {}: the thread without floating point that ran next saw no FP content, and each FP thread, woken by a send or resumed by that thread as its pager, kept its content",
         BLOCK_NAMES[0], BLOCK_NAMES[1]);
     wait_yield("the FP threads to kill", || STAGE.load(Ordering::SeqCst) >= 10 && KILL_READY.load(Ordering::SeqCst) == 7 && KILL_BEATS.load(Ordering::SeqCst) >= 3);
     ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
@@ -1582,7 +1589,7 @@ pub(crate) fn test_fp() {
     if KILL_BEATS.load(Ordering::SeqCst) != beats {
         fail("the running FP thread ran on after its container was killed", beats as isize);
     }
-    log::info!("self-test: fp_kill ok (a running, a scheduled and a blocked FP thread on CPU {} killed from CPU {})", FP_CPU, current_cpu());
+    checked!("fp_kill", "a running, a scheduled and a blocked FP thread on CPU {} killed from CPU {}", FP_CPU, current_cpu());
 
     prepare_container(8);
     let ret = unsafe { sys_new_container(image, pages, 8, CONTAINER_PROCESS_QUOTA, FP_CPU, entry(probe_root), fp_stack(1), false) };
@@ -1599,7 +1606,7 @@ pub(crate) fn test_fp() {
     ok(NR_CPU_ONLINE_CHILD, unsafe { sys_cpu_online_child(0, FP_CPU) });
     wait_yield("the FP root of a container created with the flag", || ROOT_DONE.load(Ordering::SeqCst));
     ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
-    log::info!("self-test: fp_after_kill ok (on CPU {} after the kill SSE stops a thread without floating point and new FP threads start in the initial configuration, the root of new_container with the flag among them; killed FP root's page {:#x}, next roots' pages {:#x} and {:#x})",
+    checked!("fp_after_kill", "on CPU {} after the kill SSE stops a thread without floating point and new FP threads start in the initial configuration, the root of new_container with the flag among them; killed FP root's page {:#x}, next roots' pages {:#x} and {:#x}",
         FP_CPU, killed_root, probe_root_page, fresh_root_page);
 
     let attempts = test_fp_zombie();
@@ -1613,6 +1620,6 @@ pub(crate) fn test_fp() {
     ok(NR_CPU_ONLINE_CHILD, unsafe { sys_cpu_online_child(0, FP_CPU) });
     wait_yield("the tests on the CPU of the zombie FP thread", || PROBE_ROOT_DONE.load(Ordering::SeqCst));
     ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
-    log::info!("self-test: fp_zombie ok (attempt {}: on CPU {} an FP thread with dirty registers became a zombie while dom0 killed its container; the thread without floating point that ran next saw no FP content, an older FP thread switched in after it kept its content, and after the kill SSE stops a thread without floating point and a new FP thread starts in the initial configuration)",
+    checked!("fp_zombie", "attempt {}: on CPU {} an FP thread with dirty registers became a zombie while dom0 killed its container; the thread without floating point that ran next saw no FP content, an older FP thread switched in after it kept its content, and after the kill SSE stops a thread without floating point and a new FP thread starts in the initial configuration",
         attempts, FP_CPU);
 }

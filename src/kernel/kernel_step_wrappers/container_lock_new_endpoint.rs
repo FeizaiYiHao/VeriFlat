@@ -41,9 +41,11 @@ pub proof fn kernel_new_endpoint_fields_and_process_thread_unlocks_implies_u_ste
             &&& post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u()
         },
         forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)]
-            pre.prc_mp.dom().contains(p) ==> if p == prc_ptr { post.prc_mp.spec_index(p).locking_thread() is None } else { post.prc_mp.spec_index(p).locking_thread() == pre.prc_mp.spec_index(p).locking_thread() },
+            pre.prc_mp.dom().contains(p)
+                ==> if p == prc_ptr { post.prc_mp.spec_index(p).locking_thread() is None } else { post.prc_mp.spec_index(p).locking_thread() == pre.prc_mp.spec_index(p).locking_thread() },
         forall|p: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(p)]
-            pre.thrd_mp.dom().contains(p) ==> if p == thrd_ptr { post.thrd_mp.spec_index(p).locking_thread() is None } else { post.thrd_mp.spec_index(p).locking_thread() == pre.thrd_mp.spec_index(p).locking_thread() },
+            pre.thrd_mp.dom().contains(p)
+                ==> if p == thrd_ptr { post.thrd_mp.spec_index(p).locking_thread() is None } else { post.thrd_mp.spec_index(p).locking_thread() == pre.thrd_mp.spec_index(p).locking_thread() },
         forall|p: RwLockEndpointPtr| #![trigger post.edp_mp.spec_index(p)] pre.edp_mp.dom().contains(p) ==> post.edp_mp.spec_index(p).locking_thread() == pre.edp_mp.spec_index(p).locking_thread(),
         post.edp_mp.spec_index(new_edp_ptr).locking_thread() is None,
         forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)] index_valid(NUM_CPUS, i) ==> post.cpu_arr.spec_index(i).value.locking_thread() == pre.cpu_arr.spec_index(i).value.locking_thread(),
@@ -79,7 +81,8 @@ pub proof fn kernel_new_endpoint_fields_and_process_thread_unlocks_implies_u_ste
         });
     };
     assert(post_u.ctn_mp == pre_u.ctn_mp.insert(ctn_ptr, ContainerU { owned_edps: pre_u.ctn_mp.spec_index(ctn_ptr).owned_edps.insert(new_edp_ptr), ..pre_u.ctn_mp.spec_index(ctn_ptr) })) by {
-        assert_maps_equal!(post_u.ctn_mp, old_u.ctn_mp.insert(ctn_ptr, ContainerU { owned_edps: old_u.ctn_mp.spec_index(ctn_ptr).owned_edps.insert(new_edp_ptr), ..old_u.ctn_mp.spec_index(ctn_ptr) }), p => {
+        assert_maps_equal!(post_u.ctn_mp,
+            old_u.ctn_mp.insert(ctn_ptr, ContainerU { owned_edps: old_u.ctn_mp.spec_index(ctn_ptr).owned_edps.insert(new_edp_ptr), ..old_u.ctn_mp.spec_index(ctn_ptr) }), p => {
             if pre.ctn_mp.dom().contains(p) { kernel_container_projection_at(pre, p); } if post.ctn_mp.dom().contains(p) { kernel_container_projection_at(post, p); }
         });
     };

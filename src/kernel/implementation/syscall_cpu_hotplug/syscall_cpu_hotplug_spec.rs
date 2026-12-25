@@ -121,7 +121,8 @@ pub open spec fn cpu_offline_request_child_syscall_result(pre: KernelU, mid: Ker
     else if caller_container.being_killed { RetValueType::ErrorContainerKilled }
     else if caller_container.write_owner is Some && caller_container.write_owner->Some_0 < LockOwnerId::Some(pre.prc_mp.spec_index(cpu.current_prc->Some_0).depth) { RetValueType::ErrorContainerLockOrderConflict }
     else if held_caller.zombie { RetValueType::ErrorContainerZombie }
-    else if child_idx >= held_caller.children.len() || mid.cpu_arr.spec_index(target_cpu_id as int).owning_ctn != held_caller.children.spec_index(child_idx as int) { RetValueType::ErrorCpuOwnerMismatch }
+    else if child_idx >= held_caller.children.len()
+        || mid.cpu_arr.spec_index(target_cpu_id as int).owning_ctn != held_caller.children.spec_index(child_idx as int) { RetValueType::ErrorCpuOwnerMismatch }
     else if mid.cpu_arr.spec_index(target_cpu_id as int).state is Off { RetValueType::ErrorCpuAlreadyOff }
     else { RetValueType::Success }
 }
@@ -198,7 +199,8 @@ pub open spec fn cpu_online_child_syscall_result(pre: KernelU, mid: KernelU, cpu
     else if caller_container.being_killed { RetValueType::ErrorContainerKilled }
     else if caller_container.write_owner is Some && caller_container.write_owner->Some_0 < LockOwnerId::Some(pre.prc_mp.spec_index(cpu.current_prc->Some_0).depth) { RetValueType::ErrorContainerLockOrderConflict }
     else if held_caller.zombie { RetValueType::ErrorContainerZombie }
-    else if child_idx >= held_caller.children.len() || mid.cpu_arr.spec_index(target_cpu_id as int).owning_ctn != held_caller.children.spec_index(child_idx as int) { RetValueType::ErrorCpuOwnerMismatch }
+    else if child_idx >= held_caller.children.len()
+        || mid.cpu_arr.spec_index(target_cpu_id as int).owning_ctn != held_caller.children.spec_index(child_idx as int) { RetValueType::ErrorCpuOwnerMismatch }
     else if !(mid.cpu_arr.spec_index(target_cpu_id as int).state is Off) { RetValueType::ErrorCpuNotOff }
     else { RetValueType::Success }
 }

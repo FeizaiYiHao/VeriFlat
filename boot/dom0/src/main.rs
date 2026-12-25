@@ -14,8 +14,14 @@
 //! Nothing here waits for a timer tick, so the same binary passes on a `no-timer` kernel: threads
 //! that share a CPU take turns at blocking IPC and `sys_schedule`, and every CPU that has to run a
 //! thread is woken by the IPI of `cpu_online` and kept busy by a thread that only yields, since a
-//! halted idle CPU without the timer wakes at an IPI only. The one tick-driven check, the orphan pull
-//! of a busy CPU, first probes for ticks and is skipped without them.
+//! halted idle CPU without the timer wakes at an IPI only. The two tick-driven stages, the orphan pull
+//! of a busy CPU and the kill stress (`kill_stress`), use the result of one tick probe and are skipped without ticks.
+//!
+//! The plan: dom0 first logs every name it will report, in `self-test plan:` lines: the syscalls of `SYSCALLS` and the named checks
+//! of `CHECKS`. Each syscall logs `self-test: <name> ok` the first time it succeeds and each check once when it passed
+//! ([`checked!`]); a check or syscall that this boot cannot run logs `self-test: <name> skipped: <reason>` instead. At the end dom0
+//! fails unless every planned name passed or was skipped, and boot/run.sh checks the same against the log, together with which
+//! skips the boot's configuration allows.
 
 #![no_std]
 #![no_main]
@@ -25,8 +31,20 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use vsys::*;
 
+/// Logs `self-test: <name> ok`, with the formatted details in parentheses when given, once per check of `CHECKS`.
+macro_rules! checked {
+    ($name:expr) => {
+        $crate::check_passed($name, format_args!(""))
+    };
+    ($name:expr, $($arg:tt)+) => {
+        $crate::check_passed($name, format_args!(" ({})", format_args!($($arg)+)))
+    };
+}
+
 mod fp_test;
 mod selector_test;
+mod zombie_test;
+mod kill_stress;
 
 /// The verified syscalls (SystemCalls.md section 14) with the names the log uses.
 const SYSCALLS: [(usize, &str); 68] = [
@@ -62,9 +80,33 @@ const SYSCALLS_1G: [usize; 6] = [NR_ALLOC_QUOTA_1G, NR_ALLOC_THREAD_QUOTA_1G, NR
 /// The 2M BAR syscalls, left untested when no BAR holds a whole 2M chunk (the default boot; the high-BAR boot has one).
 const SYSCALLS_BAR_2M: [usize; 2] = [NR_MAP_PCI_BAR_2M, NR_UNMAP_PCI_BAR_2M];
 
+/// The named checks besides the syscalls, in the order they run, each logged once by [`checked!`] or [`check_skipped`].
+/// `io_high_bar` is skipped without an ivshmem BAR above 4 GiB, `orphan_pull` and `kill_stress` without timer ticks.
+const CHECKS: [&str; 47] = [
+    "debug_null", "pci_info", "pci_attach_unowned", "pci_bar_unowned", "pci_claim_twice", "pci_bar_bad_slot", "io_read", "iommu_io",
+    "unmap_4k_io", "unmap_pci_bar_ram", "io_unmap", "io_high_bar", "page_fault_case0", "page_fault_case1", "page_fault_case2",
+    "page_fault_case3", "page_fault_case4", "page_fault_case5", "pager", "ring3_exception", "exit_process", "io_send",
+    "pci_bar_send_mapped", "pci_claim_child", "share_pcid_isolation", "pci_claim_after_kill", "orphan_pull", "exit_container",
+    "zombie_stress", "fp_flag", "fp_nmi", "fp_initial_state", "fp_exit", "fp_switch", "fp_ipc", "fp_offline", "fp_no_flag",
+    "fp_kill_parked", "fp_page_fault", "fp_fault_exit", "fp_block", "fp_kill", "fp_after_kill", "fp_zombie", "segment_selectors",
+    "kill_stress", "kill_process_refund",
+];
+/// The check name of each `test_page_fault` case.
+const PAGE_FAULT_CHECKS: [&str; FAULT_CASES] =
+    ["page_fault_case0", "page_fault_case1", "page_fault_case2", "page_fault_case3", "page_fault_case4", "page_fault_case5"];
+
 /// Bit `nr % 64` of word `nr / 64` is set once syscall `nr` succeeded; dom0's child processes and containers share dom0's
 /// image, so its statics too.
 static PASSED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+/// Bit `i % 64` of word `i / 64` is set once `CHECKS[i]` passed, or was skipped.
+static CHECK_PASSED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+static CHECK_SKIPPED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+/// The zombie threads the tests made the kernel produce for sure; the last line names them, and boot/run.sh checks the kernel's
+/// count against it.
+static ZOMBIES_EXPECTED: AtomicUsize = AtomicUsize::new(0);
+/// The CPUs QEMU gives the machine, counted at the start, and whether the tick probe of `test_containers` saw a tick.
+static NCPUS: AtomicUsize = AtomicUsize::new(0);
+static TICKS: AtomicBool = AtomicBool::new(false);
 /// Bit `n` is set once a dom0 thread ran on CPU `n`.
 static SEEN_CPUS: AtomicUsize = AtomicUsize::new(0);
 /// TSC cycles a wait may take before the test fails.
@@ -175,8 +217,6 @@ static mut EXIT_CHILD_STACKS: [[u8; 16384]; 2] = [[0; 16384]; 2];
 static mut REFUND_STACKS: [[u8; 16384]; 3] = [[0; 16384]; 3];
 static REFUND_BLOCKED: AtomicUsize = AtomicUsize::new(0);
 static mut EXIT_ROOT_STACK: [u8; 16384] = [0; 16384];
-static mut STRESS_ROOT_STACK: [u8; 16384] = [0; 16384];
-static mut STRESS_PROCESS_STACKS: [[u8; 16384]; 3] = [[0; 16384]; 3];
 static DMA_BDF: AtomicUsize = AtomicUsize::new(0);
 /// The BAR-table slot of edu's BAR0, the offset of its identification register in BAR0's first page, and the value dom0
 /// read there.
@@ -215,8 +255,6 @@ static PAGER_CONFIG: vsys::pager::Config = vsys::pager::Config {
 };
 /// Set by the root thread of `test_exit_container` right before it asks for its CPU to go Off and exits.
 static EXIT_ROOT_EXITING: AtomicBool = AtomicBool::new(false);
-/// Set by the root thread of `test_zombie_stress` once its child process runs its threads and it starts polling.
-static STRESS_READY: AtomicBool = AtomicBool::new(false);
 /// Runs of the child container's root thread (0) and of the thread it starts (1).
 static CHILD_RUNS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// The CPU dom0 spins on while probing for timer ticks, and the probe thread's runs there.
@@ -246,6 +284,104 @@ fn pass(nr: usize) {
         log::info!("self-test: {} ok", name(nr));
     }
 }
+
+fn check_index(name: &str) -> usize {
+    match CHECKS.iter().position(|c| *c == name) {
+        Some(i) => i,
+        None => {
+            log::error!("self-test: {} is not a check of CHECKS", name);
+            unsafe { sys_debug_exit(1) }
+        }
+    }
+}
+
+/// Marks check `i` in `bits`, failing when it already passed or was skipped.
+fn mark_check(i: usize, bits: &[AtomicU64; 2]) {
+    if check_done(i) {
+        log::error!("self-test: {} reported twice", CHECKS[i]);
+        unsafe { sys_debug_exit(1) };
+    }
+    bits[i / 64].fetch_or(1 << (i % 64), Ordering::SeqCst);
+}
+
+/// [`checked!`]: logs that check `name` passed.
+fn check_passed(name: &str, details: core::fmt::Arguments) {
+    mark_check(check_index(name), &CHECK_PASSED);
+    log::info!("self-test: {} ok{}", name, details);
+}
+
+/// Logs that check `name` cannot run in this boot, and why.
+fn check_skipped(name: &str, reason: &str) {
+    mark_check(check_index(name), &CHECK_SKIPPED);
+    log::info!("self-test: {} skipped: {}", name, reason);
+}
+
+fn check_done(i: usize) -> bool {
+    (CHECK_PASSED[i / 64].load(Ordering::SeqCst) | CHECK_SKIPPED[i / 64].load(Ordering::SeqCst)) & (1 << (i % 64)) != 0
+}
+
+/// Logs the plan: every syscall name of `SYSCALLS`, then every check of `CHECKS`, in `self-test plan:` lines of a few names
+/// each, and a last line with their number.
+fn log_plan() {
+    let mut line = [0u8; 160];
+    let mut len = 0;
+    let names = SYSCALLS.iter().map(|s| s.1).chain(CHECKS.iter().copied());
+    let flush = |line: &[u8]| log::info!("self-test plan: {}", core::str::from_utf8(line).unwrap_or("?"));
+    for name in names {
+        if len > 0 && len + 1 + name.len() > line.len() {
+            flush(&line[..len]);
+            len = 0;
+        }
+        if len > 0 {
+            line[len] = b' ';
+            len += 1;
+        }
+        line[len..len + name.len()].copy_from_slice(name.as_bytes());
+        len += name.len();
+    }
+    flush(&line[..len]);
+    log::info!("self-test plan: end ({} names)", SYSCALLS.len() + CHECKS.len());
+}
+
+/// dom0's logger: the kernel prints every `debug_print` line at its INFO level, so error and warning records carry their level in
+/// the text (`ERROR: `, `WARN: `), which boot/run.sh looks for.
+struct Logger;
+
+/// The formatted text of one record, cut at the buffer's end.
+struct LineBuffer {
+    bytes: [u8; 1024],
+    len: usize,
+}
+
+impl core::fmt::Write for LineBuffer {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let n = s.len().min(self.bytes.len() - self.len);
+        self.bytes[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
+        self.len += n;
+        Ok(())
+    }
+}
+
+impl log::Log for Logger {
+    fn enabled(&self, _metadata: &log::Metadata) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record) {
+        let mut line = LineBuffer { bytes: [0; 1024], len: 0 };
+        let level = match record.level() {
+            log::Level::Error => "ERROR: ",
+            log::Level::Warn => "WARN: ",
+            _ => "",
+        };
+        let _ = core::fmt::write(&mut line, format_args!("{}{}", level, record.args()));
+        unsafe { sys_debug_print(line.bytes.as_ptr(), line.len) };
+    }
+
+    fn flush(&self) {}
+}
+
+static LOGGER: Logger = Logger;
 
 /// Fails unless syscall `nr` returned success; returns its value.
 fn ok(nr: usize, ret: isize) -> usize {
@@ -524,37 +660,6 @@ extern "C" fn exit_container_root() -> ! {
     fail("thread_exit returned", ret)
 }
 
-/// The root thread of `test_zombie_stress`'s child container, holding the pager endpoint in descriptor 0: starts a child process with
-/// three yielding threads, then polls `new_endpoint` into its occupied descriptor until the kill makes it return ErrorContainerKilled,
-/// and exits, which the kernel refuses. A thread the killer marked first is taken by the killer's running-to-idle IPI while it polls.
-extern "C" fn stress_root() -> ! {
-    let (image, pages) = image_range();
-    ok(NR_ALLOC_QUOTA_4K, unsafe { sys_alloc_quota_4k(6 + 3 * pages + CONTAINER_FUNDING - CONTAINER_PROCESS_QUOTA) });
-    ok(NR_ALLOC_THREAD_QUOTA_4K, unsafe { sys_alloc_thread_quota_4k(6 + 3 * pages + CONTAINER_FUNDING) });
-    ok(NR_NEW_PROCESS, unsafe { sys_new_process(image, pages, entry(stress_process), stack_top(&raw const STRESS_PROCESS_STACKS[0]), false) });
-    STRESS_READY.store(true, Ordering::SeqCst);
-    loop {
-        let ret = unsafe { sys_new_endpoint(0) };
-        if error_name(ret) == "ErrorContainerKilled" {
-            break;
-        }
-        if error_name(ret) != "ErrorIpcEndpointTargetInUse" && error_name(ret) != "ErrorThreadKilled" {
-            fail("new_endpoint into an occupied descriptor", ret);
-        }
-        unsafe { sys_schedule() };
-    }
-    unsafe { syscall0(NR_THREAD_EXIT) };
-    yield_forever()
-}
-
-/// The first thread of `test_zombie_stress`'s child process: starts two more threads, and all three yield until the kill.
-extern "C" fn stress_process() -> ! {
-    fund(2);
-    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const STRESS_PROCESS_STACKS[1]), false) });
-    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const STRESS_PROCESS_STACKS[2]), false) });
-    yield_forever()
-}
-
 /// The pager of a `test_page_fault` case, holding the pager endpoint in descriptor 0. In the queued case it first waits until the
 /// worker's fault call is queued, so it accepts the call instead of being handed it. It checks the message (a user read of a page that
 /// is not present, at the worker's page, from a lower-half instruction), then by case: maps the page, writes a value and resumes the
@@ -725,7 +830,7 @@ extern "C" fn iommu_child() -> ! {
     expect_io_id("the IOMMU child's BAR page", VA_CHILD_BAR);
     ok(NR_PCI_ATTACH_DMA, unsafe { sys_pci_attach_dma(bus, dev, fun) });
     expect_error("pci_claim by a child process", unsafe { sys_pci_claim(bus, dev, fun) }, "ErrorPciNotRootProcess");
-    log::info!("self-test: pci_claim_child ok (refused)");
+    checked!("pci_claim_child", "refused");
     IOMMU_CHILD_ATTACHED.store(true, Ordering::SeqCst);
     yield_forever()
 }
@@ -739,7 +844,7 @@ extern "C" fn peer_child() -> ! {
     // The IO page dom0 sends: device memory is never shared, so the rendezvous fails its owner check on both sides.
     fund(4);
     expect_error("receive_pages of an IO page", unsafe { sys_receive_pages(ROOT_ENDPOINT, VA_IO, 1) }, "ErrorIpcPageOwnerMismatch");
-    log::info!("self-test: io_send ok (refused)");
+    checked!("io_send", "refused");
     PEER_DONE.store(true, Ordering::SeqCst);
     yield_forever()
 }
@@ -801,7 +906,7 @@ fn test_memory() -> bool {
 
     let ret = unsafe { sys_alloc_quota_1g(1) };
     if error_name(ret) == "ErrorContainerQuotaInsufficient" {
-        log::info!("self-test: the 1G syscalls are skipped: the boot found no free 1G block (no CPUID pdpe1gb)");
+        // The 1G syscalls log their skip lines at the end.
         return false;
     }
     ok(NR_ALLOC_QUOTA_1G, ret);
@@ -834,16 +939,16 @@ fn test_iommu() {
         log::error!("self-test: pci_info of {:02x}:{:02x}.{} returned {:#x} with {} BAR0 pages", bus, dev, fun, id, bar_pages);
         unsafe { sys_debug_exit(1) };
     }
-    log::info!("self-test: pci_info ok");
+    checked!("pci_info");
     let Some((slot, _, _)) = find_bar_slot(bdf as usize, 0) else { fail("finding edu's BAR0 slot", -1) };
     EDU_SLOT.store(slot, Ordering::SeqCst);
     expect_error("pci_attach_dma of an unowned function", unsafe { sys_pci_attach_dma(bus, dev, fun) }, "ErrorPciOwnerMismatch");
-    log::info!("self-test: pci_attach_unowned ok (refused)");
+    checked!("pci_attach_unowned", "refused");
     expect_error("map_pci_bar_4k of an unowned function", unsafe { sys_map_pci_bar_4k(slot, 0, VA_BAR) }, "ErrorPciOwnerMismatch");
-    log::info!("self-test: pci_bar_unowned ok (refused)");
+    checked!("pci_bar_unowned", "refused");
     ok(NR_PCI_CLAIM, unsafe { sys_pci_claim(bus, dev, fun) });
     expect_error("pci_claim of an owned function", unsafe { sys_pci_claim(bus, dev, fun) }, "ErrorPciAlreadyOwned");
-    log::info!("self-test: pci_claim_twice ok (refused)");
+    checked!("pci_claim_twice", "refused");
     ok(NR_PCI_ATTACH_DMA, unsafe { sys_pci_attach_dma(bus, dev, fun) });
     ok(NR_MMAP_4K, unsafe { sys_mmap_4k(VA_DMA, 1) });
     unsafe { (VA_DMA as *mut u64).write_volatile(MAGIC) };
@@ -871,7 +976,7 @@ fn test_io() {
     expect_error("map_pci_bar_4k of a bad slot", unsafe { sys_map_pci_bar_4k(BAD_SLOT, 0, VA_BAR) }, "ErrorPciBarSlotInvalid");
     expect_error("map_pci_bar_4k of a page past the BAR", unsafe { sys_map_pci_bar_4k(slot, bar_pages, VA_BAR) }, "ErrorPciBarSlotInvalid");
     expect_error("map_pci_bar_2m of a 1 MiB BAR", unsafe { sys_map_pci_bar_2m(slot, 0, VA_BAR_2M) }, "ErrorPciBarSlotInvalid");
-    log::info!("self-test: pci_bar_bad_slot ok (refused)");
+    checked!("pci_bar_bad_slot", "refused");
 
     fund(16);
     ok(NR_MAP_PCI_BAR_4K, unsafe { sys_map_pci_bar_4k(slot, 0, VA_BAR) });
@@ -882,19 +987,19 @@ fn test_io() {
         unsafe { sys_debug_exit(1) };
     }
     IO_ID.store(id, Ordering::SeqCst);
-    log::info!("self-test: io_read ok");
+    checked!("io_read");
     expect_error("map_pci_bar_4k over a mapped VA", unsafe { sys_map_pci_bar_4k(slot, 0, VA_BAR) }, "ErrorVaInUse");
 
     expect_error("iommu_map_4k of an IO page", unsafe { sys_iommu_map_4k(VA_BAR, PROBE_IOVA, 1) }, "ErrorIommuVaNotMapped");
-    log::info!("self-test: iommu_io ok (refused)");
+    checked!("iommu_io", "refused");
     expect_error("unmap_4k of an IO page", unsafe { sys_unmap_4k(VA_BAR, 1) }, "Error");
     expect_io_id("the IO page after a refused unmap_4k", VA_BAR);
-    log::info!("self-test: unmap_4k_io ok (refused)");
+    checked!("unmap_4k_io", "refused");
 
     ok(NR_MMAP_4K, unsafe { sys_mmap_4k(VA_4K, 1) });
     expect_error("unmap_pci_bar_4k of a RAM page", unsafe { sys_unmap_pci_bar_4k(VA_4K) }, "ErrorPciBarNotMapped");
     ok(NR_UNMAP_4K, unsafe { sys_unmap_4k(VA_4K, 1) });
-    log::info!("self-test: unmap_pci_bar_ram ok (refused)");
+    checked!("unmap_pci_bar_ram", "refused");
 
     let last = VA_BAR + 4096;
     ok(NR_MAP_PCI_BAR_4K, unsafe { sys_map_pci_bar_4k(slot, bar_pages - 1, last) });
@@ -905,7 +1010,7 @@ fn test_io() {
         fail("iommu_map_4k of an unmapped IO page (expected an error)", ret);
     }
     expect_io_id("the IO page next to an unmapped one", VA_BAR);
-    log::info!("self-test: io_unmap ok");
+    checked!("io_unmap");
 }
 
 /// A BAR above 4 GiB, when the boot has one (QEMU ivshmem's BAR2 in the extra high-BAR boot): dom0 claims ivshmem, maps
@@ -916,7 +1021,7 @@ fn test_high_bar() -> bool {
     loop {
         let (key, base, size) = unsafe { sys_pci_bar(i) };
         if key < 0 {
-            log::info!("self-test: io_high_bar skipped: no ivshmem BAR above 4 GiB");
+            check_skipped("io_high_bar", "no ivshmem BAR above 4 GiB");
             return false;
         }
         let key = key as usize;
@@ -937,7 +1042,7 @@ fn test_high_bar() -> bool {
                 ok(NR_UNMAP_PCI_BAR_2M, unsafe { sys_unmap_pci_bar_2m(va) });
             }
             expect_error("unmap_pci_bar_2m of an unmapped chunk", unsafe { sys_unmap_pci_bar_2m(VA_BAR_2M) }, "ErrorPciBarNotMapped");
-            log::info!("self-test: io_high_bar ok (BAR2 at {:#x}, {:#x} bytes)", base, size);
+            checked!("io_high_bar", "BAR2 at {:#x}, {:#x} bytes", base, size);
             return true;
         }
         i += 1;
@@ -996,7 +1101,7 @@ fn test_page_fault() {
         if case != FAULT_NO_ENDPOINT && case != FAULT_PAGER_EXITS {
             expect_error("call to the pager of the page fault", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
         }
-        log::info!("self-test: page_fault case {} ok", case);
+        checked!(PAGE_FAULT_CHECKS[case]);
     }
 }
 
@@ -1035,7 +1140,7 @@ fn test_pager() {
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(1) });
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(1) });
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
-    log::info!("self-test: pager ok");
+    checked!("pager");
 }
 
 /// A ring-3 exception other than a page fault ends the faulting thread: a worker serving dom0's call executes `ud2`, so dom0's call
@@ -1044,7 +1149,7 @@ fn test_exception() {
     fund(1);
     ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(PAGER_ENDPOINT, entry(ud2_worker), stack_top(&raw const UD2_WORKER_STACK), false) });
     expect_error("call to a worker that executes ud2", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
-    log::info!("self-test: ring-3 exception ok");
+    checked!("ring3_exception");
 }
 
 /// A child process whose two threads both exit, each while serving a call of dom0: the first takes the non-root, non-last exit, the
@@ -1057,7 +1162,7 @@ fn test_exit_process() {
     expect_error("call to the first exiting thread of a child process", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
     expect_error("call to the last exiting thread of a child process", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
-    log::info!("self-test: exit_process ok (both threads exited, the zombie process killed)");
+    checked!("exit_process", "both threads exited, the zombie process killed");
 }
 
 /// A child container whose only thread exits: the root exit, which leaves the container a zombie. The thread asks for its CPU to go
@@ -1074,27 +1179,7 @@ fn test_exit_container() {
     wait_yield("the exiting container thread to start", || EXIT_ROOT_EXITING.load(Ordering::SeqCst));
     wait_yield("the exited container's CPU to go Off", || error_name(unsafe { sys_cpu_offline_request_child(0, EXIT_CPU) }) == "ErrorCpuAlreadyOff");
     ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
-    log::info!("self-test: exit_container ok (the root thread exited, the zombie container killed)");
-}
-
-/// Almost always a zombie: a child container's root thread polls a container-locking syscall until the kill of its container makes
-/// it fail, then exits while the killer still reclaims the container's child process, whose threads the walk kills before the root's.
-/// The kill must succeed whether or not the root thread became a zombie first; the kernel's exit log counts zombie threads.
-fn test_zombie_stress() {
-    let (image, pages) = image_range();
-    let funding = 6 + 3 * pages + CONTAINER_FUNDING + 2;
-    fund(9 + funding + 3 * pages);
-    ok(NR_ALLOC_QUOTA_2M, unsafe { sys_alloc_quota_2m(2) });
-    ok(NR_ALLOC_THREAD_QUOTA_2M, unsafe { sys_alloc_thread_quota_2m(2) });
-    wait_off(EXIT_CPU);
-    let ret = unsafe {
-        sys_new_container_with_endpoint(image, pages, funding, CONTAINER_PROCESS_QUOTA, EXIT_CPU, PAGER_ENDPOINT, entry(stress_root), stack_top(&raw const STRESS_ROOT_STACK), false)
-    };
-    ok(NR_NEW_CONTAINER_WITH_ENDPOINT, ret.rax);
-    ok(NR_CPU_ONLINE_CHILD, unsafe { sys_cpu_online_child(0, EXIT_CPU) });
-    wait_yield("the stress container to start its child process", || STRESS_READY.load(Ordering::SeqCst));
-    ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
-    log::info!("self-test: zombie_stress ok (the container killed while its root thread exits)");
+    checked!("exit_container", "the root thread exited, the zombie container killed");
 }
 
 /// Moves the whole 4K quota that `alloc`, syscall `nr`, takes from (dom0's container pool or dom0's process) one level down, the
@@ -1141,7 +1226,7 @@ fn test_kill_refund() {
         log::error!("self-test: the killer's process regained {:?} 4K quota, expected [>= n, n > 0, n + {}]", regained, REFUND_QUOTA);
         unsafe { sys_debug_exit(1) };
     }
-    log::info!("self-test: kill_process refund ok (the killer's process regained {:?} 4K quota, the container pool nothing)", regained);
+    checked!("kill_process_refund", "the killer's process regained {:?} 4K quota, the container pool nothing", regained);
 }
 
 /// Child processes sharing dom0's image: one that receives the root endpoint and sends a page back (an IO page dom0
@@ -1169,7 +1254,7 @@ fn test_processes() {
     ok(NR_UNMAP_PCI_BAR_4K, unsafe { sys_unmap_pci_bar_4k(VA_BAR) });
     wait_yield("the IOMMU child to see the refused transfer", || CHILD_SAW_BAR_MAPPED.load(Ordering::SeqCst));
     ok(NR_SEND_PCI, unsafe { sys_send_pci(ROOT_ENDPOINT, bus, dev, fun) });
-    log::info!("self-test: pci_bar_send_mapped ok (refused, then sent after unmap_pci_bar_4k)");
+    checked!("pci_bar_send_mapped", "refused, then sent after unmap_pci_bar_4k");
     wait_yield("the IOMMU child to attach the device", || IOMMU_CHILD_ATTACHED.load(Ordering::SeqCst));
 
     ok(NR_NEW_PROCESS, unsafe { sys_new_process(image, pages, entry(yield_forever), stack_top(&raw const PLAIN_STACK), false) });
@@ -1192,13 +1277,13 @@ fn test_processes() {
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(3) });
     expect_word("the parent's mapping after killing the shared-PCID child", VA_SHARED_PCID_PRIVATE, SHARED_PCID_PARENT_WORD);
     ok(NR_UNMAP_4K, unsafe { sys_unmap_4k(VA_SHARED_PCID_PRIVATE, 1) });
-    log::info!("self-test: new_process_share_pcid ok (8 handshakes, {} with the child and dom0 on one cpu, distinct mappings at the same VA, child killed)", same_cpu_rounds);
+    checked!("share_pcid_isolation", "8 handshakes, {} with the child and dom0 on one cpu, distinct mappings at the same VA, child killed", same_cpu_rounds);
     ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const YIELD_STACK), false) });
     // Children are numbered in creation order: the peer child, then the IOMMU child, which maps a BAR page of the device.
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
     ok(NR_PCI_CLAIM, unsafe { sys_pci_claim(bus, dev, fun) });
-    log::info!("self-test: pci_claim_after_kill ok (the killed owner had mapped a BAR page)");
+    checked!("pci_claim_after_kill", "the killed owner had mapped a BAR page");
 }
 
 /// CPU 1 comes online and pulls a yielding thread (or dom0's). Then whichever of CPUs 0 and 1 dom0 does
@@ -1252,7 +1337,7 @@ fn test_orphan_pull() {
     wait_yield("both child container threads to run with CPU 3 Off", || {
         CHILD_RUNS[0].load(Ordering::SeqCst) > runs[0] && CHILD_RUNS[1].load(Ordering::SeqCst) > runs[1]
     });
-    log::info!("self-test: orphan_pull ok (a thread left on an Off CPU ran again)");
+    checked!("orphan_pull", "a thread left on an Off CPU ran again");
 }
 
 /// Two child containers: one gets CPU 2 and the root endpoint, runs once dom0 brings CPU 2 online,
@@ -1260,6 +1345,7 @@ fn test_orphan_pull() {
 /// goes Off while a thread of the first one runs there (`test_orphan_pull`). Both are killed.
 fn test_containers() {
     let ticks = timer_ticks();
+    TICKS.store(ticks, Ordering::SeqCst);
     let (image, pages) = image_range();
     // Each container takes 2 of the thread's 2M quota: the one merge_2m left plus 3 of the boot's 4.
     fund(2 * (9 + CONTAINER_FUNDING + 3 * pages));
@@ -1279,7 +1365,7 @@ fn test_containers() {
     if ticks {
         test_orphan_pull();
     } else {
-        log::info!("self-test: orphan_pull skipped: no timer tick preempted a spinning thread");
+        check_skipped("orphan_pull", "no timer tick preempted a spinning thread");
     }
 
     let ret = unsafe { sys_new_container(image, pages, CONTAINER_FUNDING, CONTAINER_PROCESS_QUOTA, ABSENT_CPU, entry(never_runs), stack_top(&raw const IOMMU_CHILD_STACK), false) };
@@ -1291,14 +1377,24 @@ fn test_containers() {
 
 #[no_mangle]
 pub extern "C" fn _start() -> ! {
-    vsys::logger::init_logging_with_level(log::Level::Info);
+    if log::set_logger(&LOGGER).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
     log::info!("Hello from dom0!");
+    log_plan();
+    // Every CPU but this one is Off: an offline request fails without effect up to the first id without a processor, which the
+    // trap layer refuses.
+    let mut cpus = 1;
+    while error_name(unsafe { sys_cpu_offline_request(cpus) }) == "ErrorCpuAlreadyOff" {
+        cpus += 1;
+    }
+    NCPUS.store(cpus, Ordering::SeqCst);
     ok(NR_SCHEDULE, unsafe { sys_schedule() });
     if unsafe { sys_debug_null(false) } != 0 || unsafe { sys_debug_null(true) } != 0 {
         log::error!("self-test: debug_null failed");
         unsafe { sys_debug_exit(1) };
     }
-    log::info!("self-test: debug_null ok");
+    checked!("debug_null");
     let has_1g = test_memory();
     test_iommu();
     test_io();
@@ -1313,9 +1409,10 @@ pub extern "C" fn _start() -> ! {
     test_cpus();
     test_containers();
     test_exit_container();
-    test_zombie_stress();
+    zombie_test::test_zombie_stress();
     fp_test::test_fp();
     selector_test::test_selectors();
+    kill_stress::test_kill_stress(TICKS.load(Ordering::SeqCst));
     test_kill_refund();
     // The plain child, the last child process.
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
@@ -1323,15 +1420,28 @@ pub extern "C" fn _start() -> ! {
 
     let mut missing = false;
     for (nr, name) in SYSCALLS {
-        if PASSED[nr / 64].load(Ordering::SeqCst) & (1 << (nr % 64)) == 0 && (has_1g || !SYSCALLS_1G.contains(&nr)) && (has_bar_2m || !SYSCALLS_BAR_2M.contains(&nr)) {
+        if PASSED[nr / 64].load(Ordering::SeqCst) & (1 << (nr % 64)) != 0 {
+            continue;
+        }
+        if !has_1g && SYSCALLS_1G.contains(&nr) {
+            log::info!("self-test: {} skipped: the boot found no free 1G block (no CPUID pdpe1gb)", name);
+        } else if !has_bar_2m && SYSCALLS_BAR_2M.contains(&nr) {
+            log::info!("self-test: {} skipped: no BAR holds a whole 2M chunk (no ivshmem BAR above 4 GiB)", name);
+        } else {
             log::error!("self-test: {} was not exercised", name);
+            missing = true;
+        }
+    }
+    for (i, name) in CHECKS.iter().enumerate() {
+        if !check_done(i) {
+            log::error!("self-test: check {} neither passed nor was skipped", name);
             missing = true;
         }
     }
     if missing {
         unsafe { sys_debug_exit(1) };
     }
-    log::info!("dom0 self-test passed");
+    log::info!("dom0 self-test passed (the kernel must count at least {} zombie threads)", ZOMBIES_EXPECTED.load(Ordering::SeqCst));
     unsafe { sys_debug_exit(0) };
 }
 

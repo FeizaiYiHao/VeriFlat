@@ -367,7 +367,8 @@ pub proof fn kernel_remote_cpu_wlocked_and_marked_implies_u_step(before: &Kernel
     kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
-    assert_seqs_equal!(post.cpu_arr == pre.cpu_arr.update(remote_cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..pre.cpu_arr[remote_cpu_id as int] }), i => {
+    assert_seqs_equal!(post.cpu_arr == pre.cpu_arr.update(remote_cpu_id as int,
+        CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..pre.cpu_arr[remote_cpu_id as int] }), i => {
         if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(before, i as usize); kernel_cpu_projection_at(after, i as usize); }
     });
     kernel_cpu_projection_at(before, remote_cpu_id); kernel_cpu_projection_at(after, remote_cpu_id);

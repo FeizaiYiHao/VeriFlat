@@ -1570,7 +1570,10 @@ pub(crate) proof fn kill_tlb_flush_step_from_k(pre: &KernelK, post: &KernelK, c:
         let cpu = pre.cpu_arr.spec_index(c).value.view().view();
         reveal(kill_process_tlb_flushed_cpus_in_step_or_running); kernel_cpu_projection_at(pre, c);
         process_cpu_wf_at(post.prc_mp, post.cpu_arr, c);
-        if cpu.current_prc is Some { kernel_process_projection_at(pre, cpu.current_prc->Some_0); process_pcid_counter_wf_process_at(post.ctn_mp, post.prc_mp, post.pcid_counters_mp, cpu.current_prc->Some_0); process_objects_wf_at(post.prc_mp, cpu.current_prc->Some_0); }
+        if cpu.current_prc is Some {
+            kernel_process_projection_at(pre, cpu.current_prc->Some_0);
+            process_pcid_counter_wf_process_at(post.ctn_mp, post.prc_mp, post.pcid_counters_mp, cpu.current_prc->Some_0); process_objects_wf_at(post.prc_mp, cpu.current_prc->Some_0);
+        }
     }
 }
 

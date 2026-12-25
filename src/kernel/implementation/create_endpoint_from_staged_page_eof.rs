@@ -293,7 +293,10 @@ pub(super) proof fn create_endpoint_from_staged_page_eof_inv(
         post.inv(),
 {
     create_endpoint_from_staged_page_eof_memory_management_inv(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx);
-    assert(cpu_own_container_write_owner_wf(post.ctn_mp, post.cpu_arr)) by { reveal(create_endpoint_from_staged_page_eof_transition_framing); cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr); };
+    assert(cpu_own_container_write_owner_wf(post.ctn_mp, post.cpu_arr)) by {
+        reveal(create_endpoint_from_staged_page_eof_transition_framing);
+        cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
+    };
     create_endpoint_from_staged_page_eof_process_management_inv(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx);
     reveal(create_endpoint_from_staged_page_eof_transition_framing);
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {

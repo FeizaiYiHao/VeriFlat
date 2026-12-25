@@ -155,7 +155,8 @@ pub(super) proof fn cpu_offline_request_child_result_from_k(pre: &KernelK, mid: 
             &&& ret is ErrorCpuOwnerMismatch ==> live && !owned
             &&& ret is ErrorCpuAlreadyOff ==> live && owned && t.state is Off
             &&& ret is Success ==> live && owned && !(t.state is Off)
-            &&& ret is Success ==> mid.ctn_mp.dom().contains(t.owning_ctn) && pending == mid.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(t.owning_ctn)).flags.spec_index(target_cpu_id).view().view().requested
+            &&& ret is Success
+                ==> mid.ctn_mp.dom().contains(t.owning_ctn) && pending == mid.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(t.owning_ctn)).flags.spec_index(target_cpu_id).view().view().requested
             &&& ret is CpuIdle || ret is ErrorContainerKilled || ret is ErrorContainerLockOrderConflict || ret is ErrorContainerZombie || ret is ErrorCpuOwnerMismatch || ret is ErrorCpuAlreadyOff || ret is Success
         },
     ensures

@@ -42,7 +42,8 @@ pub open spec fn new_container_syscall_result(
     else if mid_thread.being_killed { RetValueType::ErrorThreadKilled }
     else if edp_idx is Some && mid_thread.edp_descriptors.spec_index(edp_idx->Some_0 as int) is None { RetValueType::Error }
     else if mid_thread.quota_4k < 9 + funding + 3 * len || mid_thread.quota_2m < 2 { RetValueType::ErrorNoQuota }
-    else if !(user_va_range(mid, va_range) && forall|j: int| #![trigger va_range.view().spec_index(j)] 0 <= j < len ==> mapping.dom().contains(va_range.view().spec_index(j)) && !mapping.spec_index(va_range.view().spec_index(j)).is_io) {
+    else if !(user_va_range(mid, va_range) && forall|j: int| #![trigger va_range.view().spec_index(j)] 0 <= j < len
+        ==> mapping.dom().contains(va_range.view().spec_index(j)) && !mapping.spec_index(va_range.view().spec_index(j)).is_io) {
         RetValueType::Error
     }
     else if transfer.owning_ctn != thread.owning_ctn { RetValueType::ErrorIpcCpuOwnerMismatch }

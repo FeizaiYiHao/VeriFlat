@@ -812,7 +812,8 @@ fn new_container_lock_entry(
             if !source_ready || !transfer_cpu_owned || !transfer_cpu_off {
                 let error = if !source_ready { RetValueType::Error } else if !transfer_cpu_owned { RetValueType::ErrorIpcCpuOwnerMismatch } else { RetValueType::ErrorIpcCpuNotOff };
                 proof {
-                    assert(new_container_syscall_result(kernel_k_to_kernel_u(pre), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx) == error) by {
+                    assert(new_container_syscall_result(kernel_k_to_kernel_u(pre), kernel_k_to_kernel_u(*old(krnl)),
+                        cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx) == error) by {
                         container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, transfer_cpu_id); container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, parent_ctn_ptr, transfer_cpu_id);
                         new_container_result_after_lock_from_k(&pre, old(krnl), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx,
                             parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, error);
@@ -898,7 +899,8 @@ fn syscall_new_container_shared_body(
         Ok(entry) => entry,
         Err(ret) => {
             proof {
-                assert(steps.view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: locked_steps.last().new_u }).push(KernelStep { old_u: kernel_k_to_kernel_u(mid), new_u: kernel_k_to_kernel_u(*krnl) }));
+                assert(steps.view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: locked_steps.last().new_u })
+                    .push(KernelStep { old_u: kernel_k_to_kernel_u(mid), new_u: kernel_k_to_kernel_u(*krnl) }));
                 new_container_trace_rejected(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl),
                     cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, edp_idx, ret);
             }

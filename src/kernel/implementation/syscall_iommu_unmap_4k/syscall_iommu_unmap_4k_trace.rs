@@ -38,7 +38,8 @@ pub(super) proof fn iommu_unmap_4k_result_from_k(pre: &KernelK, mid: &KernelK, c
             &&& ret is ErrorProcessKilled ==> unblocked && !held_container.view().zombie && mid_process.being_killed()
             &&& ret is ErrorThreadKilled ==> unblocked && !held_container.view().zombie && !mid_process.being_killed() && mid_thread.being_killed()
             &&& ret is ErrorPciNoIommuTable ==> live && mid_process.view().it_ptr is None
-            &&& (ret is Success || ret is ErrorIommuIovaNotMapped) ==> live && mid_process.view().it_ptr is Some && mid.it_mp.dom().contains(mid_process.view().it_ptr->Some_0) && table.leaves_present()
+            &&& (ret is Success || ret is ErrorIommuIovaNotMapped)
+                ==> live && mid_process.view().it_ptr is Some && mid.it_mp.dom().contains(mid_process.view().it_ptr->Some_0) && table.leaves_present()
             &&& ret is Success ==> mapped
             &&& ret is ErrorIommuIovaNotMapped ==> !mapped
             &&& ret is CpuIdle || ret is ErrorContainerKilled || ret is ErrorContainerLockOrderConflict || ret is ErrorContainerZombie || ret is ErrorProcessKilled || ret is ErrorThreadKilled

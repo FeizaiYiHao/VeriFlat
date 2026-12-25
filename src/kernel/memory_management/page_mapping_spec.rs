@@ -240,7 +240,8 @@ pub open spec fn mapped_1g_page_pagetable_wf(pt_mp: PageTableLockedMap, pt_lower
                 &&& leaf is Some
                 &&& leaf->0.addr == page_index2page_ptr(p_i)
             }
-    // Every present 1G mapping of a table points at a Mapped1g page that lists it and shares its container.
+    // Every 1G mapping of a table (a 1G leaf with the kernel_present bit set, present bit set or clear; no 1G leaf maps IO)
+    // points at a Mapped1g page that lists it and shares its container.
     &&& forall|pt: RwLockPageTableRoot, va: VAddr|
         #![trigger whole_pagetable(pt_mp, pt_lower, pt).mapping_1g().contains_key(va)]
         pt_mp.dom().contains(pt)
