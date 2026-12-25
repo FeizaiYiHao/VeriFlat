@@ -181,7 +181,6 @@ proof fn kernel_process_published_and_parent_unlocked_implies_u_container_map(
     before: &KernelK, after: &KernelK, child: RwLockProcessPtr, container: RwLockContainerPtr, pcid_allocator: RwLockPcidAllocatorPtr, pcid: Pcid,
 )
     requires
-        container_pcid_allocator_wf(before.ctn_mp, before.pcid_allc_mp),
         pcid_allocator_objects_wf(before.pcid_allc_mp),
         *after == (KernelK { pg_arr: after.pg_arr, prc_mp: after.prc_mp, thrd_mp: after.thrd_mp, ctn_mp: after.ctn_mp,
             pt_mp: after.pt_mp, pt_lower: after.pt_lower, it_mp: after.it_mp, pcid_counters_mp: after.pcid_counters_mp, ..*before }),

@@ -219,7 +219,8 @@ impl KernelSteps {
             krnl.irt.view().iommu_roots() == old(self).snapshot_k().irt.view().iommu_roots(),
             krnl.cpu_tlb.view() == old(self).snapshot_k().cpu_tlb.view(),
             krnl.iommu_tlb.view() == old(self).snapshot_k().iommu_tlb.view(),
-            krnl.cpu_op.view().view() == old(self).snapshot_k().cpu_op.view().view().update(cpu_id as int, cpu_op_after_step(old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().state)),
+            krnl.cpu_op.view().view() == old(self).snapshot_k().cpu_op.view().view().update(cpu_id as int,
+                cpu_op_after_step(old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().state)),
             old(self).snapshot_k().cpu_op.view().view()[cpu_id as int] is InStep || old(self).snapshot_k().cpu_op.view().view()[cpu_id as int] is Idle,
             krnl.cpu_arr.entries_unchanged_except(&old(self).snapshot_k().cpu_arr, cpu_id),
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.wlocked_by_thread(cpu_id),
@@ -234,18 +235,22 @@ impl KernelSteps {
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn == ctn_ptr,
             old(self).snapshot_k().ctn_mp.spec_index(ctn_ptr).write_owner_u() is Some,
             forall|p: RwLockProcessPtr| #![trigger krnl.prc_mp.spec_index(p)]
-                krnl.prc_mp.dom().contains(p) && old(self).snapshot_k().prc_mp.dom().contains(p) ==> krnl.prc_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().prc_mp.spec_index(p).lock_state_u(),
+                krnl.prc_mp.dom().contains(p) && old(self).snapshot_k().prc_mp.dom().contains(p)
+                    ==> krnl.prc_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().prc_mp.spec_index(p).lock_state_u(),
             forall|p: RwLockPageTableRoot| #![trigger krnl.pt_mp.spec_index(p)]
                 krnl.pt_mp.dom().contains(p) && old(self).snapshot_k().pt_mp.dom().contains(p) ==> {
                     &&& krnl.pt_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().pt_mp.spec_index(p).lock_state_u()
-                    &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), p).lower.pt_window_locks == whole_pagetable(old(self).snapshot_k().pt_mp, old(self).snapshot_k().pt_lower.view(), p).lower.pt_window_locks
+                    &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), p).lower.pt_window_locks
+                        == whole_pagetable(old(self).snapshot_k().pt_mp, old(self).snapshot_k().pt_lower.view(), p).lower.pt_window_locks
                 },
             forall|p: RwLockPageTableRoot| #![trigger krnl.it_mp.spec_index(p)]
                 krnl.it_mp.dom().contains(p) && old(self).snapshot_k().it_mp.dom().contains(p) ==> krnl.it_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().it_mp.spec_index(p).lock_state_u(),
             forall|p: RwLockThreadPtr| #![trigger krnl.thrd_mp.spec_index(p)]
-                krnl.thrd_mp.dom().contains(p) && old(self).snapshot_k().thrd_mp.dom().contains(p) ==> krnl.thrd_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().thrd_mp.spec_index(p).lock_state_u(),
+                krnl.thrd_mp.dom().contains(p) && old(self).snapshot_k().thrd_mp.dom().contains(p)
+                    ==> krnl.thrd_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().thrd_mp.spec_index(p).lock_state_u(),
             forall|p: RwLockEndpointPtr| #![trigger krnl.edp_mp.spec_index(p)]
-                krnl.edp_mp.dom().contains(p) && old(self).snapshot_k().edp_mp.dom().contains(p) ==> krnl.edp_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().edp_mp.spec_index(p).lock_state_u(),
+                krnl.edp_mp.dom().contains(p) && old(self).snapshot_k().edp_mp.dom().contains(p)
+                    ==> krnl.edp_mp.spec_index(p).lock_state_u() == old(self).snapshot_k().edp_mp.spec_index(p).lock_state_u(),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
             container_release_step_pre(old(self).snapshot_u(), cpu_id),

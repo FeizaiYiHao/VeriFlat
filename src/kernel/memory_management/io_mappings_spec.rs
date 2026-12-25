@@ -23,7 +23,8 @@ pub open spec fn pci_bar_table_wf(pci_bars: Seq<PciBarEntry>) -> bool {
             && 0 <= j < pci_bars.len()
             && i != j
             ==>
-            pci_bars.spec_index(i).base as int + pci_bars.spec_index(i).size as int <= pci_bars.spec_index(j).base as int || pci_bars.spec_index(j).base as int + pci_bars.spec_index(j).size as int <= pci_bars.spec_index(i).base as int
+            pci_bars.spec_index(i).base as int + pci_bars.spec_index(i).size as int <= pci_bars.spec_index(j).base as int
+                || pci_bars.spec_index(j).base as int + pci_bars.spec_index(j).size as int <= pci_bars.spec_index(i).base as int
 }
 
 /// The index of an entry of `pci_bars` whose covering 4K pages contain the 4K page base `addr`, if any.

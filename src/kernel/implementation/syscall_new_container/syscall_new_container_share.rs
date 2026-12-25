@@ -1041,7 +1041,8 @@ pub(super) fn create_new_container_root_thread_and_finish(
         let finished_lctx = *lctx;
         krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
         lctx_no_thread_locks_implies_cpu_thread_not_wlocked(&*krnl, &*lctx);
-        assert(finished_lctx.container_lock_map().dom().contains(child_ctn_ptr) && finished_lctx.container_lock_map().dom().contains(parent_ctn_ptr) && finished_lctx.cpu_lock_map().dom().contains(caller_cpu_id));
+        assert(finished_lctx.container_lock_map().dom().contains(child_ctn_ptr) && finished_lctx.container_lock_map().dom().contains(parent_ctn_ptr)
+            && finished_lctx.cpu_lock_map().dom().contains(caller_cpu_id));
     }
     let ghost child_k = *krnl;
     proof {
@@ -1076,7 +1077,8 @@ proof fn new_container_finish_step_from_k(
 )
     requires
         krnl.inv(),
-        krnl.pt_lower.view() =~= (*pre).pt_lower.view().insert(source_pagetable_ptr, krnl.pt_lower.view().spec_index(source_pagetable_ptr)) .insert(child_pagetable_ptr, krnl.pt_lower.view().spec_index(child_pagetable_ptr)),
+        krnl.pt_lower.view() =~= (*pre).pt_lower.view().insert(source_pagetable_ptr, krnl.pt_lower.view().spec_index(source_pagetable_ptr))
+            .insert(child_pagetable_ptr, krnl.pt_lower.view().spec_index(child_pagetable_ptr)),
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks
             == pagetable_window_locks_after_unlocking_range(whole_pagetable((*pre).pt_mp, (*pre).pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks, source_range),
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), child_pagetable_ptr).lower.pt_window_locks

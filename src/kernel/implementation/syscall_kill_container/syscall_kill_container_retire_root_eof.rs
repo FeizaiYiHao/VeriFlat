@@ -122,6 +122,8 @@ pub(crate) proof fn kill_container_retire_root_eof(
     kill_retire_eof_iommu(pre, post, cpu_id, target, None, ctn_ptr, allc_ptr);
     kill_retire_eof_tlb(pre, post, cpu_id, target, None, ctn_ptr, allc_ptr);
     assert(post.pcid_counters_mp == pre.pcid_counters_mp && post.pcid_allc_mp == pre.pcid_allc_mp) by { reveal(kill_retire_eof_transition_framing); };
-    assert(cpu_own_container_write_owner_wf(post.ctn_mp, post.cpu_arr)) by { reveal(kill_retire_eof_transition_framing); cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr); };
+    assert(cpu_own_container_write_owner_wf(post.ctn_mp, post.cpu_arr)) by {
+        reveal(kill_retire_eof_transition_framing); cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
+    };
 }
 } // verus!

@@ -106,7 +106,8 @@ pub fn syscall_cpu_offline_request_child(krnl: &mut KernelK, Tracked(lctx): Trac
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, caller_ptr);
-            cpu_offline_request_child_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, target_cpu_id, RetValueType::ErrorContainerZombie);
+            cpu_offline_request_child_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u,
+                kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, target_cpu_id, RetValueType::ErrorContainerZombie);
             cpu_offline_request_child_result_from_k(&*old(krnl), &mid, cpu_id, child_idx, target_cpu_id, RetValueType::ErrorContainerZombie, false);
         }
         return RetValueType::ErrorContainerZombie;
@@ -119,14 +120,17 @@ pub fn syscall_cpu_offline_request_child(krnl: &mut KernelK, Tracked(lctx): Trac
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, caller_ptr);
-            cpu_offline_request_child_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, target_cpu_id, RetValueType::ErrorCpuOwnerMismatch);
+            cpu_offline_request_child_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u,
+                kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, target_cpu_id, RetValueType::ErrorCpuOwnerMismatch);
             cpu_offline_request_child_result_from_k(&*old(krnl), &mid, cpu_id, child_idx, target_cpu_id, RetValueType::ErrorCpuOwnerMismatch, false);
         }
         return RetValueType::ErrorCpuOwnerMismatch;
     }
-    let ret = cpu_offline_request_child_locked(krnl, Tracked(lctx), Tracked(steps), cpu_id, child_idx, target_cpu_id, caller_ptr, Tracked(cpu_lock_perm), Tracked(container_lock_perm), Ghost(*old(krnl)));
+    let ret = cpu_offline_request_child_locked(krnl, Tracked(lctx), Tracked(steps), cpu_id, child_idx,
+        target_cpu_id, caller_ptr, Tracked(cpu_lock_perm), Tracked(container_lock_perm), Ghost(*old(krnl)));
     proof {
-        cpu_offline_request_child_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, target_cpu_id, ret);
+        cpu_offline_request_child_trace_steps(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)),
+            locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, target_cpu_id, ret);
     }
     ret
 }

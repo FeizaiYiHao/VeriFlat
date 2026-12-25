@@ -253,8 +253,6 @@ pub(super) proof fn publish_staged_container_root_eof_object_pages_container_pro
     requires
         pre.inv(),
         post.subsystems_inv(),
-        container_owned_pages_wf(post.ctn_mp, post.pg_arr),
-        process_pagetable_wf(post.prc_mp, post.pt_mp),
         page_ptr_2m_valid(container_page),
         page_ptr_2m_valid(pcid_allocator_page),
         page_ptr_valid(allocator_4k_page),
@@ -296,7 +294,6 @@ pub(super) proof fn publish_staged_container_root_eof_object_pages_iommu(
     requires
         pre.inv(),
         post.subsystems_inv(),
-        container_owned_pages_wf(post.ctn_mp, post.pg_arr),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         page_ptr_2m_valid(container_page),
         page_ptr_2m_valid(pcid_allocator_page),

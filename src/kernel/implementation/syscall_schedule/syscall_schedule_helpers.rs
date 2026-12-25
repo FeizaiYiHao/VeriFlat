@@ -242,7 +242,8 @@ pub(super) fn schedule_switch_unlock_and_record(
             assert(krnl.cpu_op.view().view() =~= steps.snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::Trap));
             process_cpu_wf_at(switch_k.prc_mp, switch_k.cpu_arr, cpu_id); thread_cpu_wf_cpu_at(switch_k.thrd_mp, switch_k.cpu_arr, cpu_id); cpu_fp_wf_at(switch_k.cpu_fp.view().view(), switch_k.cpu_arr, cpu_id);
             if let Some(t) = current_thread { thread_cpu_wf_thread_at(switch_k.thrd_mp, switch_k.cpu_arr, t); }
-            process_pcid_counter_wf_process_at(switch_k.ctn_mp, switch_k.prc_mp, switch_k.pcid_counters_mp, entry_k.thrd_mp.spec_index(next_thread).view().owning_prc); process_objects_wf_at(switch_k.prc_mp, entry_k.thrd_mp.spec_index(next_thread).view().owning_prc);
+            process_pcid_counter_wf_process_at(switch_k.ctn_mp, switch_k.prc_mp, switch_k.pcid_counters_mp, entry_k.thrd_mp.spec_index(next_thread).view().owning_prc);
+            process_objects_wf_at(switch_k.prc_mp, entry_k.thrd_mp.spec_index(next_thread).view().owning_prc);
             reveal(kernel_context_switch_fields); reveal(scheduler_context_switch_eof_transition_framing);
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged);
             reveal(kernel_process_nonlock_fields_unchanged); broadcast use kernel_process_nonlock_fields_unchanged_transitive;

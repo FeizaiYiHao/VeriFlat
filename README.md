@@ -27,7 +27,10 @@ follow the dependency boundaries in the
   small `boot/dom0`, which says hello and runs one short self-test per syscall
   (`boot/run.sh`).
 - `proofs`: `main` plus the theorem crates `noninterference/`, `liveness/`,
-  and `deadlockfree/`, and the step-bound clauses in `src/`.
+  `usermem/`, `deadlockfree/`, and `pagesafety/` (page partition and TLB
+  safety from the kernel invariant), each verified by its own script
+  (`<crate>/verify-*.sh`) or all five by `./verify-theorems.sh`, and the
+  step-bound clauses in `src/`.
 - `bench`: `main` plus the benchmark dom0 (`boot/dom0-bench`), the device
   drivers (`boot/ice`, `boot/ice-linux`), and the benchmark scripts
   (`boot/bench/`).
@@ -86,10 +89,101 @@ wrappers. The raw interleaving boundary remains trusted; callers use K-state
 conditions to establish each wrapper's user-visible transition.
 
 The trusted code also includes low-level lock and memory primitives and permission
-construction using `Tracked::assume_new()` inside `external_body` functions (the
+construction using `Tracked::assume_new()` inside `external_body` functions; the one
+`#[verifier::external]` function, `LockCell::new_wlocked_for_retype`, uses
+`Ghost::assume_new()` (the
 [cardinality](src/kernel/lemma/kernel_cardinality_lemmas.rs) lemmas and the fold lemmas in
 `src/kernel/lemma/kernel_fold_lemmas.rs` are proven). Verification
-results depend on these contracts.
+results depend on these contracts. [TrustedBase.md](TrustedBase.md) lists every trusted
+item, the boot, hardware, and environment assumptions, the unverified components, and the
+hypotheses of the theorems on `proofs`, with counts.
+
+## Known limitations
+
+- No IPI wakes an idle cpu for a woken or new thread. A thread woken by IPC, a
+  reply, or a kill, or created by `new_thread`, joins the run queue of the
+  acting cpu (for a cross-container IPC wake, the queue of the peer's
+  `last_cpu`); only `cpu_online` sends a wake-up IPI (`ipi_wake` in
+  `src/cpu/cpu_ipi.rs`). An idle, halted cpu notices such a thread at its next
+  tick, so a cross-core wake can wait up to one tick; in the `no-timer` build it
+  waits for some other interrupt.
+- dom0's self-test fails in the `no-timer` build (`NO_TIMER=1 boot/run.sh`, the
+  known-failing variant `no-timer` of `boot/run-all.sh`). An offline request
+  sends no IPI, so it completes on an idle cpu only when the cpu wakes for
+  another reason (the target goes Off at its next `sys_schedule`, user-mode
+  tick, or idle-loop iteration), and the self-test's waits for a cpu to go Off
+  time out: at SMP 4, `zombie_stress` times out waiting for cpu 2 to go Off
+  (reproduced on efa58cad1, c6d56db24 and 44f7db668).
+- Interrupts are not modelled: the model has no timer, no halted cpu and no
+  wake-up (a timer tick is an entry event that carries no cause, followed by
+  whatever kernel step the glue calls), so a missing wake-up cannot be found by
+  verification. Besides the two items above, `kill_container` moves an idle
+  cpu to the container that takes it over without waking it, although that
+  container's shard for the cpu may already hold threads, and the orphan pull
+  of one idle pass looks at one orphan shard only. That every online cpu
+  eventually runs its scheduling entries is only hypothesis (1) of the
+  liveness theorem. NMIs (remote TLB flushes) and the running-to-idle IPI are
+  modelled, as effects of the sender's step. Modelling interrupts is an open
+  item of [Methodology.md](Methodology.md#open-items).
+- Fixed in 44f7db668: a cpu could halt with runnable threads in its own run
+  queue after a kill from another cpu. The kill marks the cpu's lock in one
+  section and unmarks it in a later one; an idle-loop step that met the mark
+  returned Idle or Nothing, so the trap layer halted the cpu with its queue
+  not empty, until its next tick (for ever in the `no-timer` build). Now the
+  idle-loop entries (`syscall_schedule`, `rebalance_pull`, the orphan pull,
+  `cpu_offline_check`, and the Off wait's `cpu_online_resume`) report a step
+  refused on a kill mark (of the cpu, or of the queue head they would take) as
+  the result `Refused`; the trap layer retries at once on `Refused` and alone
+  decides to halt, clearing `wake_seen` once per idle-loop iteration; no
+  verified code halts and the lock code no longer touches `wake_seen`.
+  Measured with a probe of 2000 cross-cpu kills per boot: on c6d56db24, 1593
+  (SMP 4) and 686 (SMP 16) of the kills delayed a queued thread by 4M TSC
+  cycles or more, and the `no-timer` build hung at the first kill; on the fix,
+  none, and no hang.
+- Fixed in c6d56db24: the `ds`/`es`/`fs`/`gs` selectors were neither saved nor
+  reset across a thread switch, so a thread could read what a thread of another
+  container had left on its cpu. The trap layer now loads the null selector into
+  all four at every return to ring 3 and keeps the FS and user GS bases 0
+  (trusted, `boot/kernel/src/syscalls/mod.rs`; [TrustedBase.md](TrustedBase.md)
+  §6.3), and dom0's self-test `segment_selectors` checks it. The selectors and
+  bases are still not modelled.
+- Fixed in c6d56db24: the trusted contract `dynamic_wlock_ensures`
+  (`src/locks/lock_cell.rs`) stated a refused container-lock acquisition
+  (`ErrorContainerLockOrderConflict`) as a fact of the call's entry state,
+  which real runs did not guarantee. A successful dynamic acquisition now ends
+  the Acquire phase and `dynamic_wunlock` requires it, so every container hold
+  spans a recorded step boundary (the `ContainerLock` and `ContainerRelease`
+  steps of [SystemCalls.md](SystemCalls.md)) and a refusal is true of a recorded
+  state. A deeper process's container-lock calls can still be refused while a
+  shallower process holds the container: that is by design, and the model now
+  says exactly when.
+- The AVX-512 save, restore and reset paths have never run. The kernel enables
+  the three AVX-512 state components only when the boot cpu has AVX-512F and all
+  three (`init_user_fp` in `boot/kernel/src/cpu.rs`), and the FP self-test
+  checks the `zmm` and opmask registers only then; every FP boot so far ran
+  under KVM on hosts without AVX-512.
+- Fixed in c6d56db24, not yet tested on a real CloudLab c6320: the loader
+  panicked there ("BAR range overflows") because the Haswell-EP power control
+  unit reads a constant at its BAR0. The loader now skips a BAR register whose
+  sizing is not that of a memory BAR, with a warning line
+  ([TrustedBase.md](TrustedBase.md) §4).
+- Liveness (`liveness/`, branch `proofs`) is not linked to the kernel: no lemma
+  derives its start-state hypotheses (`world_quiescent`, `queue_inv`,
+  `no_kill_container_marks`) from the boot state, or its behaviours from runs of
+  the exec code. Its world excludes steps that the U specs allow and the proofs
+  cannot yet handle: the open coverage gaps G26 (`share_directory_room`) and G36
+  to G38 (`kc_pages_backed`, `kc_retire_room`, `kc_root_parentless`) of
+  `liveness/u_gaps.md`; for G37 and G38 the kernel side is proved
+  (`liveness/src/kc_kernel.rs`), but they stay restrictions of the world. The theorem that a queued thread eventually runs assumes
+  that timer ticks arrive infinitely often (`timer_ticks_infinitely_often`), so
+  it says nothing about the `no-timer` build. [TrustedBase.md](TrustedBase.md)
+  §8 lists every hypothesis.
+- The debug and information syscalls of the trap layer (`NR_DEBUG_PRINT`,
+  `NR_DEBUG_EXIT`, `NR_DEBUG_DMA_DEVICE`, `NR_DEBUG_DMA_PROBE`, `NR_DEBUG_NULL`,
+  `NR_PCI_INFO`, `NR_PCI_BAR` in `boot/kernel/src/syscalls/mod.rs`) are outside
+  the verified model and check no caller: any thread of any container can stop
+  or reset the machine (`NR_DEBUG_EXIT`), start the DMA test device's probe, and
+  read the loader's PCI and BAR records.
 
 ## License
 

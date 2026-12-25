@@ -522,7 +522,6 @@ proof fn map_owned_1g_page_eof_staged_pages(pre: KernelK, post: KernelK, pg_ptr:
 proof fn map_owned_1g_page_eof_page_owners(pre: KernelK, post: KernelK, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, pagetable_ptr: RwLockPageTableRoot, va: VAddr)
     requires
         page_object_owner_wf(pre.ctn_mp, pre.thrd_mp, pre.pg_arr),
-        container_owned_pages_wf(pre.ctn_mp, pre.pg_arr),
         thread_staged_pages_wf(pre.thrd_mp, pre.pg_arr),
         map_owned_1g_page_eof_transition_framing(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va),
         index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr)),

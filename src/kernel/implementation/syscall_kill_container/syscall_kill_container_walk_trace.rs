@@ -49,7 +49,8 @@ pub(crate) proof fn kill_container_result_pre_from_k(
             &&& !container.being_killed() && !conflict && mid.prc_mp.spec_index(prc_ptr).being_killed() ==> result is ErrorProcessKilled
             &&& !container.being_killed() && !conflict && !mid.prc_mp.spec_index(prc_ptr).being_killed() && mid.thrd_mp.spec_index(thrd_ptr).being_killed() ==> result is ErrorThreadKilled
             &&& live && child_idx >= children.len() ==> result is ErrorInvalidChild
-            &&& live && child_idx < children.len() && mid.ctn_mp.dom().contains(children[child_idx as int]) && mid.ctn_mp.spec_index(children[child_idx as int]).being_killed() ==> result is ErrorContainerKilled
+            &&& live && child_idx < children.len() && mid.ctn_mp.dom().contains(children[child_idx as int]) && mid.ctn_mp.spec_index(children[child_idx as int]).being_killed()
+                ==> result is ErrorContainerKilled
         }),
 {
     let children = mid.ctn_mp.spec_index(ctn_ptr).view().children.view();
