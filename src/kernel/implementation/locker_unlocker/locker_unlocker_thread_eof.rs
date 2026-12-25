@@ -132,7 +132,8 @@ pub(super) proof fn set_thread_syscall_progress_eof(pre: KernelK, post: KernelK,
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         post.thrd_mp.spec_index(thrd_ptr).killer_info() == pre.thrd_mp.spec_index(thrd_ptr).killer_info(),
         post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { syscall_progress: progress, ..pre.thrd_mp.spec_index(thrd_ptr).view() }),
-        progress.view() is Some ==> pre.thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is Some,
+        progress.view() is Some ==> pre.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id: lctx.cpu_id() })
+            || pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is Some,
         progress_peer_of(progress.view()) == progress_peer_of(pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view())
             || (progress_peer_of(pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()) matches Some(peer_ptr) ==> !(pre.thrd_mp.spec_index(peer_ptr).view().state matches ThreadState::IPC_TRANSIT { partner, .. } && partner == thrd_ptr)),
     ensures
