@@ -100,22 +100,6 @@ hypotheses of the theorems on `proofs`, with counts.
 
 ## Known limitations
 
-- A cpu can halt with runnable threads in its own run queue. A kill from another
-  cpu marks the cpu's lock in one section and, in a later one, forces the cpu to
-  idle with the running-to-idle IPI and unmarks the lock. If the cpu's schedule
-  step runs before the killer unmarks the lock, the step is refused on the mark and returns Idle without clearing the glue's
-  `wake_seen` flag; the killer then unmarks and releases the lock without an
-  IPI; `rebalance_pull` and the orphan pull take the cpu's own lock, which
-  clears `wake_seen`, and return Nothing because its own queue is not empty; and
-  `veriflat_halt_until_ipi` halts the cpu (`run_idle` in
-  `boot/kernel/src/syscalls/mod.rs`). The same happens when the head of the
-  cpu's queue is a marked thread (`schedule_lock_queue_head` returns `None`).
-  The cpu runs the threads at its next interrupt: the next tick (5,000,000 LAPIC
-  timer counts, about 10 ms under KVM) or an IPI; in the `no-timer` build only
-  an unrelated interrupt ends the halt. Measured with a probe build of efa58cad1:
-  63-84% of the cross-cpu kills at SMP 4 delayed a queued thread by about a tick,
-  and the `no-timer` build hung at the first or second kill in 6 of 6 boots. Not
-  fixed on this revision.
 - No IPI wakes an idle cpu for a woken or new thread. A thread woken by IPC, a
   reply, or a kill, or created by `new_thread`, joins the run queue of the
   acting cpu (for a cross-container IPC wake, the queue of the peer's
@@ -129,12 +113,11 @@ hypotheses of the theorems on `proofs`, with counts.
   another reason (the target goes Off at its next `sys_schedule`, user-mode
   tick, or idle-loop iteration), and the self-test's waits for a cpu to go Off
   time out: at SMP 4, `zombie_stress` times out waiting for cpu 2 to go Off
-  (reproduced on efa58cad1 and on c6d56db24). The first item can also halt a
-  cpu for ever in this build.
+  (reproduced on efa58cad1, c6d56db24 and 44f7db668).
 - Interrupts are not modelled: the model has no timer, no halted cpu and no
   wake-up (a timer tick is an entry event that carries no cause, followed by
   whatever kernel step the glue calls), so a missing wake-up cannot be found by
-  verification. Besides the three items above, `kill_container` moves an idle
+  verification. Besides the two items above, `kill_container` moves an idle
   cpu to the container that takes it over without waking it, although that
   container's shard for the cpu may already hold threads, and the orphan pull
   of one idle pass looks at one orphan shard only. That every online cpu
@@ -142,6 +125,21 @@ hypotheses of the theorems on `proofs`, with counts.
   liveness theorem. NMIs (remote TLB flushes) and the running-to-idle IPI are
   modelled, as effects of the sender's step. Modelling interrupts is an open
   item of [Methodology.md](Methodology.md#open-items).
+- Fixed in 44f7db668: a cpu could halt with runnable threads in its own run
+  queue after a kill from another cpu. The kill marks the cpu's lock in one
+  section and unmarks it in a later one; an idle-loop step that met the mark
+  returned Idle or Nothing, so the trap layer halted the cpu with its queue
+  not empty, until its next tick (for ever in the `no-timer` build). Now the
+  idle-loop entries (`syscall_schedule`, `rebalance_pull`, the orphan pull,
+  `cpu_offline_check`, and the Off wait's `cpu_online_resume`) report a step
+  refused on a kill mark (of the cpu, or of the queue head they would take) as
+  the result `Refused`; the trap layer retries at once on `Refused` and alone
+  decides to halt, clearing `wake_seen` once per idle-loop iteration; no
+  verified code halts and the lock code no longer touches `wake_seen`.
+  Measured with a probe of 2000 cross-cpu kills per boot: on c6d56db24, 1593
+  (SMP 4) and 686 (SMP 16) of the kills delayed a queued thread by 4M TSC
+  cycles or more, and the `no-timer` build hung at the first kill; on the fix,
+  none, and no hang.
 - Fixed in c6d56db24: the `ds`/`es`/`fs`/`gs` selectors were neither saved nor
   reset across a thread switch, so a thread could read what a thread of another
   container had left on its cpu. The trap layer now loads the null selector into

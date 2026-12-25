@@ -3,23 +3,25 @@
 This document lists what the verification of VeriFlat does not check. A verified result holds only if every item
 below behaves as stated. It covers the trusted items inside the verified sources (`src/`), the assumptions on the
 boot glue, the hardware and the environment, the unverified components, and the hypotheses of the theorems on
-branch `proofs`. The items were collected from the code of `main` c6d56db24 and `proofs` aad357ec7; the counts
+branch `proofs`. The items were collected from the code of `main` 44f7db668 and `proofs` 8d3fd7152; the counts
 exclude comments. The fixes that landed in c6d56db24 changed trusted contracts (§3.2, §3.6) and the trap layer (§6.3),
-not the set of trusted items: the counts are those of efa58cad1 / 82a8cc3d2 as well. A changed contract or a new trusted item needs the owner's approval
+not the set of trusted items. The idle-loop fix of 44f7db668 removed one trusted item, `halt_until_ipi` (an
+`external_body` function and its platform hook `veriflat_halt_until_ipi`): no verified code halts, and the trap layer
+alone decides to halt (§6.2). A changed contract or a new trusted item needs the owner's approval
 ([style-and-discipline.md](.codex/skills/veriflat-proof/references/style-and-discipline.md), "Proof discipline").
 
 ## 1. Counts
 
 | Kind | `main` | `proofs` |
 |---|---|---|
-| `#[verifier::external_body]` | 168: 150 exec functions, 14 proof functions, 4 structs | 168, the same items |
+| `#[verifier::external_body]` | 167: 149 exec functions, 14 proof functions, 4 structs | 167, the same items |
 | `#[verifier::external]` | 1 (`LockCell::new_wlocked_for_retype`) | 1 |
 | `uninterp spec fn` | 9 | 9 |
 | `assume_new` in `src/` | 65 on 53 lines: 61 `Tracked::assume_new`, 4 `Ghost::assume_new` | 65 |
 | `assume_new` in the boot glue (`boot/kernel/src/`) | 62 on 32 lines: 48 `Tracked`, 14 `Ghost` | 62 |
 | `assume(...)`, `admit()`, `assume_specification`, `external_fn_specification` | 0 | 0 |
 | Boot-only constructors sealed by `requires false` | 5 | 5 |
-| Platform hooks declared in `src/` (`extern "C"`) | 12 | 12 |
+| Platform hooks declared in `src/` (`extern "C"`) | 11 | 11 |
 | Environment events (`kernel_k_*` in `src/kernel/kernel_env_step_spec.rs`) | 13 | 13 |
 | Trusted items in the theorem crates | - (not on `main`) | 0 of every kind above |
 
@@ -31,7 +33,7 @@ checks.
 The counts can be re-derived with `git grep` from the repository root:
 
 ```sh
-git grep -h -E '^\s*#\[verifier(::|\()external_body' -- src | wc -l                   # 168
+git grep -h -E '^\s*#\[verifier(::|\()external_body' -- src | wc -l                   # 167
 git grep -h -E '^\s*#\[verifier(::|\()external(\]|\))' -- src | wc -l                 # 1
 git grep -h -E '\buninterp\s+spec\s+fn' -- src | grep -v -E '^\s*//' | wc -l          # 9
 git grep -h -E '\bassume_new\b' -- src | grep -v -E '^\s*//' | wc -l                  # 53 lines
@@ -177,7 +179,7 @@ These turn owned page permissions into kernel objects and back. The approved lis
 
 The cells themselves are `static` items with `unsafe impl Sync` outside `verus!` in the same files.
 
-### 3.6 CPU, interrupts and TLBs (16 `external_body`)
+### 3.6 CPU, interrupts and TLBs (15 `external_body`)
 
 | Item | File | Trusted to |
 |---|---|---|
@@ -187,7 +189,6 @@ The cells themselves are `static` items with `unsafe impl Sync` outside `verus!`
 | `CpuOpArray::ipi_running_to_idle`, `mark_idle_after_wake` (proof) | same | the remote cpu moves to its idle loop (running-to-idle IPI, draining its store buffer; wake-up IPI from `wait_until_online`) |
 | `ipi_remote_running_to_idle_raw` | `src/cpu/atomic_pcid_cr3.rs` | the running-to-idle IPI (`veriflat_ipi_running_to_idle`): the marked target loads the default cr3, diverts its next trap exit to the idle loop, resets and disables its extended registers without saving them, and acknowledges in its idle loop; the caller spins for the acknowledgement; returns the target's `TrapFramePerm`. It requires the Acquire phase: it opens the section that later clears the mark (`unkill`), never the section that set it, so every own-cpu acquisition the target makes while marked lies between a recorded state that shows the mark and the end of that section |
 | `ipi_wake` | `src/cpu/cpu_ipi.rs` | the wake-up IPI (`veriflat_send_ipi`) releases an Off cpu from `wait_until_online` into its idle loop |
-| `halt_until_ipi` | same | `sti; hlt` until an interrupt, no model effect (`veriflat_halt_until_ipi`) |
 | `CpuTLB::write_cr3_pcid` | `src/cpu/cpu_tlb_def.rs` | the cr3 write; the walker may refill the new PCID only from present entries of the table `cr3` roots |
 | `flush_remote_pcid`, `flush_remote_va_range` | `src/cpu/cpu_tlb_def/cpu_tlb_flush.rs` | INVPCID single-context / individual-address flushes run by the target cpu in its NMI handler, which drains its store buffer |
 | `flush_local_va_range`, `flush_all_local_pcids` | same | the local INVPCID flushes of a range, and of every non-default PCID before the cpu goes Off |
@@ -233,10 +234,9 @@ The table-page items are in §3.4. The boot checks the IOMMU model depends on ar
 ### 3.10 Unverified Rust inside `src/`
 
 Code outside `verus!` blocks is compiled but not verified:
-- the 12 platform hooks declared `extern "C"` and implemented by the boot glue (§6.2):
+- the 11 platform hooks declared `extern "C"` and implemented by the boot glue (§6.2):
   `veriflat_disable_interrupts`, `veriflat_enable_interrupts` (`src/locks/lock_inner_t.rs`),
-  `veriflat_ipi_running_to_idle` (`src/cpu/atomic_pcid_cr3.rs`), `veriflat_send_ipi`, `veriflat_halt_until_ipi`
-  (`src/cpu/cpu_ipi.rs`), `veriflat_remote_flush_pcid`, `veriflat_local_flush_all_pcids`,
+  `veriflat_ipi_running_to_idle` (`src/cpu/atomic_pcid_cr3.rs`), `veriflat_send_ipi` (`src/cpu/cpu_ipi.rs`), `veriflat_remote_flush_pcid`, `veriflat_local_flush_all_pcids`,
   `veriflat_local_flush_va_range`, `veriflat_remote_flush_va_range` (`src/cpu/cpu_tlb_def/cpu_tlb_flush.rs`),
   `veriflat_iommu_invalidate_domain`, `veriflat_iommu_invalidate_iotlb_domain`, `veriflat_iommu_flush_to_memory`
   (`src/iommu/iotlb.rs`);
@@ -315,11 +315,19 @@ hooks, and runs the trap and idle paths.
 
 ### 6.2 Platform hooks
 
-The 12 hooks of §3.10 are implemented in `boot/kernel/src/platform.rs` and `boot/kernel/src/iommu.rs`: interrupt
-flag control (`veriflat_disable_interrupts` also clears the cpu's `wake_seen` flag), the running-to-idle IPI handler
-and its acknowledgement, the wake-up IPI, the halt (which checks `wake_seen` with interrupts off before
-`sti; hlt`), the NMI-based remote TLB flushes and local INVPCID flushes, and the VT-d queued invalidations and cache
-write-backs. Each is trusted to do what the matching `external_body` contract states.
+The 11 hooks of §3.10 are implemented in `boot/kernel/src/platform.rs` and `boot/kernel/src/iommu.rs`: interrupt
+flag control (`veriflat_disable_interrupts` is `cli` only), the running-to-idle IPI handler and its acknowledgement,
+the wake-up IPI, the NMI-based remote TLB flushes and local INVPCID flushes, and the VT-d queued invalidations and
+cache write-backs. Each is trusted to do what the matching `external_body` contract states.
+
+The halt is glue, not a hook: `veriflat_halt_until_ipi` (`boot/kernel/src/platform.rs`) is called only by the idle loop
+(`run_idle`) and the Off wait (`wait_until_online`) in `boot/kernel/src/syscalls/mod.rs`, between kernel steps. Each
+iteration of either loop clears the cpu's `wake_seen` flag once, first; the interrupt handlers set it; the loop retries
+at once when an idle-loop entry returns `Refused` (a killer's mark kept it from looking: `ScheduleResult`,
+`RebalanceResult`, `OfflineCheckResult`, `OnlineResumeResult`), and halts only after every entry of the iteration
+looked and found nothing, checking `wake_seen` with interrupts off before `sti; hlt`. Trusted, not verified: that this
+loses no wake-up that some IPI announces; a change that no IPI announces (an offline request, a thread queued for a
+halted cpu) waits for the next interrupt ([Methodology.md](Methodology.md), "Open items").
 
 ### 6.3 Trap path and registers
 
@@ -370,9 +378,9 @@ same INVPCID flushes as the TLB entries.
 |---|---|---|---|
 | Loader | `boot/aloader/` (with `crt0.asm`, `multiboot2_header.asm`, `linker.ld`) | 3,357 | multiboot loader: memory map, PCI scan and BAR report, kernel and dom0 ELF load, initial page tables |
 | ELF parser | `boot/aelf/` | 607 | ELF loading for the loader |
-| Kernel glue | `boot/kernel/` (with `ap_start.asm`) | 6,615 | boot, cpu bring-up, GDT/IDT/TSS, LAPIC/IOAPIC, timer, trap and syscall entry, idle loop, platform hooks, IOMMU driver, debug syscalls |
+| Kernel glue | `boot/kernel/` (with `ap_start.asm`) | 6,646 | boot, cpu bring-up, GDT/IDT/TSS, LAPIC/IOAPIC, timer, trap and syscall entry, idle loop, platform hooks, IOMMU driver, debug syscalls |
 | Support crates | `boot/astd/`, `boot/vsys/`, `boot/ns16550a/`, `boot/kernel-logger/` | 619, 863, 365, 105 | library code, the syscall ABI of user programs, serial driver, logger |
-| dom0 | `boot/dom0/` | 4,711 | the root process of the root container, in user mode: a hello line, one self-test per syscall, and the FP, segment-selector, zombie and kill stress tests |
+| dom0 | `boot/dom0/` | 4,725 | the root process of the root container, in user mode: a hello line, one self-test per syscall, and the FP, segment-selector, zombie and kill stress tests |
 | Boot scripts | `boot/run.sh`, `boot/run-all.sh`, `boot/tools/` | | QEMU boot of one or every boot variant, the guest-log check and the image checks of §2 |
 
 Line counts are of every tracked file in the directory (`git ls-files <dir> | xargs cat | wc -l`), comments and
@@ -483,7 +491,8 @@ id, with at least one holder edge), the wanted id at most the object's id, and `
 (`deadlockfree/src/lib.rs`, items (a)-(g)): step atomicity (`kernel_step_boundary_raw`); the lock words of §3.1
 implement their contracts; the NMI handler serves every flush request without taking a lock; the target of
 `ipi_remote_running_to_idle_raw` takes the IPI and acknowledges; the IOMMU completes every queued invalidation;
-interrupts are delivered; `halt_until_ipi` returns on an IPI. Argued in prose, not verified: the spin locks are not
+interrupts are delivered; the trap layer's halt (`veriflat_halt_until_ipi`, between kernel steps only) returns on an
+IPI. Argued in prose, not verified: the spin locks are not
 fair, so no theorem says that a given waiter eventually wins.
 
 ### 8.5 pagesafety
@@ -506,7 +515,7 @@ A word that another cpu reads without holding its lock, and acts on in a way tha
 state, keeps the steps atomic only if each change of it sits at a commit point of its section (rule in
 [lock-model.md](.codex/skills/veriflat-kernel-model/references/lock-model.md), "Lock-free-visible words"; the two words
 of the model are also described in [Methodology.md](Methodology.md), "Words read without their lock"). The table lists
-every such word on `main` c6d56db24 with the phase clause of the code that changes it. "Acquire" and "Release" are the
+every such word on `main` 44f7db668 (file:line unchanged since c6d56db24) with the phase clause of the code that changes it. "Acquire" and "Release" are the
 phases of `LocalContext.lock_phase`; "ends Acquire" means the contract requires Acquire and ensures Release.
 
 | Word | Set by (phase clause) | Cleared by (phase clause) | Lock-free readers and what depends on the read | Status |

@@ -582,9 +582,9 @@ Batch 3 (workspace run #34166, noninterference run #34165, monolith run
   in `boot/kernel/src/syscalls/mod.rs`: the scheduler, and on every
   `ORPHAN_PULL_TICKS`-th tick the orphan pull first); a tick that arrives in
   the kernel (a trampoline, the idle loop, or its `hlt`) is no event at all.
-  Halting and being woken have no counterpart: `halt_until_ipi`
-  (`src/cpu/cpu_ipi.rs`, trusted) has no model effect, the idle loop's halt
-  (`run_idle`, `veriflat_halt_until_ipi`) is glue, and the wake-up IPI of
+  Halting and being woken have no counterpart: no verified code halts, the
+  trap layer halts in its idle loop and its Off wait (`run_idle`,
+  `wait_until_online`, `veriflat_halt_until_ipi`), and the wake-up IPI of
   `cpu_online` (`ipi_wake`) is modelled only as its target's move from Off to
   Idle in `cpu_op`, not as the end of a halt. That every online cpu eventually
   runs its scheduling entries exists only as hypothesis (1),
@@ -595,30 +595,35 @@ Batch 3 (workspace run #34166, noninterference run #34165, monolith run
   `flush_remote_va_range` (`src/cpu/cpu_tlb_def/cpu_tlb_flush.rs`: the
   target's TLB entries of the PCID or range, and its store buffer); so is the
   running-to-idle IPI (`ipi_remote_running_to_idle`, `src/cpu/cpu_def.rs`).
-- Hence a missing wake-up cannot be found by verification. `run_idle` halts
-  when its schedule step returns Idle and both pulls return Nothing; a halted
-  cpu runs again at its next interrupt (the next tick, or an IPI; in the
-  `no-timer` build only an unrelated interrupt). Known instances on this
-  revision:
+- Hence a missing wake-up cannot be found by verification. An iteration of
+  `run_idle` halts only when the offline check, the schedule step and both
+  pulls looked and found nothing (`Continue`, `Idle`, `Nothing`, `Nothing`)
+  and no interrupt arrived since the iteration began; a step refused on a kill
+  mark returns `Refused` and the loop looks again at once (44f7db668). A
+  halted cpu runs again at its next interrupt: the next tick, or an IPI; in
+  the `no-timer` build only an unrelated interrupt. The cases left open on
+  this revision, each a change that no IPI announces:
   - an offline request (`cpu_offline_request`, `cpu_offline_request_child`)
-    sets the target's request flag and sends no interrupt to the target; a
-    halted target notices the request at its next tick, in the `no-timer`
-    build never, which is why dom0's self-test fails in that build at a wait
-    for a cpu to go Off;
-  - a thread woken onto another cpu's shard (a cross-container IPC wake joins
-    the shard of the peer's `last_cpu`) does not wake that cpu when it is idle;
+    sets the target's request bit and sends no interrupt; a halted target
+    notices it at its next tick, in the `no-timer` build never, which is why
+    dom0's self-test fails in that build at a wait for a cpu to go Off;
+  - a thread woken onto another cpu's shard: a cross-container IPC wake joins
+    the shard of the peer's `last_cpu`, which may belong to a halted idle cpu;
+  - a thread queued on a busy waker's own shard (a same-container IPC wake, a
+    reply, `new_thread` / `new_process`, a kill or exit that wakes a caller)
+    while other cpus of the container are halted: they could pull it, but
+    nothing wakes them;
   - `kill_container` moves an Idle cpu of the dying container to the
     container that takes it over (`transfer_idle_cpu_to_container` in
     `syscall_kill_container_cpus.rs`) without an interrupt, although that
-    container's shard for the cpu may already hold threads;
-  - the orphan pull of one idle pass looks at one orphan shard only, the first
-    at or after the cpu's cursor, and the cursor advances by one per pass
-    (`orphan_pull` in `boot/kernel/src/syscalls/mod.rs`,
-    `rebalance_orphan_pull_syscall_result`): when that shard is empty the cpu
-    halts although another orphan shard of its container may hold threads;
-  - the halt after a scheduling step refused on a kill mark (of the cpu, set
-    by a kill from another cpu, or of the head of its queue;
-    [README.md](README.md#known-limitations)) is open on this revision.
+    container's shard for the cpu already holds threads;
+  - the same move when other shards of that container hold threads;
+  - orphan shards: a thread left on the shard of a cpu that went Off or left
+    the container waits for an idle pass of one of the container's cpus, and
+    each pass looks at one orphan shard only, the first at or after the cpu's
+    cursor, which advances by one per pass (`orphan_pull` in
+    `boot/kernel/src/syscalls/mod.rs`, `rebalance_orphan_pull_syscall_result`);
+    nothing wakes a halted cpu when a shard becomes orphaned.
 - Model interrupts: a halted cpu state; a pending-wake bit per cpu (a
   lock-free-visible word, so its sets and clears must sit at commit points);
   the timer as an environment event; an invariant that a cpu with work is not
@@ -628,6 +633,12 @@ Batch 3 (workspace run #34166, noninterference run #34165, monolith run
   message says "ipi_wake / CpuLockedArray::wake_remote replace send_ipi;
   offline kick IPI removed" ([SystemCalls.md](SystemCalls.md) §15: "The
   offline kick IPI and `send_ipi` are removed").
+- The `kill_container` move-cpu step (`kill_container_move_cpu_step` in
+  `syscall_kill_container_spec.rs`) states no clause on the killer
+  container's cpu-set lock, although the exec code takes and releases that
+  lock inside the step's section ([SystemCalls.md](SystemCalls.md) §19,
+  "Differences", item 1). Tightening the step's pre is a small model change,
+  not done.
 - [TrustedBase.md](TrustedBase.md) lists every trusted item, boot assumption,
   and theorem hypothesis; [README.md](README.md#known-limitations) lists the
   known limitations.
