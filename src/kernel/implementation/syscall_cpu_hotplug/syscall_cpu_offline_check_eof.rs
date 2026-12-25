@@ -68,6 +68,7 @@ proof fn cpu_went_off_eof_process_management_inv(pre: KernelK, post: KernelK, cp
     ensures post.process_management_inv(),
 {
     reveal(cpu_went_off_eof_transition_framing);
+    cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
     assert(post.process_management_inv()) by {
         cpu_went_off_eof_container_thread_scheduler(pre, post, cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr);
         assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_set_wf); reveal(container_cpu_wf); };

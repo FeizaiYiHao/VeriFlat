@@ -225,6 +225,7 @@ proof fn create_endpoint_from_staged_page_eof_process_management_inv(
         container_objects_wf(post.ctn_mp),
         thread_objects_wf(post.thrd_mp),
         endpoint_objects_wf(post.edp_mp),
+        cpu_own_container_write_owner_wf(post.ctn_mp, post.cpu_arr),
     ensures
         post.process_management_inv(),
 {
@@ -235,7 +236,15 @@ proof fn create_endpoint_from_staged_page_eof_process_management_inv(
     assert(process_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(process_kill_mark_wf); };
     assert(container_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_kill_mark_wf); };
     assert(cpu_set_kill_mark_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp)) by { reveal(cpu_set_kill_mark_wf); };
-    assert(container_endpoint_wf(post.ctn_mp, post.edp_mp)) by { reveal(container_endpoint_wf); };
+    assert(container_endpoint_wf(post.ctn_mp, post.edp_mp)) by {
+        reveal(container_endpoint_wf);
+        assert forall|c: RwLockContainerPtr, e: RwLockEndpointPtr|
+            #![trigger post.ctn_mp.spec_index(c).view_ghost().owned_edps.view().contains(e)]
+            post.ctn_mp.dom().contains(c) && post.ctn_mp.spec_index(c).view_ghost().owned_edps.view().contains(e)
+            implies post.edp_mp.dom().contains(e) && post.edp_mp.spec_index(e).view().owning_ctn == c by {
+            if c != ctn_ptr || e != pg_ptr { assert(pre.ctn_mp.spec_index(c).view_ghost().owned_edps.view().contains(e)); }
+        };
+    };
     assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { container_cpu_wf_preserved_for_container_cpu_fields_eq(pre.ctn_mp, post.ctn_mp, post.cpu_set_mp, post.cpu_arr); };
     assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp)) by {
         thread_objects_wf_at(pre.thrd_mp, staging_thrd_ptr); reveal(create_endpoint_from_staged_page_eof_transition_framing); reveal(thread_endpoint_descriptors_wf);
@@ -279,10 +288,12 @@ pub(super) proof fn create_endpoint_from_staged_page_eof_inv(
         container_objects_wf(post.ctn_mp),
         thread_objects_wf(post.thrd_mp),
         endpoint_objects_wf(post.edp_mp),
+        post.ctn_mp.spec_index(ctn_ptr).control() == pre.ctn_mp.spec_index(ctn_ptr).control(),
     ensures
         post.inv(),
 {
     create_endpoint_from_staged_page_eof_memory_management_inv(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx);
+    assert(cpu_own_container_write_owner_wf(post.ctn_mp, post.cpu_arr)) by { reveal(create_endpoint_from_staged_page_eof_transition_framing); cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr); };
     create_endpoint_from_staged_page_eof_process_management_inv(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx);
     reveal(create_endpoint_from_staged_page_eof_transition_framing);
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {

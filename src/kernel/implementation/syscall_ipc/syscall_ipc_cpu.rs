@@ -395,6 +395,7 @@ verus! {
             target_cpu_set_lock_perm.token() == old(krnl).cpu_set_mp.spec_index(target_cpu_set).locking_thread()->Write_lock_id,
             forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)] old(lctx).cpu_lock_map().dom().contains(held_cpu_id) ==> !(old(krnl).cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off),
             transfer ==> !old(lctx).cpu_lock_map().dom().contains(transfer_cpu_id),
+            transfer ==> old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()),
             transfer ==> old(krnl).cpu_set_mp.spec_index(source_cpu_set).view().owned_cpus.off_view().contains(transfer_cpu_id),
             transfer ==> !old(krnl).cpu_set_mp.spec_index(target_cpu_set).view().owned_cpus.view().contains(transfer_cpu_id),
         ensures
@@ -598,6 +599,7 @@ verus! {
         target_cpu_set: RwLockCpuSetPtr, peer_sched_ptr: RwLockSchedulerPtr, wake_cpu_id: CpuId, transfer_cpu_id: CpuId,
     ) -> (ret: (RetValueType, Tracked<LockPerm>, Tracked<LockPerm>, Tracked<LockPerm>, Option<Tracked<LockPerm>>))
         requires
+            old(lctx).cpu_id() == cpu_id,
             old(krnl).inv(),
             old(lctx).lock_phase() is Acquire,
             typed_lock_maps_aligned(old(krnl), old(lctx)),

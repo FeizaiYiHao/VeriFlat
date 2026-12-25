@@ -102,6 +102,7 @@ proof fn thread_exit_running_to_zombie_eof_process(pre: KernelK, post: KernelK, 
     }) by { reveal(thread_scheduler_wf); reveal(container_thread_wf); reveal(process_thread_wf); };
     assert(thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp)) by { reveal(thread_endpoint_queue_wf); };
     assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { reveal(container_thread_endpoint_wf); };
+    cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
 }
 
 /// The refused exit, from the entry state `snap`, through `entry` (the cpu write-held), `locked` (the thread and the default-PCID needflush

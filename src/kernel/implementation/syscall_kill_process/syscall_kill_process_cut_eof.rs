@@ -458,6 +458,7 @@ proof fn kill_free_victim_dead_caller_eof_process(
     container_thread_wf_thread_at(pre.ctn_mp, pre.thrd_mp, victim_ptr); container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, prc_ptr);
     process_objects_wf_at(mid.prc_mp, prc_ptr);
     no_duplicates_implies_remove_value_removes_only_that_value::<RwLockThreadPtr>();
+    cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
     assert(post.process_management_inv()) by {
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };

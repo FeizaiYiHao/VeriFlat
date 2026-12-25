@@ -164,11 +164,13 @@ proof fn ipc_cpu_rendezvous_eof_process_management_inv(
         !pre.sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(peer_thrd_ptr).view().sched_linkedlist_node.addr()),
         ipc_cpu_rendezvous_eof_transition_framing(pre, post, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id),
         post.subsystems_inv(),
+        transferred ==> thread_id != transfer_cpu_id,
     ensures post.process_management_inv(),
 {
     reveal(ipc_cpu_rendezvous_eof_transition_framing);
     ipc_cpu_rendezvous_eof_cpu_wf(pre, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id);
     ipc_cpu_rendezvous_eof_endpoint_wf(pre, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id);
+    cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
     assert(post.process_management_inv()) by {
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
@@ -403,6 +405,7 @@ pub(super) proof fn ipc_cpu_rendezvous_eof(
             &&& pre.thrd_mp.dom().contains(cpu_transfer.unwrap().1)
             &&& pre.thrd_mp.spec_index(cpu_transfer.unwrap().1).view().owning_ctn == target_container
         },
+        transferred ==> thread_id != transfer_cpu_id,
     ensures
         post.inv(),
         forall|p: RwLockEndpointPtr| #![trigger post.edp_mp.spec_index(p)]

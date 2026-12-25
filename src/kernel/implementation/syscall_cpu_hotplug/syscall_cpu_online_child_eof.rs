@@ -48,6 +48,7 @@ proof fn cpu_online_child_eof_process_management_inv(pre: KernelK, post: KernelK
     ensures post.process_management_inv(),
 {
     reveal(cpu_online_child_eof_transition_framing);
+    cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
     assert(post.process_management_inv()) by { reveal(container_cpu_set_wf); reveal(container_cpu_wf); reveal(process_cpu_wf); reveal(thread_cpu_wf); reveal(cpu_array_wf); reveal(cpu_set_kill_mark_wf); };
 }
 

@@ -82,6 +82,8 @@ impl KernelK {
                 reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
             };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
+            assert(!(old(self).ctn_mp.dom().contains(old(self).cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn)
+                && old(self).ctn_mp.spec_index(old(self).cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn).wlocked_by_thread(cpu_id))) by { reveal(LockedMap::typed_lock_map_aligned); };
             wlock_cpu_eof(*old(self), *self, cpu_id, cpu_id, true);
         }
         ret
@@ -206,8 +208,10 @@ impl KernelK {
             forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)] old(lctx).cpu_lock_map().dom().contains(held_cpu_id) ==> !(old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off),
             old(lctx).lock_phase() is Acquire,
             !old(lctx).cpu_lock_map().dom().contains(cpu_id),
+            old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
+            cpu_id != old(lctx).cpu_id(),
             final(self).cpu_hw_cr3_pcid[cpu_id as int].view() == (final(self).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, final(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
@@ -247,6 +251,7 @@ impl KernelK {
                 container_cpu_set_wf_cpu_set_at(old(self).ctn_mp, old(self).cpu_set_mp, cpu_set_ptr); cpu_set_objects_wf_at(old(self).cpu_set_mp, cpu_set_ptr);
                 container_cpu_wf_container_at(old(self).ctn_mp, old(self).cpu_set_mp, old(self).cpu_arr, old(self).cpu_set_mp.spec_index(cpu_set_ptr).view().owning_ctn.view(), cpu_id);
             };
+            assert(cpu_id != old(lctx).cpu_id());
             assert(typed_lock_map_2d_ids_lt(old(lctx).pcid_counter_lock_map(), old(self).cpu_arr.lock_id_by_index(cpu_id))) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); };
             assert(old(lctx).lock_id_acyclic(old(self).cpu_arr.lock_id_by_index(cpu_id))) by {
                 reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned); reveal(UnLockedMap::typed_shard_lock_map_aligned);

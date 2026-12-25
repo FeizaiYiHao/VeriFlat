@@ -98,6 +98,7 @@ proof fn staged_4k_page_container_transfer_eof_process_management_inv(pre: Kerne
 {
     reveal(transfer_staged_4k_page_to_child_container_eof_transition_framing);
     staged_4k_page_container_transfer_eof_container_tree(pre, post, pg_ptr, staging_thrd_ptr, parent, child);
+    cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
     assert(post.process_management_inv()) by {
         assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_wf); };
         assert(container_process_tree_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_tree_wf); };

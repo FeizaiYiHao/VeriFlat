@@ -75,6 +75,7 @@ pub proof fn process_management_inv_preserved_for_container_invariant_fields(pre
         container_kill_mark_wf(post.ctn_mp, post.prc_mp),
         cpu_set_kill_mark_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp),
         thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp),
+        cpu_own_container_write_owner_wf(post.ctn_mp, post.cpu_arr),
         container_invariant_fields_unchanged(pre.ctn_mp, post.ctn_mp),
         post.cpu_arr == pre.cpu_arr,
         post.sched_mp == pre.sched_mp,
