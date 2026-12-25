@@ -21,8 +21,7 @@
 #   no-1g             SMP 4 on a CPU model without pdpe1gb and a kernel built without the free 1G block: the six 1G syscalls
 #                     must be skipped (on this host the default boot runs them; a host without pdpe1gb would skip them there).
 #   no-timer          known failing: the `no-timer` kernel at SMP 4. dom0 skips orphan_pull and kill_stress there, but an
-#                     offline request sends no IPI, so its waits for an idle CPU to go Off time out (README, Known limitations),
-#                     and an idle CPU can sleep for ever after a cross-CPU kill.
+#                     offline request sends no IPI, so its waits for an idle CPU to go Off time out (README, Known limitations).
 # orphan_pull runs in every timer boot (it is skipped only without ticks, in no-timer); the 1G syscalls run in every boot on a
 # host with pdpe1gb.
 set -uo pipefail
