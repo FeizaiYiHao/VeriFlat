@@ -19,7 +19,9 @@ pub open spec fn holder_case(ctn: RwLockContainerPtr) -> spec_fn(CpuId) -> State
 pub open spec fn container_writer(ctn: RwLockContainerPtr) -> spec_fn(Snap) -> CpuId { |s: Snap| s.u.ctn_mp[ctn].lock_state->WriteLocked_writer }
 pub open spec fn snap_container_unlocked(ctn: RwLockContainerPtr) -> StatePred<Snap> { |s: Snap| container_unlocked(s.u, ctn) }
 pub open spec fn snap_no_conflict(ctn: RwLockContainerPtr, depth: usize) -> StatePred<Snap> { |s: Snap| !lock_order_conflict(s.u, ctn, depth) }
-pub open spec fn conflict_held(ctn: RwLockContainerPtr, depth: usize) -> StatePred<Snap> { |s: Snap| lock_order_conflict(s.u, ctn, depth) && container_owner_held(s.u, ctn) && new_endpoint_locks_held(s.u) }
+pub open spec fn conflict_held(ctn: RwLockContainerPtr, depth: usize) -> StatePred<Snap> {
+    |s: Snap| lock_order_conflict(s.u, ctn, depth) && container_owner_held(s.u, ctn) && new_endpoint_locks_held(s.u)
+}
 pub open spec fn snap_locks_held() -> StatePred<Snap> { |s: Snap| new_endpoint_locks_held(s.u) }
 pub open spec fn snap_in_new_endpoint(c: CpuId) -> StatePred<Snap> { |s: Snap| in_new_endpoint(s.u, c) }
 /// No process shallower than `depth` takes its container lock step in `ctn`.

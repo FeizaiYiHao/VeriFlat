@@ -818,7 +818,8 @@ pub proof fn kill_process_mark_cpu_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
         kill_process_mark_running_victim_cpu_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
-    reveal(kill_process_middle_step_pre); reveal(kill_process_mark_running_victim_cpu_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_running_thread_cpu_wf);
+    reveal(kill_process_middle_step_pre); reveal(kill_process_mark_running_victim_cpu_step);
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_running_thread_cpu_wf);
     let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
     let target = old_u.prc_mp[kill_process_target(old_u, cpu_id)];
     assert(in_domain(old_u, a, target.owning_ctn)) by {
@@ -850,7 +851,8 @@ pub proof fn kill_process_mark_cpu_step_implies_domain_view_is_post_view(u: Kern
     ensures domain_view(n, b) == kill_process_mark_cpu_post_view(domain_view(u, b), cpu_id),
 {
     assert(domain_view(n, b) =~~= kill_process_mark_cpu_post_view(domain_view(u, b), cpu_id)) by {
-        reveal(kill_process_mark_cpu_post_view); reveal(kill_process_mark_running_victim_cpu_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_running_thread_cpu_wf);
+        reveal(kill_process_mark_cpu_post_view); reveal(kill_process_mark_running_victim_cpu_step);
+        reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_running_thread_cpu_wf);
         kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b);
     };
 }

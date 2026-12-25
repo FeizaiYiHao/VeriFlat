@@ -468,7 +468,11 @@ pub proof fn cpu_offline_request_child_syscall_result_oc(u1: KernelU, m1: Kernel
             &&& w1.containers.dom().contains(caller) && w1.containers[caller] == w2.containers[caller]
             &&& index_valid(NUM_CPUS, target) ==> w1.cpus[target as int] == w2.cpus[target as int]
         }) by { reveal(kernel_u_cpu_ownership_wf); };
-        if child < children.len() { assert(domain_view(m1, b).containers.dom().contains(children[child as int])) by { reveal(kernel_u_container_tree_wf); broadcast use vstd::seq::Seq::lemma_index_contains; }; }
+        if child < children.len() {
+            assert(domain_view(m1, b).containers.dom().contains(children[child as int])) by {
+                reveal(kernel_u_container_tree_wf); broadcast use vstd::seq::Seq::lemma_index_contains;
+            };
+        }
     }
 }
 
@@ -505,7 +509,11 @@ pub proof fn cpu_online_child_syscall_result_oc(u1: KernelU, m1: KernelU, u2: Ke
             &&& w1.containers.dom().contains(caller) && w1.containers[caller] == w2.containers[caller]
             &&& index_valid(NUM_CPUS, target) ==> w1.cpus[target as int] == w2.cpus[target as int]
         }) by { reveal(kernel_u_cpu_ownership_wf); };
-        if child < children.len() { assert(domain_view(m1, b).containers.dom().contains(children[child as int])) by { reveal(kernel_u_container_tree_wf); broadcast use vstd::seq::Seq::lemma_index_contains; }; }
+        if child < children.len() {
+            assert(domain_view(m1, b).containers.dom().contains(children[child as int])) by {
+                reveal(kernel_u_container_tree_wf); broadcast use vstd::seq::Seq::lemma_index_contains;
+            };
+        }
     }
 }
 

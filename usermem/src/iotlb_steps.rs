@@ -713,7 +713,8 @@ pub proof fn container_lock_step_implies_iotlb_step_facts(l: StepLabel, u: Kerne
     cpu_ownership_wf_implies_current_objects_live(u, d);
     assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
     assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
-    assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
+    assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set
+        && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
     mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
 }
 
@@ -1385,7 +1386,8 @@ pub proof fn kill_process_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU
         },        StepLabel::KillProcessMarkCpu => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(kill_process_mark_running_victim_cpu_step);
             assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
-            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
+            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set
+                && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
             mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
         },        StepLabel::KillProcessCpuToIdle => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(kill_process_kill_running_victim_step);
             assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());

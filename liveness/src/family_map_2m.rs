@@ -677,7 +677,8 @@ proof fn map_2m_leaf_step_implies_vas_kept(u: KernelU, u2: KernelU, l: StepLabel
 proof fn map_2m_other_step_implies_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         new_container_locks_held(u),
-        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), map_2m_label(l), !(l is Mmap2mLeaf || l is Unmap2mLeaf), labeled_step(l, u, u2, d),
+        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u),
+            table_ops_vas(u), map_2m_label(l), !(l is Mmap2mLeaf || l is Unmap2mLeaf), labeled_step(l, u, u2, d),
     ensures table_ops_vas(u2),
 {
     reveal(kernel_u_cpu_ownership_wf);

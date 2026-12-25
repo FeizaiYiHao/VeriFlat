@@ -410,7 +410,9 @@ pub proof fn kernel_wf_implies_u_ownership_wf(krnl: &KernelK)
     };
     assert(kernel_u_thread_caller_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_thread_caller_wf); reveal(thread_caller_callee_wf); reveal(thread_objects_wf); };
     assert(kernel_u_ipc_transit_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_ipc_transit_wf); reveal(thread_objects_wf); reveal(thread_ipc_transit_wf); };
-    assert(kernel_u_progress_only_running_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_progress_only_running_wf); reveal(thread_objects_wf); reveal(thread_syscall_progress_only_when_wlocked); };
+    assert(kernel_u_progress_only_running_wf(kernel_k_to_kernel_u(*krnl))) by {
+        reveal(kernel_u_progress_only_running_wf); reveal(thread_objects_wf); reveal(thread_syscall_progress_only_when_wlocked);
+    };
     assert(kernel_u_own_container_owner_wf(kernel_k_to_kernel_u(*krnl))) by {
         let u = kernel_k_to_kernel_u(*krnl);
         reveal(kernel_u_own_container_owner_wf);

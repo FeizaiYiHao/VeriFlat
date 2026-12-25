@@ -700,7 +700,8 @@ proof fn kill_process_enter_to_dangling_steps_implies_process_pcids_kept(l: Step
 /// `kill_process_step_implies_process_pcids_kept` for the labels `KillProcessMarkThread`, `KillProcessDequeueScheduled`,
 /// `KillProcessDequeueEndpoint`, `KillProcessMarkCpu`, `KillProcessCpuToIdle`, `KillProcessUnlink`, `KillProcessDescriptorDropped`.
 proof fn kill_process_mark_thread_to_descriptor_dropped_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
-    requires l is KillProcessMarkThread || l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint || l is KillProcessMarkCpu || l is KillProcessCpuToIdle || l is KillProcessUnlink || l is KillProcessDescriptorDropped,
+    requires l is KillProcessMarkThread || l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint
+        || l is KillProcessMarkCpu || l is KillProcessCpuToIdle || l is KillProcessUnlink || l is KillProcessDescriptorDropped,
         labeled_step(l, u, u2, d),
     ensures process_pcids_kept(u, u2),
 {
@@ -799,7 +800,8 @@ pub proof fn kill_process_step_implies_process_pcids_kept(l: StepLabel, u: Kerne
 {
     if l is KillProcessEnter || l is KillProcessMarkChild || l is KillProcessDanglingCallerWoken || l is KillProcessDanglingCallerFreed || l is KillProcessLockDeadCaller || l is KillProcessDangling {
         kill_process_enter_to_dangling_steps_implies_process_pcids_kept(l, u, u2, d);
-    } else if l is KillProcessMarkThread || l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint || l is KillProcessMarkCpu || l is KillProcessCpuToIdle || l is KillProcessUnlink || l is KillProcessDescriptorDropped {
+    } else if l is KillProcessMarkThread || l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint
+        || l is KillProcessMarkCpu || l is KillProcessCpuToIdle || l is KillProcessUnlink || l is KillProcessDescriptorDropped {
         kill_process_mark_thread_to_descriptor_dropped_steps_implies_process_pcids_kept(l, u, u2, d);
     } else if l is KillProcessDeadCallerLocked || l is KillProcessDeadCallerFreed || l is KillProcessWaitingDescriptorDropped || l is KillProcessWaitingEndpointReleased || l is KillProcessWaitingEndpointReleasedToKiller || l is KillProcessCallerWoken {
         kill_process_dead_caller_locked_to_caller_woken_steps_implies_process_pcids_kept(l, u, u2, d);
