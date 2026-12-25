@@ -358,9 +358,10 @@ Status: conforms (focused run #27374).
   shard `cpu_id` as `SCHEDULED { cpu_id }`, and at most the
   `(cpu_id, flushed_pcid)` TLB entry is flushed; the cpu may show nothing under a PCID other than the one it now runs (`kernel_u_cpu_tlbs_noncurrent_dropped`): such a key is marked for a flush at its next activation.
 
-Stutters: Off, a `being_killed` cpu (Idle), a killed running process or thread (Continue), an empty shard
-`cpu_id` or a killed head (Idle or Continue). After Idle the trap layer runs
-`rebalance_pull` (§4c).
+Stutters: Off, a `being_killed` cpu (Refused), a killed running process or thread (Continue), an empty shard
+`cpu_id` (Idle or Continue), a killed head (Refused on an Idle cpu, Continue on a running one). After Idle the trap
+layer runs `rebalance_pull` (§4c); after Refused it looks again (a killer drops the mark or dequeues the head without
+waking the cpu).
 
 ## 4a. cpu_offline_request, cpu_online, and their child variants — one step; the child variants lock, then step or release
 
@@ -500,22 +501,19 @@ entry (`cpu_id == lctx.cpu_id()`); the trap layer halts it afterwards.
   early Continue); the flush label `cpu_offline_check_flushed_default_pcid`
   also reads the post-boundary state.
 
-Continue without a step: the cpu is already Off or `being_killed`, or the probe
+Refused without a step: the cpu is `being_killed`. Continue without a step: the cpu is already Off, or the probe
 finds the bit clear; U is unchanged. Continue with Hold + Release: after the
 boundary the bit is clear, the running thread or its process is killed (the
 bit is kept and `syscall_schedule` handles the kill), or a killer marked
 `CS(C)`.
 
 **cpu_online_resume** (`cpu_online_resume(cpu_id) -> OnlineResumeResult
-{ StillOff, Resumed }`, no U step)
+{ StillOff, Resumed, Refused }`, no U step)
 
-Loop entry of a cpu that went Off (the trap layer's `wait_until_online`), run
-again each time an interrupt ends its halt. Under `cpu` it re-reads its
-state and unlocks: while still Off it halts again (`StillOff`, also returned
-at once for a `being_killed` cpu); once `syscall_cpu_online` has published Idle it
-returns to the idle loop (`Resumed`), where the trap layer runs
-`cpu_offline_check` and `syscall_schedule` as usual. Neither outcome changes
-the cpu, and U is unchanged in both.
+One non-blocking attempt of a cpu that went Off, run by the trap layer's `wait_until_online`, which halts between
+attempts. Under `cpu` it re-reads its state and unlocks: `StillOff` while still Off, `Resumed` once
+`syscall_cpu_online` has published Idle (the trap layer then runs its idle loop), `Refused` at once for a
+`being_killed` cpu. No outcome changes the cpu, and U is unchanged in all. Verified code never halts.
 
 ## 4c. rebalance_pull — one step
 
@@ -542,11 +540,11 @@ shard other than `cpu_id` whose queue is non-empty.
 - Result: `rebalance_pull_syscall_result(u, cpu_id)` is `Pulled { t }` exactly
   when the step pre's non-lock conditions hold; the trace predicate
   `rebalance_pull_syscall_trace` records whether it pulled. After `Pulled` the
-  trap layer runs `syscall_schedule` again; after `Nothing` it halts until an
-  IPI or tick and retries.
+  trap layer runs `syscall_schedule` again; after `Refused` it looks again; after `Nothing` it halts until an
+  IPI or tick (if every step of that idle-loop iteration looked and found nothing) and retries.
 
-Stutters (`Nothing`, no U step): the cpu is not Idle; `Q[cpu_id]` is
-non-empty; every other shard is empty; the head `Q[v][0]` is killed.
+Stutters (no U step): `Refused` for a `being_killed` cpu, and for an Idle cpu with an empty own shard whose victim head
+`Q[v][0]` is killed; `Nothing` when the cpu is not Idle, `Q[cpu_id]` is non-empty, or every other shard is empty.
 
 ### Orphan pull: rebalance_orphan_pull — one step
 
@@ -582,10 +580,9 @@ orphan shard other than `cpu_id` at or after `cursor`, wrapping around to shard
   `v is Some`, `Q[v]` is non-empty, and its head is not killed;
   `rebalance_orphan_pull_syscall_trace` records whether it pulled.
 
-Stutters (`Nothing`, no U step): the cpu is killed; `C`'s cpu set is marked (an
-idle cpu of a dying container, which owns no thread); every other shard's cpu
-serves `C`; `Q[v]` is empty; its head is killed. One call moves at most one
-thread.
+Stutters (no U step): `Refused` when the cpu is killed or the victim head is killed; `Nothing` when `C`'s cpu set is
+marked (an idle cpu of a dying container, which owns no thread), every other shard's cpu serves `C`, or `Q[v]` is
+empty. One call moves at most one thread.
 
 ## 4d. pci_attach_dma — one step
 
@@ -2123,10 +2120,7 @@ Off scheduling state. Trusted primitives: `CpuTLB::flush_all_local_pcids`
 (external_body; empties every TLB entry of the calling cpu except
 `KERNEL_DEFAULT_PCID`), `ipi_wake` (external_body; the wake-up IPI, FFI
 `veriflat_send_ipi`, called only through `CpuLockedArray::wake_remote`),
-`halt_until_ipi` (external_body; FFI `veriflat_halt_until_ipi`, no model
-effect; the boot implementation checks the per-cpu `wake_seen` flag with
-interrupts off before `sti; hlt`, so a wake-up taken before the halt is not
-slept through), `CpuLockedArray::wlock_own_cpu_enter_step` (external_body;
+`CpuLockedArray::wlock_own_cpu_enter_step` (external_body;
 takes the own cpu lock unless it is marked, through the lock-layer
 `wlock_unless_killed_cli`, which executes `cli` under the lock guard when it
 grants; moves the cpu's `KernelCallPerm` into the local context and sets
@@ -2137,8 +2131,10 @@ permission back, and releases through the lock-layer
 variants `RwLock::wlock_unless_killed_cli` / `RwLock::wunlock_sti` and
 `LockedArray::wlock_unless_killed_cli` / `LockedArray::wunlock_sti`
 (external_body; contracts identical to `wlock_unless_killed` / `wunlock`; FFI
-`veriflat_disable_interrupts`, which also clears the boot-side `wake_seen`
-flag, and `veriflat_enable_interrupts`).
+`veriflat_disable_interrupts`, which only executes `cli`, and `veriflat_enable_interrupts`). No verified code halts:
+the trap layer's idle loop and Off wait halt between kernel steps (`veriflat_halt_until_ipi` checks the per-cpu
+`wake_seen` flag, which the loop clears once per iteration and the interrupt handlers set, with interrupts off before
+`sti; hlt`), after an iteration in which every step returned "looked, nothing"; a Refused step makes it look again.
 
 Cpu running state and kernel-call permission (Batch 4, 2026-10-28, applied):
 `KernelK.cpu_op: Tracked<CpuOpArray>` (`src/cpu/cpu_op.rs`) holds one
