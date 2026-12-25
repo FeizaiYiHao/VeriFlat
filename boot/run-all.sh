@@ -53,6 +53,7 @@ fi
 chosen=("$@")
 LOG_DIR=${LOG_DIR:-target/run-all-$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$LOG_DIR"
+LOG_DIR=$(cd "$LOG_DIR" && pwd)
 failed=0
 summary=()
 for v in "${VARIANTS[@]}"; do
@@ -66,7 +67,7 @@ for v in "${VARIANTS[@]}"; do
     [ -z "${BOOT_LOCK:-}" ] || lock=(flock "$BOOT_LOCK")
     start=$(date +%s)
     # shellcheck disable=SC2086
-    "${lock[@]}" env $env BOOT_LOG="$PWD/$LOG_DIR/$name.log" ./run.sh $args > "$LOG_DIR/$name.out" 2>&1 < /dev/null
+    "${lock[@]}" env $env BOOT_LOG="$LOG_DIR/$name.log" ./run.sh $args > "$LOG_DIR/$name.out" 2>&1 < /dev/null
     status=$?
     seconds=$(( $(date +%s) - start ))
     check=$(grep -a '^check-dom0-log: passed' "$LOG_DIR/$name.out" | sed 's/^check-dom0-log: passed: //')
