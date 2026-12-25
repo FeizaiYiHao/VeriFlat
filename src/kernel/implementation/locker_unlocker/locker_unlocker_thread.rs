@@ -740,7 +740,7 @@ impl KernelK {
         }
     }
 
-    /// Record the running syscall's progress on its write-locked thread; it keeps naming a peer in transit with the thread.
+    /// Record the running syscall's progress on its write-locked thread, which runs on this cpu; it keeps naming a peer in transit with the thread.
     pub fn set_thread_syscall_progress(&mut self, thrd_ptr: RwLockThreadPtr, progress: Ghost<Option<SyscallProgress>>, Tracked(lctx): Tracked<&LocalContext>, lock_perm: Tracked<&LockPerm>)
         requires
             old(self).inv(),
@@ -750,7 +750,8 @@ impl KernelK {
             lock_perm.view().thread_id() == lctx.thread_id(),
             lock_perm.view().token() == old(self).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
             typed_lock_maps_aligned(old(self), lctx),
-            progress.view() is Some ==> old(self).thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || old(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is Some,
+            progress.view() is Some ==> old(self).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id: lctx.cpu_id() })
+                || old(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is Some,
             progress_peer_of(progress.view()) == progress_peer_of(old(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view())
                 || (progress_peer_of(old(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()) matches Some(peer_ptr) ==> !(old(self).thrd_mp.spec_index(peer_ptr).view().state matches ThreadState::IPC_TRANSIT { partner, .. } && partner == thrd_ptr)),
         ensures

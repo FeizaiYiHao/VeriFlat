@@ -19,6 +19,7 @@ pub(super) proof fn ipc_block_thread_on_endpoint_eof(pre: ThreadLockedMap, post:
         post.spec_index(thrd_ptr).view().fp_area.addr() == pre.spec_index(thrd_ptr).view().fp_area.addr(),
         pre.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         !(post.spec_index(thrd_ptr).view().state is IPC_TRANSIT),
+        post.spec_index(thrd_ptr).view().syscall_progress.view() is None,
     ensures thread_objects_wf(post),
 {
     reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
@@ -54,6 +55,7 @@ pub(super) proof fn ipc_schedule_endpoint_waiter_eof(pre: ThreadLockedMap, post:
         post.spec_index(thrd_ptr).view().fp_area.addr() == pre.spec_index(thrd_ptr).view().fp_area.addr(),
         !(pre.spec_index(thrd_ptr).view().state is RUNNING),
         !(post.spec_index(thrd_ptr).view().state is IPC_TRANSIT),
+        post.spec_index(thrd_ptr).view().syscall_progress.view() is None,
     ensures thread_objects_wf(post),
 {
     reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
@@ -106,6 +108,7 @@ pub(super) proof fn ipc_schedule_transit_peer_eof(pre: ThreadLockedMap, post: Th
         post.spec_index(thrd_ptr).view().fp_area.addr() == pre.spec_index(thrd_ptr).view().fp_area.addr(),
         pre.spec_index(thrd_ptr).view().state is IPC_TRANSIT,
         !(post.spec_index(thrd_ptr).view().state is IPC_TRANSIT),
+        post.spec_index(thrd_ptr).view().syscall_progress.view() is None,
     ensures thread_objects_wf(post),
 {
     reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
