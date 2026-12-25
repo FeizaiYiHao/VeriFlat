@@ -19,7 +19,8 @@ pub(super) proof fn cpu_offline_check_syscall_result_from_k(krnl: &KernelK, cpu_
             &&& !cpu.being_killed() ==> krnl.ctn_mp.dom().contains(c.owning_ctn)
             &&& !cpu.being_killed() && requested && c.current_prc is Some ==> c.current_thrd is Some && krnl.prc_mp.dom().contains(prc_ptr)
             &&& !cpu.being_killed() && requested && c.current_prc is Some && !krnl.prc_mp.spec_index(prc_ptr).being_killed() ==> krnl.thrd_mp.dom().contains(thrd_ptr)
-            &&& (ret is Continue) == (cpu.being_killed() || !requested || set_killed || dead)
+            &&& (ret is Refused) == cpu.being_killed()
+            &&& (ret is Continue) == (!cpu.being_killed() && (!requested || set_killed || dead))
         },
     ensures
         cpu_offline_check_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id) == ret,

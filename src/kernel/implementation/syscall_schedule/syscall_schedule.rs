@@ -10,6 +10,9 @@ verus! {
 pub enum ScheduleResult {
     Idle,
     Continue,
+    /// The step could not look: the cpu carries a killer's mark, or the cpu is Idle and the head of its shard is a marked
+    /// thread. The killer drops the mark or dequeues the head later; the caller looks again.
+    Refused,
     /// The trap-return layer encodes this pending IPC result in the restored registers.
     Switched { thrd_ptr: RwLockThreadPtr, syscall_return: Option<RetValueType> },
 }
@@ -283,7 +286,8 @@ pub fn syscall_schedule(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
             &&& queue.len() > 0
             &&& !old(krnl).thrd_mp.spec_index(queue.spec_index(0)).being_killed()
         },
-        ret is Idle ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Idle || old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
+        ret is Idle ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Idle,
+        ret is Refused ==> old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() || final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Idle,
         ret is Continue ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         !(ret is Switched) ==> {
             &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view()
@@ -320,9 +324,9 @@ pub fn syscall_schedule(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
             no_locks_held_implies_all_objects_unlocked(&*krnl, &*lctx); enter_kernel_view_release_preserving_lock_alignments(&*krnl, lctx);
             schedule_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id);
             assert(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running) by { thread_cpu_wf_killed_cpu_at(old(krnl).thrd_mp, old(krnl).cpu_arr, cpu_id); };
-            schedule_result_from_k(old(krnl), cpu_id, ScheduleResult::Idle);
+            schedule_result_from_k(old(krnl), cpu_id, ScheduleResult::Refused);
         }
-        return ScheduleResult::Idle;
+        return ScheduleResult::Refused;
     }
     let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
     proof {
@@ -357,7 +361,18 @@ pub fn syscall_schedule(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         proof { schedule_result_from_k(old(krnl), cpu_id, ScheduleResult::Switched { thrd_ptr: next_thread, syscall_return }); }
         return ScheduleResult::Switched { thrd_ptr: next_thread, syscall_return };
     }
-    let ret = if let CpuState::Idle = state { ScheduleResult::Idle } else { ScheduleResult::Continue };
+    // An Idle cpu whose shard is not empty met a marked head: it could not look behind it.
+    let ret = if let CpuState::Idle = state {
+        proof {
+            scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_objects_wf_at(krnl.sched_mp, sched_ptr);
+            krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf_implies_view_len_eq_len();
+        }
+        if krnl.sched_mp.borrow_shard_typed(sched_ptr, cpu_id, Ghost(lctx.scheduler_lock_map()), Tracked(&*lctx), Tracked(&scheduler_lock_perm)).queue.len() == 0 {
+            ScheduleResult::Idle
+        } else {
+            ScheduleResult::Refused
+        }
+    } else { ScheduleResult::Continue };
     proof { assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; }; }
     proof { assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; }; }
     schedule_continue(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, sched_ptr, current_process, current_thread, process_lock_perm, current_thread_lock_perm,

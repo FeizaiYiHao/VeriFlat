@@ -636,6 +636,7 @@ fn rebalance_orphan_pull_locked(
             let head = queues[victim_cpu_id as int][0];
             &&& queues[victim_cpu_id as int].len() > 0 ==> old(krnl).thrd_mp.dom().contains(head)
             &&& (ret is Pulled) == (queues[victim_cpu_id as int].len() > 0 && !old(krnl).thrd_mp.spec_index(head).being_killed())
+            &&& (ret is Refused) == (queues[victim_cpu_id as int].len() > 0 && old(krnl).thrd_mp.spec_index(head).being_killed())
             &&& ret is Pulled ==> ret->Pulled_thrd_ptr == head
         }),
 {
@@ -668,7 +669,7 @@ fn rebalance_orphan_pull_locked(
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         }
         rebalance_orphan_pull_release_unpulled(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(cursor), set_ptr, Tracked(set_perm), Tracked(cpu_lock_perm), Ghost(*old(krnl)));
-        return RebalanceResult::Nothing;
+        return RebalanceResult::Refused;
     }
     let Tracked(thread_lock_perm) = res.unwrap();
     rebalance_orphan_pull_move_head(
@@ -717,9 +718,9 @@ pub fn rebalance_orphan_pull(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loc
         proof {
             no_locks_held_implies_all_objects_unlocked(&*krnl, &*lctx); enter_kernel_view_release_preserving_lock_alignments(&*krnl, lctx);
             rebalance_orphan_pull_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, cursor);
-            rebalance_orphan_pull_result_from_k(old(krnl), cpu_id, cursor, None, RebalanceResult::Nothing);
+            rebalance_orphan_pull_result_from_k(old(krnl), cpu_id, cursor, None, RebalanceResult::Refused);
         }
-        return RebalanceResult::Nothing;
+        return RebalanceResult::Refused;
     }
     let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
     proof { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); }

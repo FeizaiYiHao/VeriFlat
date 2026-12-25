@@ -1154,7 +1154,8 @@ fn schedule_from_running() {
         ScheduleResult::Continue => {
             running_frame();
         }
-        ScheduleResult::Idle => run_idle(),
+        // Refused from a running thread: this CPU carries a killer's mark and is forced to idle.
+        ScheduleResult::Idle | ScheduleResult::Refused => run_idle(),
     }
 }
 
@@ -1167,20 +1168,33 @@ fn schedule_from_running() {
 /// thread it ran, and at the top of every iteration, for an IPI that lands inside this loop, between
 /// steps or at the `hlt`. The acknowledgement clears `running_to_idle_pending` together with the owed
 /// flag; the handler sets both, so outside it they are equal and the entry needs no other clear. Until
-/// the acknowledgement the sender holds this CPU's lock, so every step here returns at once
-/// (`syscall_schedule` with Idle, `rebalance_pull` and the orphan pull with Nothing) and the halt does not sleep while the
-/// owed flag is set (`platform::veriflat_halt_until_ipi`): the next iteration acknowledges. An IPI that
-/// lands after the step that switched to a thread sets `running_to_idle_pending`, so
+/// the acknowledgement, and until the sender drops its mark after it, every step here returns Refused at once, and the
+/// halt does not sleep while the owed flag is set (`platform::veriflat_halt_until_ipi`): the next iteration
+/// acknowledges. An IPI that lands after the step that switched to a thread sets `running_to_idle_pending`, so
 /// [`restore_frame`] diverts back here and the entry acknowledges.
+///
+/// Every step answers through its result: Refused when a killer's mark kept it from looking (this CPU's own lock is
+/// marked, or the thread it would take is), Idle / Nothing / Continue (offline check) when it looked and found nothing.
+/// A Refused step makes the loop look again at once: the killer drops the mark, or dequeues the marked thread, without
+/// waking this CPU. The loop halts only after an iteration in which every step looked and found nothing, and only if no
+/// interrupt arrived since the iteration cleared `wake_seen`, before its first step.
 fn run_idle() {
     platform::acknowledge_running_to_idle();
     let cpu_id = cpu::get_cpu_id();
     let k = kernel();
     loop {
+        cpu::clear_wake_seen();
         platform::acknowledge_running_to_idle();
-        if let OfflineCheckResult::Off = cpu_offline_check(k, Tracked::assume_new(), Tracked::assume_new(), cpu_id).0 {
-            wait_until_online(cpu_id);
-            continue;
+        match cpu_offline_check(k, Tracked::assume_new(), Tracked::assume_new(), cpu_id).0 {
+            OfflineCheckResult::Off => {
+                wait_until_online(cpu_id);
+                continue;
+            }
+            OfflineCheckResult::Refused => {
+                core::hint::spin_loop();
+                continue;
+            }
+            OfflineCheckResult::Continue => {}
         }
         match syscall_schedule(k, Tracked::assume_new(), Tracked::assume_new(), cpu_id) {
             ScheduleResult::Switched { syscall_return, .. } => {
@@ -1194,28 +1208,48 @@ fn run_idle() {
                 }
                 return;
             }
-            // A killed head was dropped; look again.
             ScheduleResult::Continue => continue,
+            ScheduleResult::Refused => {
+                core::hint::spin_loop();
+                continue;
+            }
             ScheduleResult::Idle => {}
         }
-        if let RebalanceResult::Pulled { .. } = rebalance_pull(k, Tracked::assume_new(), Tracked::assume_new(), cpu_id) {
-            continue;
+        match rebalance_pull(k, Tracked::assume_new(), Tracked::assume_new(), cpu_id) {
+            RebalanceResult::Pulled { .. } => continue,
+            RebalanceResult::Refused => {
+                core::hint::spin_loop();
+                continue;
+            }
+            RebalanceResult::Nothing => {}
         }
         match orphan_pull(cpu_id) {
             RebalanceResult::Pulled { .. } => continue,
-            // Wait for the next tick or IPI; another CPU may queue a thread here meanwhile.
+            RebalanceResult::Refused => {
+                core::hint::spin_loop();
+                continue;
+            }
+            // Every step looked and found nothing: wait for the next tick or IPI unless one came in this iteration.
             RebalanceResult::Nothing => platform::veriflat_halt_until_ipi(),
         }
     }
 }
 
-/// A CPU that is Off: its timer stops and `cpu_online_resume` halts it, with interrupts on, until
-/// `cpu_online` publishes it Idle again.
+/// A CPU that is Off: its timer stops, and it halts between non-blocking attempts of `cpu_online_resume`, with
+/// interrupts on, until `cpu_online` publishes it Idle again. Each attempt clears `wake_seen` before it reads the CPU's
+/// state, so the wake-up IPI of a `cpu_online` after that read skips or ends the halt.
 fn wait_until_online(cpu_id: usize) {
     log::info!("CPU {} is offline", cpu_id);
     cpu::get_current().timer_on = false;
     interrupt::disarm_timer();
-    while let OnlineResumeResult::StillOff = cpu_online_resume(kernel(), Tracked::assume_new(), Tracked::assume_new(), cpu_id) {}
+    loop {
+        cpu::clear_wake_seen();
+        match cpu_online_resume(kernel(), Tracked::assume_new(), Tracked::assume_new(), cpu_id) {
+            OnlineResumeResult::Resumed => break,
+            OnlineResumeResult::StillOff => platform::veriflat_halt_until_ipi(),
+            OnlineResumeResult::Refused => core::hint::spin_loop(),
+        }
+    }
     log::info!("CPU {} is online", cpu_id);
     start_timer();
 }

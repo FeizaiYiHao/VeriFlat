@@ -4,11 +4,12 @@ use super::syscall_cpu_offline_check::OfflineCheckResult;
 
 verus! {
 /// The result of `cpu_offline_check` from the state where it decides, the entry for an early Continue and otherwise the
-/// snapshot after the hold under the held cpu lock: a cpu a killer marked, a clear request bit, a cpu set a killer
-/// marked, or a killed running process or thread continue to the scheduler; otherwise the cpu goes Off.
+/// snapshot after the hold under the held cpu lock: a cpu a killer marked is refused; a clear request bit, a cpu set a
+/// killer marked, or a killed running process or thread continue to the scheduler; otherwise the cpu goes Off.
 pub open spec fn cpu_offline_check_syscall_result(pre: KernelU, cpu_id: CpuId) -> OfflineCheckResult {
     let cpu = pre.cpu_arr.spec_index(cpu_id as int);
-    if cpu.being_killed || !pre.ctn_mp.spec_index(cpu.owning_ctn).cpu_offline_requests.spec_index(cpu_id as int) || pre.ctn_mp.spec_index(cpu.owning_ctn).cpu_set_killed
+    if cpu.being_killed { OfflineCheckResult::Refused }
+    else if !pre.ctn_mp.spec_index(cpu.owning_ctn).cpu_offline_requests.spec_index(cpu_id as int) || pre.ctn_mp.spec_index(cpu.owning_ctn).cpu_set_killed
         || (cpu.current_prc is Some && (pre.prc_mp.spec_index(cpu.current_prc->Some_0).being_killed || pre.thrd_mp.spec_index(cpu.current_thrd->Some_0).being_killed)) {
         OfflineCheckResult::Continue
     } else { OfflineCheckResult::Off }

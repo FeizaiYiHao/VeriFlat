@@ -9,6 +9,8 @@ verus! {
 pub enum OfflineCheckResult {
     Continue,
     Off,
+    /// The check could not look: the cpu carries a killer's mark. The killer drops it later; the caller looks again.
+    Refused,
 }
 
 /// Commits the offline of `cpu_id` under every lock the check acquired: the running thread, if any, is
@@ -240,9 +242,9 @@ pub fn cpu_offline_check(
         proof {
             no_locks_held_implies_all_objects_unlocked(&*krnl, &*lctx); enter_kernel_view_release_preserving_lock_alignments(&*krnl, lctx); steps.rebase_snapshot_k_if_unchanged(&*krnl);
             cpu_offline_check_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), old(krnl), cpu_id);
-            cpu_offline_check_syscall_result_from_k(old(krnl), cpu_id, OfflineCheckResult::Continue);
+            cpu_offline_check_syscall_result_from_k(old(krnl), cpu_id, OfflineCheckResult::Refused);
         }
-        return (OfflineCheckResult::Continue, Ghost(entry));
+        return (OfflineCheckResult::Refused, Ghost(entry));
     }
     let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
     let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
