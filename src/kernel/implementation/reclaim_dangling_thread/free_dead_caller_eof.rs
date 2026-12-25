@@ -449,7 +449,9 @@ pub(super) proof fn free_dead_caller_commit_eof(
 {
     free_dead_caller_commit_eof_all_but_call_links(pre, post, cpu_id, holder_ptr, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr);
     free_dead_caller_commit_eof_call_links(pre, post, cpu_id, holder_ptr, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr);
-    assert(cpu_own_container_write_owner_wf(post.ctn_mp, post.cpu_arr)) by { reveal(free_dead_caller_commit_eof_transition_framing); cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr); };
+    assert(cpu_own_container_write_owner_wf(post.ctn_mp, post.cpu_arr)) by {
+        reveal(free_dead_caller_commit_eof_transition_framing); cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
+    };
 }
 
 /// The commit's summary gives the dead-caller-freed fields.

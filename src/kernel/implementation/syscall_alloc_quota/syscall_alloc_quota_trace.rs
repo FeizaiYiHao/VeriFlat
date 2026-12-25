@@ -66,11 +66,15 @@ pub(super) proof fn alloc_quota_4k_step_from_u(pre: KernelU, post: KernelU, cpu_
     ensures
         alloc_quota_4k_step_pre(pre, cpu_id, alloc_amount),
         alloc_quota_4k_step(pre, post, cpu_id, alloc_amount),
-{ kernel_u_container2process_quota_moved_implies_sized_quota_moved(cpu_and_container_unlocked(pre, cpu_id), post, cpu_id, prc_ptr, ctn_ptr, alloc_amount as int, PageSize::SZ4k); reveal(alloc_quota_4k_step_pre); }
+{
+    kernel_u_container2process_quota_moved_implies_sized_quota_moved(cpu_and_container_unlocked(pre, cpu_id), post, cpu_id, prc_ptr, ctn_ptr, alloc_amount as int, PageSize::SZ4k);
+    reveal(alloc_quota_4k_step_pre);
+}
 
 /// The container lock step from `pre` to `locked` and the second step from `mid` to `post`, pushed since `before`, are the
 /// complete trace of a call that passed the container lock; its second section starts from `mid`.
-pub(super) proof fn alloc_quota_4k_trace_steps(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, locked: KernelU, mid: KernelU, post: KernelU, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType)
+pub(super) proof fn alloc_quota_4k_trace_steps(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU,
+    locked: KernelU, mid: KernelU, post: KernelU, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: locked }).push(KernelStep { old_u: mid, new_u: post }),
         !(ret is CpuIdle || ret is ErrorContainerKilled || ret is ErrorContainerLockOrderConflict),
@@ -232,11 +236,15 @@ pub(super) proof fn alloc_quota_2m_step_from_u(pre: KernelU, post: KernelU, cpu_
     ensures
         alloc_quota_2m_step_pre(pre, cpu_id, alloc_amount),
         alloc_quota_2m_step(pre, post, cpu_id, alloc_amount),
-{ kernel_u_container2process_quota_moved_implies_sized_quota_moved(cpu_and_container_unlocked(pre, cpu_id), post, cpu_id, prc_ptr, ctn_ptr, alloc_amount as int, PageSize::SZ2m); reveal(alloc_quota_2m_step_pre); }
+{
+    kernel_u_container2process_quota_moved_implies_sized_quota_moved(cpu_and_container_unlocked(pre, cpu_id), post, cpu_id, prc_ptr, ctn_ptr, alloc_amount as int, PageSize::SZ2m);
+    reveal(alloc_quota_2m_step_pre);
+}
 
 /// The container lock step from `pre` to `locked` and the second step from `mid` to `post`, pushed since `before`, are the
 /// complete trace of a call that passed the container lock; its second section starts from `mid`.
-pub(super) proof fn alloc_quota_2m_trace_steps(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, locked: KernelU, mid: KernelU, post: KernelU, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType)
+pub(super) proof fn alloc_quota_2m_trace_steps(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU,
+    locked: KernelU, mid: KernelU, post: KernelU, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: locked }).push(KernelStep { old_u: mid, new_u: post }),
         !(ret is CpuIdle || ret is ErrorContainerKilled || ret is ErrorContainerLockOrderConflict),

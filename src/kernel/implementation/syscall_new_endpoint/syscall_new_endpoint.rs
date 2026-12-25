@@ -67,7 +67,8 @@ pub fn syscall_new_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loca
             krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
             proof {
                 steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), None, None, None, None, None);
-                new_endpoint_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, edp_idx, RetValueType::ErrorContainerKilled);
+                new_endpoint_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int),
+                    kernel_k_to_kernel_u(*old(krnl)), cpu_id, edp_idx, RetValueType::ErrorContainerKilled);
                 new_endpoint_result_from_k(&*old(krnl), &*old(krnl), cpu_id, edp_idx, RetValueType::ErrorContainerKilled);
             }
             return RetValueType::ErrorContainerKilled;
@@ -76,7 +77,8 @@ pub fn syscall_new_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loca
             krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
             proof {
                 steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(ctn_ptr), None, None, None, None, None);
-                new_endpoint_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, edp_idx, RetValueType::ErrorContainerLockOrderConflict);
+                new_endpoint_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int),
+                    kernel_k_to_kernel_u(*old(krnl)), cpu_id, edp_idx, RetValueType::ErrorContainerLockOrderConflict);
                 new_endpoint_result_from_k(&*old(krnl), &*old(krnl), cpu_id, edp_idx, RetValueType::ErrorContainerLockOrderConflict);
             }
             return RetValueType::ErrorContainerLockOrderConflict;
@@ -110,7 +112,8 @@ pub fn syscall_new_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loca
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
-            new_endpoint_trace_release(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx, RetValueType::ErrorContainerZombie);
+            new_endpoint_trace_release(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u,
+                kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx, RetValueType::ErrorContainerZombie);
             new_endpoint_result_from_k(&*old(krnl), &mid, cpu_id, edp_idx, RetValueType::ErrorContainerZombie);
         }
         return RetValueType::ErrorContainerZombie;
@@ -123,7 +126,8 @@ pub fn syscall_new_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loca
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
-            new_endpoint_trace_release(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx, RetValueType::ErrorProcessKilled);
+            new_endpoint_trace_release(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u,
+                kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx, RetValueType::ErrorProcessKilled);
             new_endpoint_result_from_k(&*old(krnl), &mid, cpu_id, edp_idx, RetValueType::ErrorProcessKilled);
         }
         return RetValueType::ErrorProcessKilled;
@@ -138,7 +142,8 @@ pub fn syscall_new_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loca
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
-            new_endpoint_trace_release(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx, RetValueType::ErrorThreadKilled);
+            new_endpoint_trace_release(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u,
+                kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx, RetValueType::ErrorThreadKilled);
             new_endpoint_result_from_k(&*old(krnl), &mid, cpu_id, edp_idx, RetValueType::ErrorThreadKilled);
         }
         return RetValueType::ErrorThreadKilled;
@@ -157,7 +162,8 @@ pub fn syscall_new_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loca
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             steps.end_kernel_step_container_released(&*krnl, &*lctx, cpu_id, ctn_ptr);
-            new_endpoint_trace_release(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx, ret);
+            new_endpoint_trace_release(&*steps, old(steps).view(), kernel_k_to_kernel_u(*old(krnl)),
+                locked_steps.last().new_u, kernel_k_to_kernel_u(mid), kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx, ret);
             new_endpoint_result_from_k(&*old(krnl), &mid, cpu_id, edp_idx, ret);
         }
         if target_in_use { return RetValueType::ErrorIpcEndpointTargetInUse; }

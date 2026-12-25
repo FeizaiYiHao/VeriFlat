@@ -110,7 +110,8 @@ verus! {
         if return_amount > 0 {
             let process_mut = krnl.prc_mp.borrow_mut_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(process_lock_perm.borrow()));
             process_mut.quota_1g = process_mut.quota_1g - return_amount;
-            let quota_mut = krnl.allc_1g_mp.borrow_mut_quota_typed(alloc_ptr_1g, Ghost(lctx.allocator_quota_1g_lock_map()), Ghost(lctx.allocator_cache_1g_lock_map()), Ghost(lctx.allocator_global_pool_1g_lock_map()), Tracked(&*lctx), Tracked(quota_lock_perm.borrow()));
+            let quota_mut = krnl.allc_1g_mp.borrow_mut_quota_typed(alloc_ptr_1g, Ghost(lctx.allocator_quota_1g_lock_map()),
+                Ghost(lctx.allocator_cache_1g_lock_map()), Ghost(lctx.allocator_global_pool_1g_lock_map()), Tracked(&*lctx), Tracked(quota_lock_perm.borrow()));
             quota_mut.value = quota_mut.value + return_amount;
         }
 

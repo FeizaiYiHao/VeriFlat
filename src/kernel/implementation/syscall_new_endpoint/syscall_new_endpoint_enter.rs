@@ -110,7 +110,8 @@ pub(super) fn enter_new_endpoint_commit(
         let ghost entered_k = *krnl;
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
-        assert(new_endpoint_trace_after_enter(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, edp_idx) && steps.view()[start + 1].old_u == kernel_k_to_kernel_u(old(steps).snapshot_k())) by {
+        assert(new_endpoint_trace_after_enter(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, edp_idx)
+            && steps.view()[start + 1].old_u == kernel_k_to_kernel_u(old(steps).snapshot_k())) by {
             let snap = old(steps).snapshot_k();
             kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_step(&snap, old(krnl), old(lctx), cpu_id, prc_ptr, thrd_ptr, None, true, None, false, None);
             kernel_thread_syscall_progress_changed_implies_u_step(old(krnl), &entered_k, thrd_ptr);
