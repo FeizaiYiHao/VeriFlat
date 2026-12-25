@@ -107,7 +107,7 @@ pub open spec fn held_own_containers_owned(u: KernelU) -> bool {
 }
 
 /// `d` write-holds its cpu and its container and nothing of its running thread, which records no progress: where a step
-/// that releases the held cpu and container starts (`held_step_allowed`).
+/// that releases the held cpu and container starts (`held_label_step_implies_thread_idle`).
 pub open spec fn held_idle(u: KernelU, d: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, d) && u.cpu_arr[d as int].lock_state == (LockStateU::WriteLocked { writer: d })
     &&& u.ctn_mp.dom().contains(u.cpu_arr[d as int].owning_ctn)

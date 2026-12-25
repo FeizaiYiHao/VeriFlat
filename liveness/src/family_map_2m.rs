@@ -361,7 +361,7 @@ pub proof fn windows_grown_implies_fill_quotas_kept(u: KernelU, u2: KernelU, d: 
 /// after it.
 pub proof fn traced_step_implies_fill_quota_2m_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), new_endpoint_locks_held(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d), pagetable_locks_consistent(u),
+        kernel_u_ownership_wf(u), new_endpoint_locks_held(u), traced_label(l), labeled_step(l, u, u2, d), pagetable_locks_consistent(u),
         fill_quota_2m(u),
     ensures fill_quota_2m(u2),
 {

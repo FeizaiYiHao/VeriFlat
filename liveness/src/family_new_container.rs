@@ -136,7 +136,7 @@ pub open spec fn new_container_step(u: KernelU, l: StepLabel, d: CpuId) -> bool 
 /// A container-creation step of `d` keeps every other cpu that is write-locked before or after; `d` is outside or inside
 /// container creation before and after.
 pub proof fn new_container_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d), held_step_allowed(u, l, d),
+    requires kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
     ensures
         others_kept(u, u2, d), others_slices_same(u, u2, d), op_in_step_kept(u, u2, d),
         cpu_outside(u, d) || in_new_container(u, d) || held_idle(u, d), cpu_outside(u2, d) || in_new_container(u2, d) || held_idle(u2, d),
@@ -144,6 +144,7 @@ pub proof fn new_container_step_implies_others_kept(u: KernelU, u2: KernelU, l: 
         !table_op(u, d), !table_op(u2, d), !table_killer(u, d), !table_killer(u2, d), !sharer_downgrades(u, d), !sharer_downgrades(u2, d),
         !in_new_endpoint(u2, d), !in_new_thread(u2, d), !in_new_process(u2, d), !in_exit(u2, d), !in_kill(u, d), !in_kill(u2, d),
 {
+    if held_step_label(l) { held_label_step_implies_thread_idle(u, u2, l, d); }
     reveal(kernel_u_cpu_ownership_wf);
     let ud = u.cpu_arr[d as int];
     match l {
@@ -194,7 +195,7 @@ pub proof fn new_container_step_implies_others_kept(u: KernelU, u2: KernelU, l: 
 
 /// A container-creation step of `d` gives up no foreign hold, and after it `d` holds what it needs inside.
 pub proof fn new_container_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d), held_step_allowed(u, l, d),
+    requires kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
     ensures foreign_holds_kept(u, u2, d), in_new_container(u2, d) ==> new_container_holds_at(u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
@@ -271,7 +272,7 @@ pub proof fn frame_implies_new_container_locks_held_kept(u: KernelU, u2: KernelU
 /// A container-creation step of `d` keeps the kill frame: it changes its own process and thread, creates the root process
 /// write-held by it, and gives that process its first thread; no container disappears.
 pub proof fn new_container_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d), held_step_allowed(u, l, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_process_ownership_wf);
@@ -344,7 +345,7 @@ pub proof fn new_container_step_implies_kill_frame(u: KernelU, u2: KernelU, l: S
 pub proof fn new_container_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), new_container_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u),
-        fill_quota(u), fill_quota_2m(u), new_container_step(u, l, d), labeled_step(l, u, u2, d), held_step_allowed(u, l, d), kill_frame(u, u2, d),
+        fill_quota(u), fill_quota_2m(u), new_container_step(u, l, d), labeled_step(l, u, u2, d), kill_frame(u, u2, d),
     ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);

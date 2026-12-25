@@ -202,8 +202,8 @@
 //! step that starts from the held cpu and container (`held_idle`) and releases both. The holder of a container is
 //! `container_holder`, from its lock step to its release or quota step; `container_owner_held`, `container_lock_held`, the
 //! release theorems and the contention counts are stated for it, and theorem (c) assumes no container lock step of a
-//! shallower process. U lets a cpu inside another call take these steps, so the world, pilot, and traced steps carry
-//! `held_step_allowed` (G43).
+//! shallower process. U lets a cpu inside another call take these steps only from an idle running thread: the steps' pres
+//! say the cpu does not write-hold it, and a thread with progress is write-held by its own cpu (`held_label_step_implies_thread_idle`).
 //! Round 39 (draft `cpu-mark-contract`, the cpu kill mark at commit points): the kill forces a running victim's cpu to idle
 //! in two steps, `KillProcessMarkCpu` (write-lock and mark the cpu) and `KillProcessCpuToIdle` (unmark, idle, release), and
 //! the cpu stays write-held by the killer and marked between them while it runs the victim outside a kernel step and takes

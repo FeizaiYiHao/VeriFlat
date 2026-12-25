@@ -512,9 +512,10 @@ proof fn reclaim_frames_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabe
 
 /// The steps of `new_endpoint`, `alloc_quota_4k`, `mmap_4k`, and `unmap_4k` touch no run queue.
 proof fn traced_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d),
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
+    if held_step_label(l) { held_label_step_implies_thread_idle(u, u2, l, d); }
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::ContainerLock => { reveal(container_lock_step_pre); reveal(container_lock_step); },
@@ -542,9 +543,10 @@ proof fn traced_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, 
 
 /// Quota allocations touch no run queue.
 proof fn alloc_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), alloc_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), alloc_label(l), labeled_step(l, u, u2, d),
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
+    if held_step_label(l) { held_label_step_implies_thread_idle(u, u2, l, d); }
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::AllocThreadQuota4k { .. } => { reveal(alloc_thread_quota_4k_step_pre); reveal(kernel_u_process2thread_quota_4k_moved); },
@@ -564,9 +566,10 @@ proof fn alloc_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d
 
 /// Hotplug requests touch no run queue and no running thread.
 proof fn cpu_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), cpu_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), cpu_label(l), labeled_step(l, u, u2, d),
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
+    if held_step_label(l) { held_label_step_implies_thread_idle(u, u2, l, d); }
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::CpuOfflineRequest { .. } => { reveal(cpu_offline_request_step_pre); reveal(kernel_u_cpu_offline_request_changed); },
@@ -1054,7 +1057,7 @@ proof fn kc_retire_implies_run_step(u: KernelU, u2: KernelU, d: CpuId, t: RwLock
 }
 
 pub proof fn world_step_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, t: RwLockThreadPtr)
-    requires kernel_u_ownership_wf(u), queue_inv(u), world_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), queue_inv(u), world_label(l), labeled_step(l, u, u2, d),
     ensures queue_inv(u2), cpu_frame(u, u2, l, d), waiting(u, t) ==> waiting_step(u, u2, l, d, t),
 {
     match l {
@@ -1221,7 +1224,7 @@ proof fn caller_woken_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d
 
 /// Every world step keeps the cpu frame.
 pub proof fn world_step_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), world_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), world_label(l), labeled_step(l, u, u2, d),
     ensures cpu_frame(u, u2, l, d),
 {
     if l is Schedule || l is RebalancePull || l is OrphanPull || l is CpuOfflineCheck || l is IpcRendezvous { cpu_queue_steps_implies_cpu_frame(u, u2, l, d); return; }

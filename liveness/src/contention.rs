@@ -29,7 +29,7 @@ pub proof fn pilot_quiescent_implies_lock_invariants(u: KernelU, ctn: RwLockCont
 
 /// Every pilot step keeps `container_lock_held` for container `ctn`.
 pub proof fn pilot_step_implies_container_lock_held(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, ctn: RwLockContainerPtr)
-    requires kernel_u_ownership_wf(u), container_lock_held(u, ctn), pilot_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), container_lock_held(u, ctn), pilot_label(l), labeled_step(l, u, u2, d),
     ensures container_lock_held(u2, ctn),
 {
     pilot_own_step_implies_measure_decreases(u, u2, l, d);

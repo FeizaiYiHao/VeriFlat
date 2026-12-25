@@ -56,7 +56,7 @@ pub proof fn kill_d_frame_implies_iommu_tables_kept(u: KernelU, u2: KernelU, d: 
 
 /// A traced step changes no IOMMU table.
 pub proof fn traced_step_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d),
     ensures iommu_tables_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(current_process_pagetable_op_locked);

@@ -122,7 +122,7 @@ pub open spec fn container_owner_held(u: KernelU, ctn: RwLockContainerPtr) -> bo
 /// step; only the release and quota steps leave the held cpu and container for outside; and a step from inside a pilot
 /// syscall leaves it or decreases `pilot_measure`.
 pub proof fn pilot_own_step_implies_measure_decreases(u: KernelU, u2: KernelU, l: StepLabel, c: CpuId)
-    requires kernel_u_ownership_wf(u), pilot_label(l), held_step_allowed(u, l, c), labeled_step(l, u, u2, c),
+    requires kernel_u_ownership_wf(u), pilot_label(l), labeled_step(l, u, u2, c),
     ensures
         in_new_endpoint(u2, c) ==> l is NewEndpointEnter,
         l is NewEndpointEnter ==> {
@@ -140,6 +140,7 @@ pub proof fn pilot_own_step_implies_measure_decreases(u: KernelU, u2: KernelU, l
         in_new_endpoint(u, c) ==> l is NewEndpointFinish,
         in_container_hold(u, c) ==> l is NewEndpointEnter || ((l is ContainerRelease || l is AllocQuota4k) && !in_pilot(u2, c)),
 {
+    if held_step_label(l) { held_label_step_implies_thread_idle(u, u2, l, c); }
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::ContainerLock => { reveal(container_lock_step_pre); reveal(container_lock_step); },
@@ -258,7 +259,7 @@ pub proof fn pilot_step_implies_process_lock_frame(u: KernelU, u2: KernelU, l: S
 
 /// Every pilot step keeps `new_endpoint_locks_held`.
 pub proof fn pilot_step_implies_new_endpoint_locks_held(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), new_endpoint_locks_held(u), pilot_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), new_endpoint_locks_held(u), pilot_label(l), labeled_step(l, u, u2, d),
     ensures new_endpoint_locks_held(u2),
 {
     pilot_own_step_implies_measure_decreases(u, u2, l, d);
@@ -300,7 +301,7 @@ pub proof fn pilot_other_step_implies_container_holder_kept(u: KernelU, u2: Kern
 /// An own pilot step of a cpu `x` that holds its container `ctn` is its release or quota step, which leaves `ctn` unlocked
 /// without owner, or keeps the hold and decreases `pilot_measure`.
 pub proof fn pilot_own_step_implies_container_released_or_holder_kept(u: KernelU, u2: KernelU, l: StepLabel, x: CpuId, ctn: RwLockContainerPtr)
-    requires kernel_u_ownership_wf(u), container_holder(u, x, ctn), pilot_label(l), held_step_allowed(u, l, x), labeled_step(l, u, u2, x),
+    requires kernel_u_ownership_wf(u), container_holder(u, x, ctn), pilot_label(l), labeled_step(l, u, u2, x),
     ensures
         (l is ContainerRelease || l is AllocQuota4k) && container_unlocked(u2, ctn)
             || container_holder(u2, x, ctn) && pilot_measure(u2, x) < pilot_measure(u, x),
@@ -312,7 +313,7 @@ pub proof fn pilot_own_step_implies_container_released_or_holder_kept(u: KernelU
 
 /// Every pilot step keeps `container_owner_held` for container `ctn`.
 pub proof fn pilot_step_implies_container_owner_held(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, ctn: RwLockContainerPtr)
-    requires kernel_u_ownership_wf(u), container_owner_held(u, ctn), pilot_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), container_owner_held(u, ctn), pilot_label(l), labeled_step(l, u, u2, d),
     ensures container_owner_held(u2, ctn),
 {
     pilot_own_step_implies_measure_decreases(u, u2, l, d);

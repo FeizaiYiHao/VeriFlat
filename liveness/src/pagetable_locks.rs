@@ -927,7 +927,7 @@ pub proof fn table_exit_implies_locks_consistent_kept(u: KernelU, u2: KernelU, d
 /// A traced step changes no thread but the running thread of `d`, keeping its process and state, no container's root
 /// process, and not the user-VA bound.
 proof fn traced_step_implies_holder_refs_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d),
     ensures holder_refs_kept(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
@@ -970,12 +970,13 @@ proof fn traced_step_implies_holder_refs_kept(u: KernelU, u2: KernelU, l: StepLa
 
 /// Every traced step keeps pagetable lock consistency.
 pub proof fn traced_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d), pagetable_locks_consistent(u),
+    requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d), pagetable_locks_consistent(u),
     ensures
         pagetable_locks_consistent(u2),
         forall|p: RwLockProcessPtr| #![trigger table_windows(u2, p)]
             table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
 {
+    if held_step_label(l) { held_label_step_implies_thread_idle(u, u2, l, d); }
     reveal(kernel_u_cpu_ownership_wf);
     traced_step_implies_holder_refs_kept(u, u2, l, d);
     assert forall|x: CpuId| #![trigger other_cpu_unchanged(u, u2, x)] x != d implies other_cpu_unchanged(u, u2, x) by {
@@ -1317,9 +1318,10 @@ pub proof fn table_op_vas_kept_off_page(u: KernelU, u2: KernelU, c: CpuId, p: Rw
 
 /// Every traced step keeps the VA progress of every cpu inside.
 pub proof fn traced_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u),
+    requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u),
     ensures table_ops_vas(u2),
 {
+    if held_step_label(l) { held_label_step_implies_thread_idle(u, u2, l, d); }
     reveal(kernel_u_cpu_ownership_wf);
     traced_step_implies_holder_refs_kept(u, u2, l, d);
     assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && x != d

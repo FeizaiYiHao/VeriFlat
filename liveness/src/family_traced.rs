@@ -14,12 +14,13 @@ verus! {
 /// A traced step keeps every other cpu, and `d` is outside every syscall or inside a traced one before and after it; the
 /// container lock step and the finish step of endpoint creation leave `d` with its cpu held and nothing of its thread.
 pub proof fn traced_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), new_endpoint_locks_held(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), new_endpoint_locks_held(u), traced_label(l), labeled_step(l, u, u2, d),
     ensures
         others_kept(u, u2, d), cpu_outside(u, d) || in_traced(u, d) || cpu_unbound(u, d) && u.cpu_arr[d as int].lock_state == (LockStateU::WriteLocked { writer: d }), cpu_outside(u2, d) || in_traced(u2, d),
         unmap_4k_label(l) ==> cpu_outside(u2, d) || in_unmap_4k(u2, d), op_in_step_kept(u, u2, d),
         in_new_endpoint(u2, d) ==> l is NewEndpointEnter,
 {
+    if held_step_label(l) { held_label_step_implies_thread_idle(u, u2, l, d); }
     assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by {
         traced_other_step_implies_cpu_slice_unchanged(u, u2, l, d, x);
     };
@@ -87,7 +88,7 @@ pub proof fn traced_step_implies_object_locks_same(u: KernelU, u2: KernelU, l: S
 /// A traced step gives up no foreign hold: the container lock step and endpoint creation lock only unlocked objects, and
 /// the finish, release, and quota steps unlock only those of `d`.
 pub proof fn traced_step_implies_foreign_holds_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), new_endpoint_locks_held(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), new_endpoint_locks_held(u), traced_label(l), labeled_step(l, u, u2, d),
     ensures foreign_holds_kept(u, u2, d),
 {
     match l {
@@ -109,7 +110,7 @@ pub proof fn traced_step_implies_foreign_holds_kept(u: KernelU, u2: KernelU, l: 
 /// A traced step keeps `new_endpoint_locks_held`: rounds 1 and 2 prove it for the pilot labels, and an `unmap_4k` step
 /// keeps every other cpu, gives up no foreign hold, and leaves `d` outside endpoint creation.
 pub proof fn traced_step_implies_new_endpoint_locks_held_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), new_endpoint_locks_held(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), new_endpoint_locks_held(u), traced_label(l), labeled_step(l, u, u2, d),
     ensures new_endpoint_locks_held(u2),
 {
     if pilot_label(l) { pilot_step_implies_new_endpoint_locks_held(u, u2, l, d); }

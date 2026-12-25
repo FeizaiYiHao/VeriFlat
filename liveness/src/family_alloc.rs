@@ -3,7 +3,7 @@
 //! `return_thread_quota_{4k,2m,1g}`. A thread quota move is one step from an unlocked cpu, so it has no inside and is never
 //! blocked; its call records at most one step. A container quota move (`alloc_quota_*`, `return_quota_*`) records the
 //! container lock step first and then its quota step or, rejected, the release step: at most two steps, the second from
-//! the held cpu and container (`held_step_allowed`).
+//! the held cpu and container (`held_label_step_implies_thread_idle`).
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
@@ -64,9 +64,10 @@ pub proof fn alloc_call_trace_ok_implies_len_bounded(call: AllocCall, t: Seq<Ker
 /// A quota step of `d` keeps every other cpu, every pagetable, and every lock but, for a container quota move, those of `d`
 /// and its container, which it releases; `d` is unlocked after.
 pub proof fn alloc_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), alloc_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), alloc_label(l), labeled_step(l, u, u2, d),
     ensures single_step_frame(u, u2, d),
 {
+    if held_step_label(l) { held_label_step_implies_thread_idle(u, u2, l, d); }
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::AllocThreadQuota4k { alloc_amount } => { reveal(alloc_thread_quota_4k_step_pre); reveal(kernel_u_process2thread_quota_4k_moved); },

@@ -376,9 +376,10 @@ pub proof fn kill_frame_implies_kill_world_inv_kept(u: KernelU, u2: KernelU, d: 
 
 /// A traced step outside endpoint creation keeps the kill frame.
 pub proof fn traced_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), new_endpoint_locks_held(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), new_endpoint_locks_held(u), traced_label(l), labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
 {
+    if held_step_label(l) { held_label_step_implies_thread_idle(u, u2, l, d); }
     reveal(kernel_u_cpu_ownership_wf);
     reveal(current_process_pagetable_op_locked);
     match l {
@@ -431,9 +432,10 @@ pub proof fn traced_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabe
 
 /// A quota allocation keeps the kill frame.
 pub proof fn alloc_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), alloc_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), alloc_label(l), labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
 {
+    if held_step_label(l) { held_label_step_implies_thread_idle(u, u2, l, d); }
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::AllocThreadQuota4k { alloc_amount } => { reveal(alloc_thread_quota_4k_step_pre); reveal(kernel_u_process2thread_quota_4k_moved); },
@@ -526,9 +528,10 @@ pub proof fn new_thread_step_implies_kill_frame(u: KernelU, u2: KernelU, l: Step
 
 /// A hotplug request keeps the kill frame.
 pub proof fn cpu_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), cpu_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), cpu_label(l), labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
 {
+    if held_step_label(l) { held_label_step_implies_thread_idle(u, u2, l, d); }
     match l {
         StepLabel::CpuOfflineRequest { target } => { reveal(cpu_offline_request_step_pre); reveal(kernel_u_cpu_offline_request_changed); },
         StepLabel::CpuOnline { target } => { reveal(cpu_online_step_pre); reveal(kernel_u_cpu_online_changed); },

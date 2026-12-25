@@ -82,10 +82,10 @@ pub open spec fn world_label(l: StepLabel) -> bool {
 }
 
 /// The liveness-side restrictions on world steps, clauses U lacks (`u_gaps.md`): `share_directory_room` (G26), which reads
-/// the successor state too, the start-state restriction `kc_allowed` (G36 to G38), `held_step_allowed` (G43), and
-/// `held_own_containers_owned` of the successor state (G44).
+/// the successor state too, the start-state restriction `kc_allowed` (G36 to G38), and `held_own_containers_owned` of the
+/// successor state (G44).
 pub open spec fn world_post_allowed(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool {
-    share_directory_room(u, u2, l, d) && kc_allowed(u) && held_step_allowed(u, l, d) && held_own_containers_owned(u2)
+    share_directory_room(u, u2, l, d) && kc_allowed(u) && held_own_containers_owned(u2)
 }
 
 

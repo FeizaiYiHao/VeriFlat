@@ -34,17 +34,6 @@ pub open spec fn thread_idle(u: KernelU, d: CpuId) -> bool {
         && u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].lock_state != (LockStateU::WriteLocked { writer: d })
 }
 
-/// The running thread of `d`, if any, records no syscall progress.
-pub open spec fn thread_without_progress(u: KernelU, d: CpuId) -> bool {
-    u.cpu_arr[d as int].current_thrd is Some ==> u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].syscall_progress is None
-}
-
-/// The restriction on the steps of `held_step_label`, a clause U lacks (G43, `u_gaps.md`): the running thread of the acting
-/// cpu records no progress. That the cpu does not write-hold that thread is in the steps' own pres (`cpu_thread_not_held`,
-/// `held_label_step_implies_thread_not_held`); that the thread records no progress is not, because the kernel's invariants
-/// tie a thread's progress only to some write hold of it, not to its own cpu's.
-pub open spec fn held_step_allowed(u: KernelU, l: StepLabel, d: CpuId) -> bool { held_step_label(l) ==> thread_without_progress(u, d) }
-
 /// A step of `held_step_label` starts where the acting cpu does not write-hold its running thread: its pre says so.
 pub proof fn held_label_step_implies_thread_not_held(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires held_step_label(l), labeled_step(l, u, u2, d),
@@ -56,18 +45,17 @@ pub proof fn held_label_step_implies_thread_not_held(u: KernelU, u2: KernelU, l:
     reveal(cpu_offline_request_child_step_pre); reveal(cpu_online_child_step_pre); reveal(new_container_child_release_step_pre);
 }
 
-/// The running thread of a well-formed state is in the thread map, so a held-label step from it starts with that thread idle.
-pub proof fn held_step_allowed_implies_thread_idle(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), held_step_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d),
+/// A step of `held_step_label` from a well-formed state starts with the acting cpu's running thread idle: its pre says the
+/// cpu does not write-hold that thread, and a thread with progress is write-held by the cpu it runs on
+/// (`kernel_u_progress_only_running_wf`).
+pub proof fn held_label_step_implies_thread_idle(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), held_step_label(l), labeled_step(l, u, u2, d),
     ensures thread_idle(u, d),
-{
-    held_label_step_implies_thread_not_held(u, u2, l, d);
-    reveal(kernel_u_cpu_ownership_wf);
-}
+{ held_label_step_implies_thread_not_held(u, u2, l, d); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_progress_only_running_wf); }
 
 /// `s2` follows `s` by the pilot step `s` records, from a well-formed state.
 pub open spec fn pilot_step(s: Snap, s2: Snap) -> bool {
-    kernel_u_ownership_wf(s.u) && pilot_label(s.label) && held_step_allowed(s.u, s.label, s.cpu) && labeled_step(s.label, s.u, s2.u, s.cpu)
+    kernel_u_ownership_wf(s.u) && pilot_label(s.label) && labeled_step(s.label, s.u, s2.u, s.cpu)
 }
 
 /// Every step of `b` is a pilot step from a well-formed state.

@@ -79,7 +79,7 @@ pub open spec fn unmap_4k_label(l: StepLabel) -> bool {
 pub open spec fn traced_label(l: StepLabel) -> bool { pilot_label(l) || unmap_4k_label(l) }
 
 pub open spec fn traced_step(s: Snap, s2: Snap) -> bool {
-    kernel_u_ownership_wf(s.u) && traced_label(s.label) && held_step_allowed(s.u, s.label, s.cpu) && labeled_step(s.label, s.u, s2.u, s.cpu)
+    kernel_u_ownership_wf(s.u) && traced_label(s.label) && labeled_step(s.label, s.u, s2.u, s.cpu)
 }
 
 /// Every step of `b` is a step of a round-1 pilot syscall or of `unmap_4k` from a well-formed state.
@@ -140,7 +140,7 @@ pub proof fn unmap_4k_other_step_implies_cpu_slice_unchanged(u: KernelU, u2: Ker
 
 /// A traced step of another cpu `d` leaves the cpu entry of `c` and its running thread unchanged.
 pub proof fn traced_other_step_implies_cpu_slice_unchanged(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, c: CpuId)
-    requires kernel_u_ownership_wf(u), traced_label(l), held_step_allowed(u, l, d), labeled_step(l, u, u2, d), d != c, index_valid(NUM_CPUS, c),
+    requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d), d != c, index_valid(NUM_CPUS, c),
     ensures u2.cpu_arr[c as int] == u.cpu_arr[c as int], u.cpu_arr[c as int].current_thrd is Some ==> cur_thread(u2, c) == cur_thread(u, c),
 {
     if pilot_label(l) { pilot_other_step_implies_cpu_slice_unchanged(u, u2, l, d, c); } else { unmap_4k_other_step_implies_cpu_slice_unchanged(u, u2, l, d, c); }
@@ -149,7 +149,7 @@ pub proof fn traced_other_step_implies_cpu_slice_unchanged(u: KernelU, u2: Kerne
 /// An own traced step of `c` inside `unmap_4k` stays inside it, or is the exit step, which leaves every traced syscall and
 /// drops the read hold of `c` on its process's pagetable.
 pub proof fn unmap_4k_own_step_implies_stays_or_exits(u: KernelU, u2: KernelU, l: StepLabel, c: CpuId)
-    requires kernel_u_ownership_wf(u), traced_label(l), held_step_allowed(u, l, c), labeled_step(l, u, u2, c), in_unmap_4k(u, c),
+    requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, c), in_unmap_4k(u, c),
     ensures
         in_unmap_4k(u2, c) || ({
             let prc = cur_thread(u, c).owning_prc;
@@ -158,6 +158,7 @@ pub proof fn unmap_4k_own_step_implies_stays_or_exits(u: KernelU, u2: KernelU, l
             &&& !u2.prc_mp[prc].pt->Some_0.lock_state.read_held_by(c)
         }),
 {
+    if held_step_label(l) { held_label_step_implies_thread_idle(u, u2, l, c); }
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::ContainerLock => { reveal(container_lock_step_pre); },
