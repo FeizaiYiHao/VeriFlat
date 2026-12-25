@@ -639,6 +639,11 @@ Batch 3 (workspace run #34166, noninterference run #34165, monolith run
   lock inside the step's section ([SystemCalls.md](SystemCalls.md) §19,
   "Differences", item 1). Tightening the step's pre is a small model change,
   not done.
+- U has no page accounting (no free-page or used-page counts): bounds on
+  quotas hold in U only as kernel-proved per-state facts; a self-preserving
+  conservation law needs free and used page counts per container and
+  per-object page counts (design: `u_quota_conservation_design_2026-12-25.md`,
+  `quota_law_work_breakdown.md`); it would also close G36.
 - [TrustedBase.md](TrustedBase.md) lists every trusted item, boot assumption,
   and theorem hypothesis; [README.md](README.md#known-limitations) lists the
   known limitations.
