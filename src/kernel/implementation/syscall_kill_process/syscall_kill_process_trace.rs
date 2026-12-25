@@ -34,7 +34,7 @@ pub(crate) proof fn kill_step_pre_from_k(
         container_process_wf(krnl.ctn_mp, krnl.prc_mp),
         typed_lock_maps_aligned(krnl, lctx),
         index_valid(NUM_CPUS, cpu_id),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write), lctx.cpu_id() == cpu_id,
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), target, TypedLockMode::Write),
@@ -307,7 +307,7 @@ pub(crate) proof fn kill_victim_pre_from_k(
 /// projection.
 pub(crate) proof fn kill_finish_pre_from_k(krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr)
     requires
-        typed_lock_maps_aligned(krnl, lctx),
+        lctx.cpu_id() == cpu_id, typed_lock_maps_aligned(krnl, lctx),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
@@ -318,7 +318,7 @@ pub(crate) proof fn kill_finish_pre_from_k(krnl: &KernelK, lctx: &LocalContext, 
     ensures
         ({
             let u = kernel_k_to_kernel_u(*krnl);
-            &&& u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& u.cpu_arr[cpu_id as int].current_prc == Some(prc_ptr)
             &&& u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
             &&& u.prc_mp.dom().contains(prc_ptr)
@@ -956,7 +956,7 @@ pub(crate) proof fn kill_exit_step_from_u(pre: KernelU, cleared: KernelU, post: 
         index_valid(NUM_CPUS, cpu_id),
         ({
             let cpu = pre.cpu_arr[cpu_id as int];
-            &&& cpu.lock_state is WriteLocked
+            &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& cpu.current_prc == Some(prc_ptr)
             &&& cpu.current_thrd == Some(thrd_ptr)
         }),
@@ -1183,7 +1183,7 @@ pub(crate) proof fn kill_trace_from_direct_refund(
     prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, scope: KillScope, size: PageSize,
 )
     requires
-        container_process_wf(krnl.ctn_mp, krnl.prc_mp),
+        lctx.cpu_id() == cpu_id, container_process_wf(krnl.ctn_mp, krnl.prc_mp),
         scope is Subtree,
         stage == (KillStage::Reclaim { flushed: true }) || stage is Retire,
         0 <= start <= before.len(),
@@ -1620,7 +1620,7 @@ pub(crate) proof fn hidden_root_steps_implies_kill_trace(
     hidden: Seq<(L4Index, KernelK, KernelK)>, count: int,
 )
     requires
-        0 <= start <= before.len(),
+        lctx.cpu_id() == cpu_id, 0 <= start <= before.len(),
         kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx),
         0 <= count <= hidden.len(),
         steps.len() == before.len() + hidden.len(),
@@ -1757,7 +1757,7 @@ pub(crate) proof fn kill_trace_from_scoped_credit(
     prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, scope: KillScope,
 )
     requires
-        container_process_wf(krnl.ctn_mp, krnl.prc_mp),
+        lctx.cpu_id() == cpu_id, container_process_wf(krnl.ctn_mp, krnl.prc_mp),
         scope is Container,
         stage == (KillStage::Reclaim { flushed: true }) || stage is Retire,
         0 <= start <= before.len(),

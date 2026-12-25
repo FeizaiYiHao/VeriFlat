@@ -285,7 +285,7 @@ pub(super) proof fn thread_exit_drop_step_pre_from_k(
         krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(krnl, lctx),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write), lctx.cpu_id() == cpu_id,
         krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -368,7 +368,7 @@ pub(super) proof fn thread_exit_exit_step_pre_from_k(
     requires
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(krnl, lctx),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write), lctx.cpu_id() == cpu_id,
         krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -446,7 +446,7 @@ pub(super) proof fn thread_exit_lock_table_step_pre_from_k(
         krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(krnl, lctx),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write), lctx.cpu_id() == cpu_id,
         krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -602,7 +602,7 @@ pub(super) proof fn thread_exit_table_hidden_step_pre_from_k(
         krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(krnl, lctx),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write), lctx.cpu_id() == cpu_id,
         krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -678,7 +678,7 @@ pub(super) proof fn thread_exit_table_hidden_steps_implies_partial_trace(
     ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, pagetable: RwLockPageTableRoot, count: int,
 )
     requires
-        0 <= start <= before_len,
+        lctx.cpu_id() == cpu_id, 0 <= start <= before_len,
         0 <= count <= hidden.len(),
         before_len + hidden.len() <= steps.len(),
         thread_exit_partial_trace(steps.subrange(start, before_len), pre, cpu_id),
@@ -735,7 +735,7 @@ pub(super) proof fn thread_exit_iommu_leaf_step_pre_from_k(
         krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(krnl, lctx),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write), lctx.cpu_id() == cpu_id,
         krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -770,7 +770,7 @@ pub(super) proof fn thread_exit_iommu_leaf_step_from_k(
     pagetable: RwLockPageTableRoot, iommu_table: RwLockPageTableRoot, iova: VAddr, indices: (L4Index, L3Index, L2Index, L1Index),
 )
     requires
-        post.inv(),
+        lctx.cpu_id() == cpu_id, post.inv(),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(post, lctx),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
@@ -835,7 +835,7 @@ pub(super) proof fn thread_exit_flush_step_pre_from_k(
         krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(krnl, lctx),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write), lctx.cpu_id() == cpu_id,
         krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -892,7 +892,7 @@ pub(super) proof fn thread_exit_flush_recorded_implies_record_flush_step(
     thrd_ptr: RwLockThreadPtr, pagetable: RwLockPageTableRoot, pcid: Pcid,
 )
     requires
-        pre.inv(),
+        lctx.cpu_id() == cpu_id, pre.inv(),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(pre, lctx),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
@@ -955,7 +955,7 @@ pub(super) proof fn thread_exit_return_quota_step_pre_from_k(
         krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(krnl, lctx),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write), lctx.cpu_id() == cpu_id,
         krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -1032,7 +1032,7 @@ pub(super) proof fn thread_exit_unlock_table_step_pre_from_k(
         krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(krnl, lctx),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write), lctx.cpu_id() == cpu_id,
         krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0 ==> typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -1158,7 +1158,7 @@ pub(super) proof fn thread_exit_trace_from_tlb_flush(
             let old_u = steps.view()[j].old_u;
             let locked = KernelU { ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { cpu_set_lock: old_u.ctn_mp[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..old_u.ctn_mp[ctn_ptr] }), ..old_u };
             &&& steps.view()[j].new_u == locked || kernel_u_cpu_tlb_pcid_flushed(locked, steps.view()[j].new_u, pcid, Some(ctn_ptr))
-            &&& old_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& old_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& old_u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
             &&& old_u.thrd_mp.dom().contains(thrd_ptr)
             &&& old_u.thrd_mp[thrd_ptr] == entry.thrd_mp[thrd_ptr]
@@ -1200,7 +1200,7 @@ pub(super) proof fn thread_exit_trace_from_refund(
             let old_u = steps.view()[j].old_u;
             &&& kernel_u_container_quota_4k_increased(old_u, steps.view()[j].new_u, ctn_ptr) || kernel_u_container_quota_2m_increased(old_u, steps.view()[j].new_u, ctn_ptr)
                 || kernel_u_container_quota_1g_increased(old_u, steps.view()[j].new_u, ctn_ptr)
-            &&& old_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& old_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& old_u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
             &&& old_u.thrd_mp.dom().contains(thrd_ptr)
             &&& old_u.thrd_mp[thrd_ptr].lock_state is WriteLocked

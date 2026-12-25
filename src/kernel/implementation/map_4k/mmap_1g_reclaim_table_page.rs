@@ -219,6 +219,7 @@ pub fn mmap_1g_reclaim_table_page(
         ret.1.view().inv(),
         typed_lock_maps_aligned(&ret.1.view(), &ret.2.view()),
         ret.2.view().cpu_lock_map() == old(lctx).cpu_lock_map(),
+        ret.2.view().cpu_id() == old(lctx).cpu_id(),
         ret.2.view().thread_lock_map() == old(lctx).thread_lock_map(),
         ret.2.view().pagetable_lock_map() == old(lctx).pagetable_lock_map(),
         held_cpus_unchanged(old(krnl).cpu_arr, ret.1.view().cpu_arr, old(lctx)),

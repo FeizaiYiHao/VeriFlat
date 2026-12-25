@@ -158,7 +158,7 @@ fn kill_reclaim_last_nonempty_1g_mapping_scoped(
     Ghost(scope): Ghost<KillScope>, Ghost(ctx): Ghost<KillCall>, Ghost(entry_lctx): Ghost<LocalContext>,
 )
     requires
-        scope is Container,
+        old(lctx).cpu_id() == cpu_id, scope is Container,
         stage == (KillStage::Reclaim { flushed: true }),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -299,7 +299,7 @@ pub(crate) fn kill_reclaim_nonempty_1g_page_scoped(
     Ghost(stage): Ghost<KillStage>, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(scope): Ghost<KillScope>, Ghost(ctx): Ghost<KillCall>,
 )
     requires
-        scope is Container,
+        old(lctx).cpu_id() == cpu_id, scope is Container,
         stage == (KillStage::Reclaim { flushed: true }),
         old(steps).snapshot_k() == *old(krnl),
         old(krnl).inv(),

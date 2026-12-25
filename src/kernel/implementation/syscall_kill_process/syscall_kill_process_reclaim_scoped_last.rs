@@ -25,7 +25,7 @@ pub(crate) fn kill_reclaim_last_nonempty_4k_mapping_scoped(
     Ghost(scope): Ghost<KillScope>, Ghost(ctx): Ghost<KillCall>, Ghost(entry_lctx): Ghost<LocalContext>,
 )
     requires
-        scope is Container,
+        old(lctx).cpu_id() == cpu_id, scope is Container,
         stage == (KillStage::Reclaim { flushed: true }),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -192,7 +192,7 @@ pub(crate) fn kill_reclaim_last_iommu_4k_mapping_scoped(
     Ghost(pre): Ghost<KernelU>, Ghost(scope): Ghost<KillScope>, Ghost(ctx): Ghost<KillCall>, Ghost(entry_lctx): Ghost<LocalContext>,
 )
     requires
-        scope is Container,
+        old(lctx).cpu_id() == cpu_id, scope is Container,
         stage == (KillStage::Reclaim { flushed: true }),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),

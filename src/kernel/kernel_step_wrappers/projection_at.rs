@@ -182,6 +182,16 @@ pub proof fn kernel_endpoint_queue_projection_at(krnl: &KernelK, endpoint: RwLoc
     ensures kernel_k_to_kernel_u(*krnl).edp_mp[endpoint].queue == krnl.edp_mp.spec_index(endpoint).view().queue.view(),
 { reveal(kernel_k_to_kernel_u); }
 
+/// A cpu that `lctx` write-holds is write-locked by `lctx`'s cpu in the user view: every U step precondition that names a
+/// cpu inside its syscall as its own writer reads this.
+pub proof fn held_cpu_projected_writer(krnl: &KernelK, lctx: &LocalContext, cpu: CpuId)
+    requires typed_lock_maps_aligned(krnl, lctx), typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu, TypedLockMode::Write),
+    ensures
+        krnl.cpu_arr.spec_index(cpu).value.locking_thread() is Write,
+        krnl.cpu_arr.spec_index(cpu).value.locking_thread()->Write_thrd_id == lctx.cpu_id(),
+        kernel_k_to_kernel_u(*krnl).cpu_arr[cpu as int].lock_state == (LockStateU::WriteLocked { writer: lctx.cpu_id() }),
+{ reveal(kernel_k_to_kernel_u); reveal(LockedArray::typed_lock_map_aligned); }
+
 pub proof fn write_held_context_implies_projected_context_write_locked(krnl: &KernelK, lctx: &LocalContext, cpu: CpuId, process: RwLockProcessPtr, thread: RwLockThreadPtr, endpoint: Option<RwLockEndpointPtr>)
     requires
         typed_lock_maps_aligned(krnl, lctx),
@@ -190,7 +200,7 @@ pub proof fn write_held_context_implies_projected_context_write_locked(krnl: &Ke
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thread, TypedLockMode::Write),
         endpoint matches Some(e) ==> krnl.edp_mp.dom().contains(e) && typed_lock_map_contains_mode(lctx.endpoint_lock_map(), e, TypedLockMode::Write),
     ensures
-        kernel_k_to_kernel_u(*krnl).cpu_arr[cpu as int].lock_state is WriteLocked,
+        kernel_k_to_kernel_u(*krnl).cpu_arr[cpu as int].lock_state == (LockStateU::WriteLocked { writer: lctx.cpu_id() }),
         typed_lock_map_contains_mode(lctx.process_lock_map(), process, TypedLockMode::Write) ==> kernel_k_to_kernel_u(*krnl).prc_mp[process].lock_state is WriteLocked,
         kernel_k_to_kernel_u(*krnl).thrd_mp[thread].lock_state is WriteLocked,
         endpoint matches Some(e) ==> kernel_k_to_kernel_u(*krnl).edp_mp.dom().contains(e) && kernel_k_to_kernel_u(*krnl).edp_mp[e].lock_state is WriteLocked,
@@ -232,6 +242,7 @@ pub proof fn write_held_context_implies_projected_context_write_locked(krnl: &Ke
         },
 {
     reveal(kernel_k_to_kernel_u); reveal(LockedArray::typed_lock_map_aligned);
+    held_cpu_projected_writer(krnl, lctx, cpu);
     if typed_lock_map_contains_mode(lctx.process_lock_map(), process, TypedLockMode::Write) { krnl.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), process); }
     krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thread);
     if let Some(e) = endpoint { krnl.edp_mp.typed_lock_map_aligned_write_at(lctx.endpoint_lock_map(), lctx.thread_id(), e); }
@@ -411,7 +422,7 @@ pub proof fn share_4k_write_held_implies_share_4k_locked_and_objects_projected(k
     requires
         typed_lock_maps_aligned(krnl, lctx),
         index_valid(NUM_CPUS, cpu_id),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write), lctx.cpu_id() == cpu_id,
         krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some,
         typed_lock_map_contains_mode(lctx.thread_lock_map(), krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0, TypedLockMode::Write),
         krnl.thrd_mp.spec_index(krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().syscall_progress.view() matches Some(SyscallProgress::Share4k { .. }),

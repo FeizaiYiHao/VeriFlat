@@ -207,7 +207,7 @@ pub open spec fn cpu_offline_check_go_off_step_pre(old_u: KernelU, cpu_id: CpuId
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
     let container = old_u.ctn_mp.spec_index(cpu.owning_ctn);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& !(cpu.state is Off)
     &&& old_u.ctn_mp.dom().contains(cpu.owning_ctn)
     &&& container.cpu_set_lock is Unlocked

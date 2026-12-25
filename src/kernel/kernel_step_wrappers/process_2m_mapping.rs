@@ -425,7 +425,7 @@ pub proof fn kernel_thread_quota_2m_progress_and_2m_mapping_added_pagetable_rloc
             let process = pre_u.prc_mp.spec_index(prc_ptr);
             let idx = spec_va2index(va);
             let addr = whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_2m().spec_index(va).addr;
-            &&& pre_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& pre_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: lctx.cpu_id() })
             &&& pre_u.cpu_arr[cpu_id as int].current_thrd == pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd
             &&& pre_u.thrd_mp.dom().contains(thrd_ptr)
             &&& pre_u.thrd_mp.spec_index(thrd_ptr).lock_state is WriteLocked

@@ -260,7 +260,7 @@ pub(super) proof fn iommu_unmap_4k_leaf_step_from_k(
         process_objects_wf(pre.prc_mp),
         process_iommu_table_wf(pre.prc_mp, pre.it_mp),
         index_valid(NUM_CPUS, cpu_id),
-        pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is Write,
+        pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is Write, pre.cpu_arr.spec_index(cpu_id).value.locking_thread()->Write_thrd_id == cpu_id,
         pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         pre.ctn_mp.dom().contains(ctn_ptr),
         pre.ctn_mp.spec_index(ctn_ptr).locking_thread() is Write,
@@ -313,7 +313,7 @@ pub(super) proof fn iommu_unmap_4k_flush_step_from_k(
     requires
         process_iommu_table_wf(pre.prc_mp, pre.it_mp),
         index_valid(NUM_CPUS, cpu_id),
-        pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is Write,
+        pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is Write, pre.cpu_arr.spec_index(cpu_id).value.locking_thread()->Write_thrd_id == cpu_id,
         pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         pre.ctn_mp.dom().contains(ctn_ptr),
         pre.ctn_mp.spec_index(ctn_ptr).locking_thread() is Write,
@@ -370,7 +370,7 @@ pub(super) proof fn iommu_unmap_4k_exit_step_from_k(
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         pre.it_mp.dom().contains(iommu_table_ptr),
         *post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, ctn_mp: post.ctn_mp, prc_mp: post.prc_mp, thrd_mp: post.thrd_mp, it_mp: post.it_mp, ..*pre }),
-        pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is Write,
+        pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is Write, pre.cpu_arr.spec_index(cpu_id).value.locking_thread()->Write_thrd_id == cpu_id,
         post.cpu_arr.entries_unchanged_except(&pre.cpu_arr, cpu_id),
         post.cpu_arr.spec_index(cpu_id).view().view().view() == pre.cpu_arr.spec_index(cpu_id).view().view().view(),
         pre.cpu_op.view().view().len() == NUM_CPUS,
@@ -444,7 +444,7 @@ pub(super) proof fn iommu_unmap_4k_trace_refund_steps(
             let old_u = after[j].old_u;
             let thread = krnl.thrd_mp.spec_index(thrd_ptr).view();
             &&& kernel_u_container_quota_4k_increased(old_u, after[j].new_u, thread.owning_ctn)
-            &&& old_u.cpu_arr[lctx.cpu_id() as int].lock_state is WriteLocked
+            &&& old_u.cpu_arr[lctx.cpu_id() as int].lock_state == (LockStateU::WriteLocked { writer: lctx.cpu_id() })
             &&& old_u.cpu_arr[lctx.cpu_id() as int].current_thrd == krnl.cpu_arr.spec_index(lctx.cpu_id()).view().view().view().current_thrd
             &&& old_u.thrd_mp.dom().contains(thrd_ptr)
             &&& old_u.thrd_mp[thrd_ptr].lock_state is WriteLocked
@@ -479,7 +479,7 @@ pub(super) proof fn iommu_unmap_4k_thread_refund_step_from_k(
         after == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*post) }),
         typed_lock_maps_aligned(pre, lctx),
         index_valid(NUM_CPUS, cpu_id),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write), lctx.cpu_id() == cpu_id,
         typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),

@@ -288,7 +288,7 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
     Tracked(thread_lock_perm): Tracked<&LockPerm>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>, Tracked(window_perms): Tracked<&Map<WindowVa, LockPerm>>,
 )
     requires
-        old(krnl).inv(),
+        old(lctx).cpu_id() == cpu_id, old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).pcid_counter_lock_map().dom().is_empty(),

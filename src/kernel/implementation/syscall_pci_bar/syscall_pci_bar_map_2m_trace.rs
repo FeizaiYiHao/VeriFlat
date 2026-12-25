@@ -251,7 +251,7 @@ pub(super) proof fn map_pci_bar_2m_l1_step_pre_from_k(
     requires
         typed_lock_maps_aligned(krnl, lctx),
         index_valid(NUM_CPUS, cpu_id),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write), lctx.cpu_id() == cpu_id,
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write),
         krnl.prc_mp.dom().contains(prc_ptr),
@@ -290,7 +290,7 @@ pub(super) proof fn map_pci_bar_2m_tlb_flush_steps_from_k(
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         typed_lock_maps_aligned(entry, lctx),
         index_valid(NUM_CPUS, cpu_id),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write), lctx.cpu_id() == cpu_id,
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write),
         entry.prc_mp.dom().contains(prc_ptr),
@@ -309,7 +309,7 @@ pub(super) proof fn map_pci_bar_2m_tlb_flush_steps_from_k(
                 ContainerU { cpu_set_lock: old_u.ctn_mp[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..old_u.ctn_mp[ctn_ptr] }), ..old_u };
             &&& steps.view()[j].new_u == locked || kernel_u_cpu_tlb_pcid_flushed(locked, steps.view()[j].new_u, pcid, Some(ctn_ptr))
             &&& !(old_u.ctn_mp[ctn_ptr].cpu_set_lock is WriteLocked)
-            &&& old_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& old_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& old_u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
             &&& old_u.thrd_mp.dom().contains(thrd_ptr)
             &&& old_u.thrd_mp[thrd_ptr] == entry_u.thrd_mp[thrd_ptr]
@@ -334,7 +334,7 @@ pub(super) proof fn map_pci_bar_2m_record_flush_step_from_k(
     thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, slot: usize, index: usize, va: VAddr,
 )
     requires
-        map_pci_bar_2m_trace_after_middle(before, cpu_id, slot, index, va),
+        lctx.cpu_id() == cpu_id, map_pci_bar_2m_trace_after_middle(before, cpu_id, slot, index, va),
         before.len() <= NUM_CPUS + 1,
         steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*snap), new_u: kernel_k_to_kernel_u(*post) }),
         pre.inv(),
@@ -391,7 +391,7 @@ pub(super) proof fn map_pci_bar_2m_reclaim_step_from_k(
     ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, slot: usize, index: usize, va: VAddr,
 )
     requires
-        map_pci_bar_2m_trace_after_middle(before, cpu_id, slot, index, va),
+        lctx.cpu_id() == cpu_id, map_pci_bar_2m_trace_after_middle(before, cpu_id, slot, index, va),
         before.len() <= NUM_CPUS + 2,
         steps.view().len() == before.len() + 1,
         steps.view() == before.push(steps.view().last()),

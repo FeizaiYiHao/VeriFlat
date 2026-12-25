@@ -955,7 +955,7 @@ pub proof fn kernel_thread_quota_4k_and_progress_changed_implies_u_step(pre: &Ke
             let pre_u = kernel_k_to_kernel_u(*pre);
             let thread = pre.thrd_mp.spec_index(thrd_ptr).view();
             let process = pre_u.prc_mp.spec_index(prc_ptr);
-            &&& pre_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& pre_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: lctx.cpu_id() })
             &&& pre_u.cpu_arr[cpu_id as int].current_thrd == pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd
             &&& pre_u.thrd_mp.dom().contains(thrd_ptr)
             &&& pre_u.thrd_mp.spec_index(thrd_ptr).lock_state is WriteLocked
@@ -1068,7 +1068,7 @@ pub proof fn kernel_cpu_thread_pagetable_lock_states_and_progress_changed_implie
             &&& pre_u.thrd_mp.spec_index(thrd_ptr).syscall_progress == thread.syscall_progress.view()
             &&& pre_u.prc_mp.dom().contains(prc_ptr)
             &&& process.pt is Some
-            &&& typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write) ==> pre_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write) ==> pre_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: lctx.cpu_id() })
             &&& typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write) ==> pre_u.thrd_mp.spec_index(thrd_ptr).lock_state is WriteLocked
             &&& typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write) ==> process.pt->Some_0.lock_state is WriteLocked
             &&& pre_u.cpu_arr[cpu_id as int].lock_state == pre.cpu_arr.spec_index(cpu_id).value.lock_state_u()
@@ -1170,7 +1170,7 @@ pub proof fn kernel_cpu_thread_pagetable_window_lock_states_and_progress_changed
             &&& pre_u.thrd_mp.spec_index(thrd_ptr).syscall_progress == thread.syscall_progress.view()
             &&& pre_u.prc_mp.dom().contains(prc_ptr)
             &&& process.pt is Some
-            &&& typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write) ==> pre_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write) ==> pre_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: lctx.cpu_id() })
             &&& typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write) ==> pre_u.thrd_mp.spec_index(thrd_ptr).lock_state is WriteLocked
             &&& typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write) ==> process.pt->Some_0.lock_state is WriteLocked
             &&& pre_u.cpu_arr[cpu_id as int].lock_state == pre.cpu_arr.spec_index(cpu_id).value.lock_state_u()
@@ -1266,7 +1266,7 @@ pub proof fn kernel_cpu_thread_lock_states_changed_implies_u_step(pre: &KernelK,
             let pre_u = kernel_k_to_kernel_u(*pre);
             &&& pre_u.thrd_mp.dom().contains(thrd_ptr)
             &&& pre_u.thrd_mp.spec_index(thrd_ptr).syscall_progress == pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
-            &&& typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write) ==> pre_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write) ==> pre_u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: lctx.cpu_id() })
             &&& typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write) ==> pre_u.thrd_mp.spec_index(thrd_ptr).lock_state is WriteLocked
             &&& pre_u.cpu_arr[cpu_id as int].current_thrd == pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd
         }),

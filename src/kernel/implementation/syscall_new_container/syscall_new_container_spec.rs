@@ -141,7 +141,7 @@ pub open spec fn new_container_publish_step_pre(old_u: KernelU, cpu_id: CpuId) -
     let transfer_cpu_id = thread.syscall_progress->Some_0->NewContainer_0.transfer_cpu_id;
     let transfer = old_u.cpu_arr.spec_index(transfer_cpu_id as int);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_thrd is Some
     &&& old_u.thrd_mp.dom().contains(cpu.current_thrd->Some_0)
     &&& thread.lock_state is WriteLocked
@@ -192,7 +192,7 @@ pub open spec fn new_container_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> b
     let edp_idx = progress->Share4k_origin->NewContainer_0.edp_idx;
     let edp_ptr = thread.edp_descriptors.spec_index(edp_idx->Some_0 as int)->Some_0;
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_thrd is Some
     &&& old_u.thrd_mp.dom().contains(cpu.current_thrd->Some_0)
     &&& thread.lock_state is WriteLocked

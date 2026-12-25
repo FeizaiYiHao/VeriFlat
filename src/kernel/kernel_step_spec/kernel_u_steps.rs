@@ -1065,7 +1065,7 @@ pub open spec fn share_4k_locked(u: KernelU, cpu_id: CpuId) -> bool {
     let thread = u.thrd_mp.spec_index(thrd_ptr);
     let origin = thread.syscall_progress->Some_0->Share4k_origin;
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
+    &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_thrd is Some
     &&& u.thrd_mp.dom().contains(thrd_ptr)
     &&& thread.lock_state is WriteLocked

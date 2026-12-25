@@ -919,7 +919,7 @@ pub(super) proof fn ipc_pages_downgrade_step_pre_from_k(
     target_pagetable: RwLockPageTableRoot, source_range: VaRange4k, target_range: VaRange4k,
 )
     requires
-        krnl.inv(),
+        lctx.cpu_id() == cpu_id, krnl.inv(),
         typed_lock_maps_aligned(krnl, lctx),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),

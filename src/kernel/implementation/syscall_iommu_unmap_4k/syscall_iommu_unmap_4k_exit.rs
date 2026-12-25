@@ -81,6 +81,7 @@ pub(super) fn iommu_unmap_4k_unlock_and_exit(
         iommu_unmap_4k_syscall_trace(final(steps).view(), cpu_id, iova, len),
 {
     let ghost exit_start = *krnl;
+    proof { held_cpu_projected_writer(&*krnl, &*lctx, cpu_id); }
     let ghost exit_before = steps.view();
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(None), Tracked(&*lctx), Tracked(&thread_perm));
     proof { assert(!krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); }; }

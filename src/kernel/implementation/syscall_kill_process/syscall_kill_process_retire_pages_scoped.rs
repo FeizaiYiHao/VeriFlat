@@ -24,7 +24,7 @@ pub(crate) fn kill_retire_next_table_page_scoped(
     Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(scope): Ghost<KillScope>, Ghost(ctx): Ghost<KillCall>,
 )
     requires
-        scope is Container,
+        old(lctx).cpu_id() == cpu_id, scope is Container,
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Acquire,
