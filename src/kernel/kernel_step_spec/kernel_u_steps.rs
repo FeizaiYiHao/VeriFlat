@@ -1057,8 +1057,8 @@ pub open spec fn share_4k_objects(u: KernelU, cpu_id: CpuId) -> Share4kObjects {
     }
 }
 
-/// The cpu and its running thread are write-locked while the thread records a share, and so is the peer of a
-/// pages rendezvous, which is in transit with the running thread; a caller share names a present recorded caller.
+/// The cpu is write-locked by itself and its running thread is write-locked while the thread records a share, as is the peer
+/// of a pages rendezvous, which is in transit with the running thread; a caller share names a present recorded caller.
 pub open spec fn share_4k_locked(u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = u.cpu_arr.spec_index(cpu_id as int);
     let thrd_ptr = cpu.current_thrd->Some_0;
