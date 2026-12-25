@@ -199,7 +199,7 @@ pub open spec fn cpu_offline_check_release_step(old_u: KernelU, new_u: KernelU, 
     new_u == (KernelU { cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }), ..old_u })
 }
 
-/// User-visible precondition of the go-off step on `cpu_id`: the non-Off cpu is write-locked since the hold step, its
+/// User-visible precondition of the go-off step on `cpu_id`: the non-Off cpu is write-locked by itself since the hold step, its
 /// container's cpu-set lock is unlocked, the container's request bit for the cpu is set, and the running thread and
 /// process, if any, are live and unlocked.
 #[verifier::opaque]

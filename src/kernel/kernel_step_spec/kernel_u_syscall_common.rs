@@ -2,7 +2,8 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// The cpu and its running thread are write-locked, and the pagetable of the thread's process is locked in either mode.
+/// The cpu is write-locked by itself, its running thread is write-locked, and the pagetable of the thread's process is locked in
+/// either mode.
 pub open spec fn current_process_pagetable_op_locked(u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = u.cpu_arr.spec_index(cpu_id as int);
     let thrd_ptr = cpu.current_thrd->Some_0;

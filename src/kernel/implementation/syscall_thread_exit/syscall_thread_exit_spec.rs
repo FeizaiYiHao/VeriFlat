@@ -195,9 +195,9 @@ pub open spec fn thread_exit_release_step(old_u: KernelU, new_u: KernelU, cpu_id
     })
 }
 
-/// Reclaiming starts once the running thread, its process's last thread, has released every descriptor and has no caller: the cpu,
-/// the process, the thread, and, for the container's root process, the container are write-locked and the process's page table is
-/// unlocked.
+/// Reclaiming starts once the running thread, its process's last thread, has released every descriptor and has no caller: the cpu is
+/// write-locked by itself, the process, the thread, and, for the container's root process, the container are write-locked, and the
+/// process's page table is unlocked.
 #[verifier::opaque]
 pub open spec fn thread_exit_lock_table_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);

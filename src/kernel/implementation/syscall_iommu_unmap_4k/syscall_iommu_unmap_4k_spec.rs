@@ -31,7 +31,7 @@ pub open spec fn iommu_unmap_4k_syscall_result(pre: KernelU, mid: KernelU, cpu_i
     } else { RetValueType::ErrorIommuIovaNotMapped }
 }
 
-/// The cpu, its running thread, and the thread's process and container are write-locked.
+/// The cpu is write-locked by itself, and its running thread and the thread's process and container are write-locked.
 pub open spec fn iommu_unmap_4k_locked(u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = u.cpu_arr.spec_index(cpu_id as int);
     let thrd_ptr = cpu.current_thrd->Some_0;
