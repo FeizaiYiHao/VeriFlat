@@ -331,6 +331,7 @@ pub(super) proof fn reclaim_dangling_thread_eof(
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match);
         reveal(container_cpu_wf);
     };
+    cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
 }
 
 /// The reclamation, between the lock acquisitions that follow the step's start `start` and the releases that end the

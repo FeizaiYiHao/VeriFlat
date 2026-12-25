@@ -139,6 +139,7 @@ proof fn kill_container_cpus_eof_process_management_inv(
         post.cpu_offline_mp.perms_wf(),
         post.cpu_offline_mp.spec_index(flags_ptr).inv(),
         post.subsystems_inv(),
+        !pre.cpu_arr.spec_index(moved).view().wlocked_by_thread(moved),
     ensures post.process_management_inv(),
 {
     reveal(kill_container_cpus_eof_transition_framing);
@@ -148,6 +149,7 @@ proof fn kill_container_cpus_eof_process_management_inv(
     assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_wf); reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); };
     assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); };
     assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { reveal(thread_cpu_wf); };
+    cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
 }
 
 proof fn kill_container_cpus_eof_memory_and_tlb(
@@ -228,6 +230,7 @@ pub(crate) proof fn kill_container_cpus_eof(
         post.cpu_set_mp.spec_index(target_set).view().owned_cpus.wf(),
         post.cpu_offline_mp.perms_wf(),
         post.cpu_offline_mp.spec_index(flags_ptr).inv(),
+        !pre.cpu_arr.spec_index(moved).view().wlocked_by_thread(moved),
     ensures post.inv(),
 {
     kill_container_cpus_eof_subsystems_inv(pre, post, source, target, source_set, target_set, flags_ptr, moved, depth, closed);

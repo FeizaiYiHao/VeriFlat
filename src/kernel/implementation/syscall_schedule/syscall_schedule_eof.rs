@@ -170,6 +170,7 @@ proof fn scheduler_context_switch_eof_process_management_inv(pre: KernelK, post:
     scheduler_context_switch_eof_container_thread_scheduler(pre, post, cpu_id, sched_ptr, next_thread);
     scheduler_context_switch_eof_cpu_wf(pre, post, cpu_id, sched_ptr, next_thread);
     scheduler_context_switch_eof_endpoint_wf(pre, post, cpu_id, sched_ptr, next_thread);
+    cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
     assert(post.process_management_inv()) by {
         assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_container_thread_link_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
         assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_wf_preserved_for_process_thread_link_eq(pre.prc_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp); };

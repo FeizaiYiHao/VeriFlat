@@ -493,6 +493,7 @@ pub(super) proof fn boot_process_management_inv_eof(
     ensures
         krnl.process_management_inv(),
 {
+    assert(cpu_own_container_write_owner_wf(krnl.ctn_mp, krnl.cpu_arr)) by { reveal(cpu_own_container_write_owner_wf); };
     assert(container_tree_wf(krnl.rt_ctn, krnl.ctn_mp)) by {
         reveal(container_root_wf);
         reveal(container_children_parent_wf);

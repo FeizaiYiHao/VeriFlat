@@ -49,12 +49,14 @@ pub(super) proof fn new_container_cpu_transfer_eof(pre: KernelK, post: KernelK, 
         post.cpu_set_mp.perms_wf(),
         post.cpu_set_mp.spec_index(parent_cpu_set).view().owned_cpus.wf(),
         post.cpu_set_mp.spec_index(child_cpu_set).view().owned_cpus.wf(),
+        thread_id != transfer_cpu_id,
     ensures
         post.inv(),
 {
     reveal(new_container_cpu_transfer_eof_transition_framing);
     new_container_cpu_transfer_eof_subsystems_inv(pre, post, parent_container, child_container, parent_cpu_set, child_cpu_set, transfer_cpu_id, thread_id);
     assert(post.memory_management_inv()) by { assert(cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr)) by { reveal(cpu_set_pages_wf); }; };
+    cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
     assert(post.process_management_inv()) by {
         assert(container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp)) by { reveal(container_cpu_set_wf); };
         assert(cpu_set_kill_mark_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp)) by { reveal(cpu_set_kill_mark_wf); };
