@@ -8,8 +8,9 @@
 //!
 //! The steps of this file: per container step, what the killer owes the kill invariants (`kc_step_implies_own_post`), and
 //! that a container killer at a container stage whose wanted objects are free has an enabled step
-//! (`kc_container_stage_implies_enabled`). Three clauses U lacks are restrictions of the world (`kc_allowed`, u_gaps.md
-//! G36 to G38).
+//! (`kc_container_stage_implies_enabled`). One clause U lacks is a restriction of the world (`kc_allowed`, u_gaps.md
+//! G36); the two others a container killer needs (G37, G38) come from the kernel-proved per-state facts
+//! `kernel_u_kill_container_facts` (`kc_allowed_at`).
 use vstd::prelude::*;
 use vstd::set_lib::*;
 use crate::*;
@@ -19,6 +20,7 @@ use crate::family_kill::*;
 use crate::kill_frame::*;
 use crate::kill_steps::*;
 use crate::kill_own::*;
+use crate::kc_kernel::*;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
 use veriflat_syscall_kill_process::syscall_kill_container::syscall_kill_container_spec::*;
 
@@ -26,7 +28,8 @@ verus! {
 // ---------------------------------------------------------------------------------------------------------------------
 // Restrictions (u_gaps.md).
 
-/// G38: the root process a container killer is about to mark, of a target without child containers, has no parent.
+/// G38 (closed): the root process a container killer is about to mark, of a target without child containers, has no parent;
+/// from `kernel_u_kill_container_facts` (`kc_allowed_at`).
 pub open spec fn kc_root_parentless(u: KernelU, c: CpuId) -> bool {
     let t = u.ctn_mp[kc_target(u, c)];
     kc_stage(u, c) is Walk && t.children.len() == 0 && !t.owned_prcs.is_empty() ==> u.prc_mp[t.root_prc].parent is None
@@ -43,21 +46,28 @@ pub open spec fn kc_pages_backed(u: KernelU, c: CpuId) -> bool {
     }
 }
 
-/// G37: at its retire stage, the killer's container has room for the five 4K and two 2M object pages of the target.
+/// G37 (closed): at its retire stage, the killer's container has room for the five 4K and two 2M object pages of the target;
+/// from `kernel_u_kill_container_facts` (`kc_allowed_at`).
 pub open spec fn kc_retire_room(u: KernelU, c: CpuId) -> bool {
     let owner = u.ctn_mp[kill_own_ctn(u, c)];
     kc_stage(u, c) is Retire ==> owner.quota_4k + 5 <= usize::MAX && owner.quota_2m + 2 <= usize::MAX
 }
 
-/// The restrictions of the world on container killers.
+/// The restriction of the world on container killers (G36).
 pub open spec fn kc_allowed(u: KernelU) -> bool {
-    forall|c: CpuId| #![trigger u.cpu_arr[c as int]] in_kill(u, c) && kill_ctn(u, c) ==> kc_root_parentless(u, c) && kc_pages_backed(u, c) && kc_retire_room(u, c)
+    forall|c: CpuId| #![trigger u.cpu_arr[c as int]] in_kill(u, c) && kill_ctn(u, c) ==> kc_pages_backed(u, c)
 }
 
+/// A container killer's three clauses: its pages part from `kc_allowed`; its retire room and its target's parentless root from
+/// the container-kill facts at its own container and its target, which its holds place in the container map.
 pub proof fn kc_allowed_at(u: KernelU, c: CpuId)
-    requires kc_allowed(u), in_kill(u, c), kill_ctn(u, c),
+    requires kernel_u_kill_container_facts(u), kill_locks_held(u), kc_allowed(u), in_kill(u, c), kill_ctn(u, c),
     ensures kc_root_parentless(u, c), kc_pages_backed(u, c), kc_retire_room(u, c),
-{ assert(u.cpu_arr[c as int] == u.cpu_arr[c as int]); }
+{
+    assert(u.cpu_arr[c as int] == u.cpu_arr[c as int]);
+    reveal(kernel_u_kill_container_facts);
+    kill_locks_held_and_u_kill_facts_implies_kc_retire_room_and_root_parentless(u, c);
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Chains.
@@ -301,7 +311,7 @@ proof fn kc_mark_root_implies_d_frame(u: KernelU, u2: KernelU, d: CpuId)
 }
 
 proof fn kc_mark_root_implies_post(u: KernelU, u2: KernelU, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kc_allowed(u), labeled_step(StepLabel::KillContainerMarkRoot, u, u2, d),
+    requires kernel_u_ownership_wf(u), kernel_u_kill_container_facts(u), kill_world_inv(u), kc_allowed(u), labeled_step(StepLabel::KillContainerMarkRoot, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
     kc_mark_root_implies_d_frame(u, u2, d);
@@ -557,7 +567,7 @@ proof fn kc_retire_stage_implies_post(u: KernelU, u2: KernelU, d: CpuId)
 
 /// Every container step proves what its killer owes and keeps the tables or changes only the retired root process's.
 pub proof fn kc_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), l is KillContainerMarkRoot ==> kc_allowed(u), kc_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), l is KillContainerMarkRoot ==> kc_allowed(u) && kernel_u_kill_container_facts(u), kc_label(l), labeled_step(l, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
     match l {
@@ -640,7 +650,7 @@ pub open spec fn kc_moved(u: KernelU, c: CpuId, ctn: RwLockContainerPtr, st: Con
 /// to the cpus.
 proof fn kc_walk_implies_enabled(u: KernelU, c: CpuId)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), kc_allowed(u), in_kill(u, c), kill_ctn(u, c), kill_holds(u, c), kc_stage(u, c) is Walk,
+        kernel_u_ownership_wf(u), kernel_u_kill_container_facts(u), kill_world_inv(u), kc_allowed(u), in_kill(u, c), kill_ctn(u, c), kill_holds(u, c), kc_stage(u, c) is Walk,
         kc_wanted_free(u, c),
     ensures kill_enabled(u, c),
 {
@@ -790,7 +800,7 @@ pub open spec fn kc_move_page_witness(u: KernelU, c: CpuId, size: PageSize, move
 /// retire the target.
 proof fn kc_pages_implies_enabled(u: KernelU, c: CpuId)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), kc_allowed(u), in_kill(u, c), kill_ctn(u, c), kill_holds(u, c), kc_stage(u, c) is Pages,
+        kernel_u_ownership_wf(u), kernel_u_kill_container_facts(u), kill_world_inv(u), kc_allowed(u), in_kill(u, c), kill_ctn(u, c), kill_holds(u, c), kc_stage(u, c) is Pages,
     ensures kill_enabled(u, c),
 {
     let oc = kill_own_ctn(u, c);
@@ -819,7 +829,7 @@ proof fn kc_pages_implies_enabled(u: KernelU, c: CpuId)
 /// At its retire stage the container killer retires the target, which has a parent since its own container lies above it.
 proof fn kc_retire_implies_enabled(u: KernelU, c: CpuId)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), kc_allowed(u), in_kill(u, c), kill_ctn(u, c), kill_holds(u, c), kc_stage(u, c) is Retire,
+        kernel_u_ownership_wf(u), kernel_u_kill_container_facts(u), kill_world_inv(u), kc_allowed(u), in_kill(u, c), kill_ctn(u, c), kill_holds(u, c), kc_stage(u, c) is Retire,
         kc_wanted_free(u, c),
     ensures kill_enabled(u, c),
 {
@@ -873,7 +883,7 @@ proof fn kc_retire_implies_enabled(u: KernelU, c: CpuId)
 /// A container killer at a container stage whose wanted objects are free has an enabled step.
 pub proof fn kc_container_stage_implies_enabled(u: KernelU, c: CpuId)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), kc_allowed(u), in_kill(u, c), kill_ctn(u, c), !kill_walking(u, c), kill_wanted_free(u, c),
+        kernel_u_ownership_wf(u), kernel_u_kill_container_facts(u), kill_world_inv(u), kc_allowed(u), in_kill(u, c), kill_ctn(u, c), !kill_walking(u, c), kill_wanted_free(u, c),
     ensures kill_enabled(u, c),
 {
     kill_holds_at(u, c);

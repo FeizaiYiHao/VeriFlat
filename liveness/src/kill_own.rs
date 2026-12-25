@@ -2,6 +2,7 @@
 //! the tables alone or changes only the empty target's (`kill_table_post`), one lemma per step.
 use vstd::prelude::*;
 use crate::*;
+use crate::kc_kernel::*;
 use crate::frame::*;
 use crate::pagetable_locks::*;
 use crate::family_kill::*;
@@ -927,7 +928,7 @@ proof fn kill_reclaim_frame_implies_post(u: KernelU, u2: KernelU, d: CpuId)
 /// Every step of `kill_process` or `kill_container` in the world proves what its killer owes and keeps the tables or changes
 /// only the empty target's.
 pub proof fn kill_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), outside_progress_none(u), kc_allowed(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kernel_u_kill_container_facts(u), kill_world_inv(u), outside_progress_none(u), kc_allowed(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
     if kc_label(l) { kc_step_implies_own_post(u, u2, l, d); return; }
@@ -1032,7 +1033,7 @@ pub proof fn kill_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel
 
 /// A kill step keeps every other cpu, every foreign hold, and the kill invariants.
 pub proof fn kill_step_implies_kill_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), outside_progress_none(u), kc_allowed(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kernel_u_kill_container_facts(u), kill_world_inv(u), outside_progress_none(u), kc_allowed(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
     ensures others_kept(u, u2, d), foreign_holds_kept(u, u2, d), kill_world_inv(u2), kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
     kill_step_implies_own_post(u, u2, l, d);

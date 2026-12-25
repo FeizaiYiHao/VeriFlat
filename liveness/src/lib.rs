@@ -219,6 +219,11 @@
 //! object pages a container kill's retire step credits to it and that the root process of a container with processes has no
 //! parent, and that with the kill invariants these give the G37 and G38 parts of `kc_allowed`. The restriction stays in
 //! `world_post_allowed` until `kernel_u_ownership_wf` carries the two facts.
+//! Round 41 (G37, G38 closed by a kernel-proved per-state fact): the two facts are `kernel_u_kill_container_facts` (opaque,
+//! `kc_kernel`), a condition of `world_step` on every step's start state next to `kernel_u_ownership_wf` and, like it, proved
+//! of the projection of every well-formed kernel (`kernel_wf_implies_u_kill_container_facts`); `kc_allowed` keeps only the
+//! pages part (G36), and `kc_allowed_at` derives the other two clauses of each container killer from the new predicate.
+//! The predicate lives in this crate only; `kernel_u_ownership_wf`, noninterference and usermem are unchanged.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

@@ -6,6 +6,7 @@
 //! `in_world` since round 28).
 use vstd::prelude::*;
 use crate::*;
+use crate::kc_kernel::*;
 use crate::trace::*;
 use crate::pagetable_locks::*;
 use crate::frame::*;
@@ -82,15 +83,16 @@ pub open spec fn world_label(l: StepLabel) -> bool {
 }
 
 /// The liveness-side restrictions on world steps, clauses U lacks (`u_gaps.md`): `share_directory_room` (G26), which reads
-/// the successor state too, and the start-state restriction `kc_allowed` (G36 to G38).
+/// the successor state too, and the start-state restriction `kc_allowed` (G36).
 pub open spec fn world_post_allowed(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool {
     share_directory_room(u, u2, l, d) && kc_allowed(u)
 }
 
 
-/// `s2` follows `s` by the world step `s` records, from a well-formed state.
+/// `s2` follows `s` by the world step `s` records, from a well-formed state: one with the ownership facts and the
+/// container-kill facts, both proved of the projection of every well-formed kernel.
 pub open spec fn world_step(s: Snap, s2: Snap) -> bool {
-    kernel_u_ownership_wf(s.u) && world_label(s.label) && world_post_allowed(s.u, s2.u, s.label, s.cpu)
+    kernel_u_ownership_wf(s.u) && kernel_u_kill_container_facts(s.u) && world_label(s.label) && world_post_allowed(s.u, s2.u, s.label, s.cpu)
         && labeled_step(s.label, s.u, s2.u, s.cpu)
 }
 
@@ -162,7 +164,7 @@ pub proof fn world_quiescent_implies_world_inv(u: KernelU)
 
 /// A world step keeps every other cpu, and `d` is outside every syscall or inside the one of the step's family after it.
 pub proof fn world_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kernel_u_kill_container_facts(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d),
     ensures
         others_kept(u, u2, d),
         env_label(l) && (u.cpu_arr[d as int].lock_state == (LockStateU::WriteLocked { writer: d }) || !index_valid(NUM_CPUS, d) && !cpu_outside(u, d))
@@ -213,7 +215,7 @@ proof fn op_in_step_kept_implies_locked_cpus_in_step(u: KernelU, u2: KernelU, d:
 /// The cpu `d` of a running victim, which another cpu write-holds, is inside no syscall, so only an environment event steps
 /// it, which keeps it so.
 proof fn held_victim_step_is_env(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d), cpu_held_victim(u, d),
+    requires kernel_u_ownership_wf(u), kernel_u_kill_container_facts(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d), cpu_held_victim(u, d),
     ensures
         env_label(l) && victim_env_frame(u, u2, d),
 {
@@ -436,7 +438,7 @@ proof fn table_family_step_implies_world_inv_kept(u: KernelU, u2: KernelU, d: Cp
 /// at the empty target.
 proof fn kill_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), world_inv(u), kc_allowed(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
+        kernel_u_ownership_wf(u), kernel_u_kill_container_facts(u), world_inv(u), kc_allowed(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
         off_cpus_frame(u, u2, d), outside_progress_none(u2), cpu_locks_frame(u, u2, d), !cpu_held_victim(u, d),
     ensures world_base_inv(u2), kill_world_inv(u2), others_kept(u, u2, d),
 {
@@ -548,7 +550,7 @@ proof fn reply_dangling_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: 
 /// thread and, by `progress_frame`, that thread's progress, and `d` either keeps both or ends without progress.
 proof fn world_step_implies_outside_progress_none_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d), cpu_frame(u, u2, l, d),
+        kernel_u_ownership_wf(u), kernel_u_kill_container_facts(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d), cpu_frame(u, u2, l, d),
     ensures outside_progress_none(u2),
 {
     reveal(kernel_u_cpu_ownership_wf);
@@ -574,7 +576,7 @@ proof fn world_step_implies_outside_progress_none_kept(u: KernelU, u2: KernelU, 
 
 /// Every world step keeps the world invariant.
 pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kernel_u_ownership_wf(u2), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kernel_u_kill_container_facts(u), kernel_u_ownership_wf(u2), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d),
     ensures world_inv(u2),
 {
     world_step_implies_cpu_frame(u, u2, l, d);
@@ -587,7 +589,7 @@ pub proof fn world_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepL
 /// Every world step keeps the base, kill, and exit invariants.
 proof fn world_step_implies_world_inv_core_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d),
+        kernel_u_ownership_wf(u), kernel_u_kill_container_facts(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d),
         off_cpus_frame(u, u2, d), cpu_locks_frame(u, u2, d), outside_progress_none(u2),
         cpu_held_victim(u, d) ==> env_label(l) && victim_env_frame(u, u2, d),
     ensures world_base_inv(u2), kill_world_inv(u2), exit_locks_held(u2),
@@ -1165,7 +1167,7 @@ pub open spec fn world_never_blocked_from(b: Execution<Snap>, c: CpuId, i: nat) 
 /// A world step that is not a syscall step of `c`, a step of another cpu or an environment event, keeps the cpu entry and
 /// running thread of `c` inside a world syscall.
 pub proof fn world_noncall_step_implies_cpu_slice_unchanged(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, c: CpuId)
-    requires kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d), in_world(u, c), d != c || env_label(l),
+    requires kernel_u_ownership_wf(u), kernel_u_kill_container_facts(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d), in_world(u, c), d != c || env_label(l),
     ensures world_slice(u2, c) == world_slice(u, c),
 {
     world_step_implies_others_kept(u, u2, l, d);

@@ -2,6 +2,7 @@
 //! code takes and the state it leads to.
 use vstd::prelude::*;
 use crate::*;
+use crate::kc_kernel::*;
 use crate::frame::*;
 use crate::family_kill::*;
 use crate::kill_container::*;
@@ -456,7 +457,7 @@ proof fn kill_zombie_implies_enabled(u: KernelU, c: CpuId)
 /// Property (a) for `kill_process` and `kill_container`, never blocked on free locks: under the world's kill invariants and
 /// restrictions, a cpu inside a kill whose wanted locks are free has an enabled kill step.
 pub proof fn kill_world_inv_wanted_free_implies_kill_enabled(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), victim_cpus_held(u), kc_allowed(u), in_kill(u, c), kill_wanted_free(u, c),
+    requires kernel_u_ownership_wf(u), kernel_u_kill_container_facts(u), kill_world_inv(u), victim_cpus_held(u), kc_allowed(u), in_kill(u, c), kill_wanted_free(u, c),
     ensures kill_enabled(u, c),
 {
     kill_holds_at(u, c);

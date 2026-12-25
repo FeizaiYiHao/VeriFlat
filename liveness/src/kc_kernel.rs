@@ -1,11 +1,12 @@
-//! Round 40: the kernel side of two restrictions of the container kill, G37 and G38 (`kc_allowed`, `u_gaps.md`). In the user
+//! Round 40 / 41: the kernel side of two restrictions of the container kill, G37 and G38 (`u_gaps.md`). In the user
 //! projection of a well-formed kernel every container has room for the object pages that the retire step of a container kill
 //! credits to it (`kernel_wf_implies_u_container_retire_room`), and the root process of a container that owns processes has
-//! no parent (`kernel_wf_implies_u_root_process_parentless`). With the kill invariants' holds both restrictions of every
-//! container killer follow (`kill_locks_held_and_u_kill_facts_implies_kc_retire_room_and_root_parentless`), so `kc_allowed`
-//! asks nothing beyond its pages part, G36 (`kill_locks_held_and_u_kill_facts_and_pages_backed_implies_kc_allowed`).
-//! The world theorems still take `kc_allowed` whole: dropping G37 and G38 from it needs `kernel_u_ownership_wf` to carry the
-//! two facts, which changes the statements of the theorems that assume it.
+//! no parent (`kernel_wf_implies_u_root_process_parentless`). Round 41: the two facts together are
+//! `kernel_u_kill_container_facts`, which the liveness world assumes of every step's start state next to
+//! `kernel_u_ownership_wf` (`world_step`) and which `kernel_wf_implies_u_kill_container_facts` proves of the projection of
+//! every well-formed kernel; with the kill invariants' holds they give each container killer its G37 and G38 clauses
+//! (`kill_locks_held_and_u_kill_facts_implies_kc_retire_room_and_root_parentless`, used by `kc_allowed_at`), so `kc_allowed`
+//! holds only the pages part, G36. The predicate is used only by this crate.
 use vstd::prelude::*;
 use crate::*;
 use crate::family_kill::*;
@@ -24,6 +25,21 @@ pub open spec fn u_container_retire_room(u: KernelU) -> bool {
 pub open spec fn u_root_process_parentless(u: KernelU) -> bool {
     forall|x: RwLockContainerPtr| #![trigger u.ctn_mp[x].root_prc]
         u.ctn_mp.dom().contains(x) && !u.ctn_mp[x].owned_prcs.is_empty() ==> u.prc_mp[u.ctn_mp[x].root_prc].parent is None
+}
+
+/// The container-kill facts of the liveness world (G37, G38): every container has room for a retired child's object pages,
+/// and the root process of a container that owns processes has no parent. A per-state condition of `world_step`, proved
+/// of the projection of every well-formed kernel (`kernel_wf_implies_u_kill_container_facts`).
+#[verifier::opaque]
+pub open spec fn kernel_u_kill_container_facts(u: KernelU) -> bool { u_container_retire_room(u) && u_root_process_parentless(u) }
+
+/// The projection of a well-formed kernel has the container-kill facts.
+pub proof fn kernel_wf_implies_u_kill_container_facts(krnl: &KernelK)
+    requires krnl.inv(),
+    ensures kernel_u_kill_container_facts(kernel_k_to_kernel_u(*krnl)),
+{
+    kernel_wf_implies_u_container_retire_room(krnl); kernel_wf_implies_u_root_process_parentless(krnl);
+    reveal(kernel_u_kill_container_facts);
 }
 
 /// G37, kernel side: a container's 4K and 2M quotas are at most the free pages of its allocators, which are at most
@@ -72,17 +88,4 @@ pub proof fn kill_locks_held_and_u_kill_facts_implies_kc_retire_room_and_root_pa
     ensures kc_retire_room(u, c), kc_root_parentless(u, c),
 { kill_holds_at(u, c); }
 
-/// With the kill invariants' holds and the two facts, `kc_allowed` holds once every container killer has its pages part
-/// (G36).
-pub proof fn kill_locks_held_and_u_kill_facts_and_pages_backed_implies_kc_allowed(u: KernelU)
-    requires
-        kill_locks_held(u), u_container_retire_room(u), u_root_process_parentless(u),
-        forall|c: CpuId| #![trigger u.cpu_arr[c as int]] in_kill(u, c) && kill_ctn(u, c) ==> kc_pages_backed(u, c),
-    ensures kc_allowed(u),
-{
-    assert forall|c: CpuId| #![trigger u.cpu_arr[c as int]] in_kill(u, c) && kill_ctn(u, c)
-        implies kc_root_parentless(u, c) && kc_pages_backed(u, c) && kc_retire_room(u, c) by {
-        kill_locks_held_and_u_kill_facts_implies_kc_retire_room_and_root_parentless(u, c);
-    };
-}
 } // verus!
