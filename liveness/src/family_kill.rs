@@ -303,6 +303,16 @@ pub open spec fn victim_cpus_held(u: KernelU) -> bool {
         && u.cpu_arr[x as int].lock_state->WriteLocked_writer != x ==> cpu_held_victim(u, x) && u.cpu_arr[x as int].being_killed
 }
 
+/// A write-locked cpu whose running thread records syscall progress write-holds itself: a cpu write-held by another cpu runs
+/// a thread without progress (`victim_cpus_held`). Every U step precondition inside a syscall names the cpu as its own
+/// writer, which this gives the never-blocked proofs.
+pub proof fn progress_cpu_self_held(u: KernelU, c: CpuId)
+    requires victim_cpus_held(u),
+    ensures
+        index_valid(NUM_CPUS, c) && u.cpu_arr[c as int].lock_state is WriteLocked && u.cpu_arr[c as int].current_thrd is Some
+            && cur_thread(u, c).syscall_progress is Some ==> u.cpu_arr[c as int].lock_state == (LockStateU::WriteLocked { writer: c }),
+{ assert(u.cpu_arr[c as int] == u.cpu_arr[c as int]); }
+
 /// The boot facts the kill invariants start from: no process and no container is marked, every thread and process is well
 /// formed, and no cpu runs a kernel step.
 pub open spec fn kill_quiescent(u: KernelU) -> bool {
@@ -434,9 +444,10 @@ pub open spec fn kill_enabled(u: KernelU, c: CpuId) -> bool {
 
 /// The kill step preconditions every middle step shares hold for a killer walking processes away from its own process.
 pub proof fn kill_holds_implies_step_pre(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), in_kill(u, c), kill_holds(u, c), kill_walking(u, c), kill_process_target(u, c) != kill_own(u, c),
+    requires victim_cpus_held(u), kernel_u_ownership_wf(u), in_kill(u, c), kill_holds(u, c), kill_walking(u, c), kill_process_target(u, c) != kill_own(u, c),
     ensures kill_process_middle_step_pre(u, c),
 {
+    progress_cpu_self_held(u, c);
     reveal(kill_process_middle_step_pre); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_ownership_wf);
     let tp = kill_process_target(u, c);
     let pp = kill_own(u, c);

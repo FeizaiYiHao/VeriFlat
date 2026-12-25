@@ -997,9 +997,10 @@ pub proof fn share_caller_step_implies_table_invariants_kept(u: KernelU, u2: Ker
 /// in place and installs a directory page otherwise; reading it, it shares the next page while pages remain and exits once
 /// every page is shared.
 pub proof fn invariants_implies_share_caller_never_blocked(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), kill_world_inv(u), in_share_caller(u, c),
+    requires victim_cpus_held(u), kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), kill_world_inv(u), in_share_caller(u, c),
     ensures share_caller_next_pre(u, c),
 {
+    progress_cpu_self_held(u, c);
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_thread_caller_wf);
     reveal(share_4k_directory_step_pre); reveal(share_4k_directory_pre_at); reveal(share_caller_4k_downgrade_step_pre);
     reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_pre_at); reveal(share_caller_4k_exit_step_pre);

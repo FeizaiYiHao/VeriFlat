@@ -433,10 +433,11 @@ pub open spec fn exit_quota_witness(u: KernelU, c: CpuId) -> KernelU {
 /// Before reclaiming the exiting thread drops or releases its next descriptor, locks the tables, or finishes.
 proof fn exit_descriptors_implies_enabled(u: KernelU, c: CpuId)
     requires
-        kernel_u_ownership_wf(u), threads_wf(u), processes_wf(u), in_exit(u, c), exit_holds(u, c), exit_wanted_free(u, c),
+        victim_cpus_held(u), kernel_u_ownership_wf(u), threads_wf(u), processes_wf(u), in_exit(u, c), exit_holds(u, c), exit_wanted_free(u, c),
         cur_thread(u, c).syscall_progress->Some_0 is ThreadExit, held_own_containers_owned(u),
     ensures exit_enabled(u, c),
 {
+    progress_cpu_self_held(u, c);
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
     let cpu = u.cpu_arr[c as int];
     let td = cpu.current_thrd->Some_0;
@@ -503,10 +504,11 @@ proof fn exit_descriptors_implies_enabled(u: KernelU, c: CpuId)
 /// While reclaiming the exiting thread hides, flushes, removes an IOMMU leaf, returns quota, or unlocks; a zombie finishes.
 proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
     requires
-        kernel_u_ownership_wf(u), in_exit(u, c), exit_holds(u, c), exit_wanted_free(u, c), !(cur_thread(u, c).syscall_progress->Some_0 is ThreadExit),
+        victim_cpus_held(u), kernel_u_ownership_wf(u), in_exit(u, c), exit_holds(u, c), exit_wanted_free(u, c), !(cur_thread(u, c).syscall_progress->Some_0 is ThreadExit),
         held_own_containers_owned(u),
     ensures exit_enabled(u, c),
 {
+    progress_cpu_self_held(u, c);
     reveal(kernel_u_process_pci_functions_released); reveal(kernel_u_process_iommu_leaf_removed);
     reveal(kernel_u_cpu_ownership_wf);
     let cpu = u.cpu_arr[c as int];

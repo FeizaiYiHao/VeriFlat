@@ -806,9 +806,10 @@ pub proof fn map_2m_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, 
 /// and downgrade once every window exists; a reader maps its next page, or exits once every page is mapped; an unmap clears
 /// its next page, flushes, and exits.
 pub proof fn table_invariants_implies_map_2m_never_blocked(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota_2m(u), in_map_2m(u, c),
+    requires victim_cpus_held(u), kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota_2m(u), in_map_2m(u, c),
     ensures map_2m_next_pre(u, c),
 {
+    progress_cpu_self_held(u, c);
     reveal(kernel_u_cpu_ownership_wf);
     reveal(mmap_2m_directory_step_pre); reveal(mmap_2m_downgrade_step_pre); reveal(mmap_2m_leaf_step_pre); reveal(mmap_2m_exit_step_pre);
     reveal(unmap_2m_leaf_step_pre); reveal(unmap_2m_flush_step_pre); reveal(unmap_2m_refund_step_pre);

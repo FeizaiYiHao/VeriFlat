@@ -376,9 +376,10 @@ proof fn iommu_table_step_implies_other_ops_vas_kept(u: KernelU, u2: KernelU, d:
 /// Never blocked inside an IOMMU call: a map maps its next page while pages remain and then exits, holding its process and
 /// IOMMU table and reading its page table; an unmap clears its next IOVA, flushes, and exits.
 pub proof fn invariants_implies_iommu_never_blocked(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), iommu_ops_hold(u), in_iommu(u, c),
+    requires victim_cpus_held(u), kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), iommu_ops_hold(u), in_iommu(u, c),
     ensures iommu_next_pre(u, c),
 {
+    progress_cpu_self_held(u, c);
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
     reveal(iommu_map_4k_leaf_step_pre); reveal(iommu_map_4k_exit_step_pre); reveal(iommu_unmap_4k_leaf_step_pre); reveal(iommu_unmap_4k_flush_step_pre);
     reveal(iommu_unmap_4k_exit_step_pre);

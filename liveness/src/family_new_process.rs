@@ -129,9 +129,10 @@ pub open spec fn new_process_next_pre(u: KernelU, c: CpuId) -> bool {
 /// Never blocked inside process creation: before publishing the publish step is enabled, while pages remain the leaf step,
 /// and once every page is shared the finish step.
 pub proof fn new_process_invariants_implies_next_pre(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), new_process_locks_held(u), in_new_process(u, c),
+    requires victim_cpus_held(u), kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), new_process_locks_held(u), in_new_process(u, c),
     ensures new_process_next_pre(u, c),
 {
+    progress_cpu_self_held(u, c);
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
     assert(new_process_holds(u, c) && sharer_holds_tables(u, c) && sharer_vas(u, c));
     let tp = u.cpu_arr[c as int].current_thrd->Some_0;

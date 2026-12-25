@@ -531,9 +531,10 @@ pub proof fn pci_bar_step_implies_table_invariants_kept(u: KernelU, u2: KernelU,
 /// Never blocked inside a BAR call: a map call can always exit, and an unmap call can flush until it records the flush and
 /// then exit, holding only its own locks.
 pub proof fn table_invariants_implies_pci_bar_never_blocked(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), pagetable_locks_consistent(u), in_pci_bar(u, c),
+    requires victim_cpus_held(u), kernel_u_ownership_wf(u), pagetable_locks_consistent(u), in_pci_bar(u, c),
     ensures pci_bar_next_pre(u, c),
 {
+    progress_cpu_self_held(u, c);
     reveal(kernel_u_cpu_ownership_wf);
     reveal(map_pci_bar_4k_exit_step_pre); reveal(map_pci_bar_2m_exit_step_pre); reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_exit_step_pre);
     reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_exit_step_pre);

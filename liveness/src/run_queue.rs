@@ -13,6 +13,7 @@ use crate::*;
 use crate::pagetable_locks::*;
 use crate::family_new_container::*;
 use crate::family_kill::*;
+use crate::family_env::env_label;
 
 verus! {
 /// `t` waits in a run queue: it exists, is not killed, and is SCHEDULED.
@@ -198,17 +199,28 @@ pub open spec fn cpu_locks_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
 /// kill mark but the cpu of a killer's running victim at the kill's mark step, which write-locks it, and its cpu-to-idle
 /// step, which releases it, no other cpu becomes write-locked by `d` but at the mark step, no container changes its cpu-set
 /// kill mark, a cpu keeps its running thread and process or drops both, except by a Schedule or a call or reply handoff of
-/// that cpu, cpu locks move as `cpu_locks_frame` says, Off cpus as `off_cpus_frame` says, and syscall progress as
+/// that cpu, cpu locks move as `cpu_locks_frame` says, a cpu write-held by another cpu takes only environment events, which keep
+/// its lock, thread, and mark (every other step precondition names the stepping cpu unlocked or its own writer), only the
+/// killer's cpu-to-idle step releases a cpu that another cpu write-holds, and then unmarked, the mark step leaves the cpu
+/// running a marked thread, no thread loses its kill mark, Off cpus move as `off_cpus_frame` says, and syscall progress as
 /// `progress_frame` says.
 pub open spec fn cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool {
     &&& forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] index_valid(NUM_CPUS, c) ==> (u2.cpu_arr[c as int].being_killed == u.cpu_arr[c as int].being_killed
             || c != d && l is KillProcessMarkCpu && u.cpu_arr[c as int].lock_state is Unlocked && u2.cpu_arr[c as int].lock_state == (LockStateU::WriteLocked { writer: d })
             || c != d && l is KillProcessCpuToIdle && u.cpu_arr[c as int].lock_state == (LockStateU::WriteLocked { writer: d }) && u2.cpu_arr[c as int].lock_state is Unlocked)
         && (c != d && u2.cpu_arr[c as int].lock_state == (LockStateU::WriteLocked { writer: d }) && u2.cpu_arr[c as int].lock_state != u.cpu_arr[c as int].lock_state
-            ==> l is KillProcessMarkCpu && u2.cpu_arr[c as int].being_killed && !(u2.cpu_arr[c as int].op is InStep))
+            ==> l is KillProcessMarkCpu && u2.cpu_arr[c as int].being_killed && !(u2.cpu_arr[c as int].op is InStep) && u2.cpu_arr[c as int].current_thrd is Some
+                && u2.thrd_mp[u2.cpu_arr[c as int].current_thrd->Some_0].being_killed)
+        && (c != d && u.cpu_arr[c as int].lock_state is WriteLocked && u2.cpu_arr[c as int].lock_state != u.cpu_arr[c as int].lock_state
+            ==> l is KillProcessCpuToIdle && u2.cpu_arr[c as int].lock_state is Unlocked && !u2.cpu_arr[c as int].being_killed)
         && (u2.cpu_arr[c as int].current_thrd is Some || u2.cpu_arr[c as int].current_prc is Some ==> (l is Schedule || l is IpcCallHandoff || l is IpcReplyHandoff) && c == d
             || u2.cpu_arr[c as int].current_thrd == u.cpu_arr[c as int].current_thrd && u2.cpu_arr[c as int].current_prc == u.cpu_arr[c as int].current_prc)
     &&& cpu_locks_frame(u, u2, d)
+    &&& index_valid(NUM_CPUS, d) && u.cpu_arr[d as int].lock_state is WriteLocked && u.cpu_arr[d as int].lock_state->WriteLocked_writer != d
+        ==> env_label(l) && u2.cpu_arr[d as int].lock_state == u.cpu_arr[d as int].lock_state
+            && u2.cpu_arr[d as int].current_thrd == u.cpu_arr[d as int].current_thrd && u2.cpu_arr[d as int].being_killed == u.cpu_arr[d as int].being_killed
+    &&& forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && u2.thrd_mp.dom().contains(t) && u.thrd_mp[t].being_killed
+        ==> u2.thrd_mp[t].being_killed
     &&& !(l is KillContainerRetire) ==> u.ctn_mp.dom().subset_of(u2.ctn_mp.dom())
     &&& forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) && u2.ctn_mp.dom().contains(c) ==> {
         &&& u2.ctn_mp[c].cpu_set_killed == u.ctn_mp[c].cpu_set_killed || l is KillContainerCpus && u.ctn_mp[c].owned_prcs.is_empty()

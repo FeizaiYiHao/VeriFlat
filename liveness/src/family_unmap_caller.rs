@@ -409,9 +409,10 @@ pub proof fn unmap_caller_step_implies_table_invariants_kept(u: KernelU, u2: Ker
 /// Never blocked inside `unmap_caller_4k`: the leaf step while pages remain, the flush steps once every page is cleared, and
 /// the refund and exit steps once the flush is recorded, holding the caller and reading its table.
 pub proof fn invariants_implies_unmap_caller_never_blocked(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), unmap_callers_hold(u), in_unmap_caller(u, c),
+    requires victim_cpus_held(u), kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), unmap_callers_hold(u), in_unmap_caller(u, c),
     ensures unmap_caller_next_pre(u, c),
 {
+    progress_cpu_self_held(u, c);
     reveal(kernel_u_cpu_ownership_wf);
     reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_refund_step_pre);
     assert(u.cpu_arr[c as int] == u.cpu_arr[c as int]);

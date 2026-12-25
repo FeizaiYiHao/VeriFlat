@@ -171,9 +171,10 @@ pub proof fn frame_implies_ipc_endpoints_hold_kept(u: KernelU, u2: KernelU, d: C
 /// Property (a) for the endpoint transfer, conditional: under the world invariant a cpu inside the transfer whose payload
 /// endpoint is unlocked has its finish step enabled.
 pub proof fn ipc_endpoints_hold_wanted_free_implies_finish_enabled(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), ipc_endpoints_hold(u), in_ipc_endpoint(u, c), ipc_endpoint_wanted_free(u, c),
+    requires victim_cpus_held(u), kernel_u_ownership_wf(u), ipc_endpoints_hold(u), in_ipc_endpoint(u, c), ipc_endpoint_wanted_free(u, c),
     ensures ipc_endpoint_exit_step_pre(u, c),
 {
+    progress_cpu_self_held(u, c);
     reveal(ipc_endpoint_exit_step_pre); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
     assert(u.cpu_arr[c as int] == u.cpu_arr[c as int]);
     assert(ipc_endpoint_holds(u, c));

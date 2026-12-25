@@ -3,6 +3,7 @@
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
+use crate::family_kill::{victim_cpus_held, progress_cpu_self_held};
 use crate::pagetable_locks::*;
 use veriflat_syscall_new_thread::syscall_new_thread::syscall_new_thread_spec::*;
 
@@ -89,9 +90,10 @@ pub proof fn new_thread_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel
 
 /// A cpu inside thread creation can finish.
 pub proof fn new_thread_locks_held_implies_finish_enabled(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), new_thread_locks_held(u), in_new_thread(u, c),
+    requires victim_cpus_held(u), kernel_u_ownership_wf(u), new_thread_locks_held(u), in_new_thread(u, c),
     ensures new_thread_exit_step_pre(u, c),
 {
+    progress_cpu_self_held(u, c);
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(new_thread_exit_step_pre);
     assert(new_thread_holds(u, c) && u.cpu_arr[c as int] == u.cpu_arr[c as int]);
     let t = cur_thread(u, c);

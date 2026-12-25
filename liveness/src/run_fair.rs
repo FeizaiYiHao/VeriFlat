@@ -7,9 +7,15 @@
 //!     the entry waits for is always obtained, so an entry whose call would act (its `*_syscall_result` would switch or pull
 //!     on an online cpu) takes its step. In U: from every index on, each cpu eventually takes a Schedule step or reaches a
 //!     state in which the scheduler would not switch, and for every cursor eventually takes that orphan pull or reaches a
-//!     state in which it would pull nothing while it carries no kill mark. A marked cpu runs no entry (each own-cpu
-//!     acquisition returns at once while the mark lasts), so only unmarked states count; the killer's next kill step clears
-//!     the mark.
+//!     state in which it would pull nothing while it carries no kill mark. The last part is a fairness assumption about when
+//!     the ticks come, not a gap in the model: while a killer holds a cpu marked (from the kill's mark step to its
+//!     cpu-to-idle step) the cpu's entries return at once and pull nothing, and a cpu can be marked again and again, each
+//!     time it runs a thread that some killer kills. Without the last part, ticks that always land on marked moments would
+//!     meet (1) while the cpu never pulls: let `a` be the only cpu serving `t`'s container and `t` wait on an orphan shard;
+//!     if every tick of `a` comes while `a` is marked, `a` never takes the orphan pull and `t` waits forever although (1) to
+//!     (5) hold. That each marked stretch is short (the killer's next own step ends it) does not help, since nothing bounds
+//!     how many there are. So (1) asks for ticks that meet the cpu unmarked; the scheduler clause needs no such part, since
+//!     the cpu of the shard `t` waits on is unmarked by (3b) (`kc_marks_ok`: a marked cpu runs a marked thread).
 //! (2) `pull_ping_pong_ends`: the head-of-queue thread is not pulled back and forth between idle cpus forever: from some
 //!     index on, no rebalance pull moves `t`.
 //! (3) `killed_threads_leave_queues` and `shard_cpu_runs_killed_finitely`: kills complete; a killed thread does not stay
@@ -28,8 +34,9 @@
 //!     in which it would do nothing infinitely often, so (1) holds with no step on `t`, and (2) to (4) hold.
 //! The start state satisfies the run-queue invariant and carries no kill mark (no cpu and no cpu set marked). Only
 //! `kill_process` marks a cpu: its mark step marks the cpu running its victim, which it write-holds, and its cpu-to-idle step
-//! clears the mark. This theorem does not assume a quiescent start, so nothing here ties a marked cpu to a killer's victim,
-//! and that the cpu of the shard `t` waits on is unmarked is the open lemma `stuck_ctx_implies_shard_cpu_unmarked`.
+//! clears the mark; every other step of a cpu write-held by another cpu is an environment event, since every other step
+//! precondition names its cpu unlocked or as its own writer. So a marked cpu runs a marked thread (`kc_marks_ok`), and by
+//! (3b) the cpu of the shard `t` waits on is unmarked from some index on.
 //! `kill_container` marks the cpu set only of a container without processes, which no world step gives processes again
 //! (`cpu_frame`), so a waiting thread's container stays unmarked (`kc_marks_ok`).
 use vstd::prelude::*;
@@ -136,10 +143,15 @@ pub open spec fn no_kill_container_marks(u: KernelU) -> bool {
     &&& forall|ctn: RwLockContainerPtr| #![trigger u.ctn_mp[ctn]] u.ctn_mp.dom().contains(ctn) ==> !u.ctn_mp[ctn].cpu_set_killed
 }
 
-/// A container whose cpu set is marked owns no process; a world step keeps this, and a waiting thread's container is then
-/// unmarked.
+/// A marked cpu is write-held by another cpu and runs a marked thread, and a container whose cpu set is marked owns no
+/// process; a world step keeps this, and a waiting thread's container is then unmarked.
 pub open spec fn kc_marks_ok(u: KernelU) -> bool {
-    forall|ctn: RwLockContainerPtr| #![trigger u.ctn_mp[ctn]] u.ctn_mp.dom().contains(ctn) && u.ctn_mp[ctn].cpu_set_killed
+    &&& forall|c: CpuId| #![trigger u.cpu_arr[c as int]] index_valid(NUM_CPUS, c) && u.cpu_arr[c as int].being_killed ==> {
+        &&& u.cpu_arr[c as int].lock_state is WriteLocked && u.cpu_arr[c as int].lock_state->WriteLocked_writer != c
+        &&& u.cpu_arr[c as int].current_thrd is Some
+        &&& u.thrd_mp[u.cpu_arr[c as int].current_thrd->Some_0].being_killed
+    }
+    &&& forall|ctn: RwLockContainerPtr| #![trigger u.ctn_mp[ctn]] u.ctn_mp.dom().contains(ctn) && u.ctn_mp[ctn].cpu_set_killed
         ==> u.ctn_mp[ctn].owned_prcs.is_empty()
 }
 
@@ -174,9 +186,27 @@ proof fn world_behavior_implies_start_facts_kept(b: Execution<Snap>, k: nat)
         world_step_implies_run_step(b(j).u, b(k).u, b(j).label, b(j).cpu, arbitrary());
         let u = b(j).u;
         let u2 = b(k).u;
+        let d = b(j).cpu;
+        assert(world_step(b(k), b(k + 1)));
         assert forall|ctn: RwLockContainerPtr| #![trigger u2.ctn_mp[ctn]] u2.ctn_mp.dom().contains(ctn) && u2.ctn_mp[ctn].cpu_set_killed
             implies u2.ctn_mp[ctn].owned_prcs.is_empty() by {
             if u.ctn_mp.dom().contains(ctn) { assert(u.ctn_mp[ctn] == u.ctn_mp[ctn]); }
+        };
+        // A marked cpu stays write-held by another cpu running its marked thread: a held cpu takes only environment events,
+        // only the cpu-to-idle step releases it (unmarked), and the mark step marks a cpu that then runs a marked thread.
+        assert forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] index_valid(NUM_CPUS, c) && u2.cpu_arr[c as int].being_killed implies {
+            &&& u2.cpu_arr[c as int].lock_state is WriteLocked && u2.cpu_arr[c as int].lock_state->WriteLocked_writer != c
+            &&& u2.cpu_arr[c as int].current_thrd is Some
+            &&& u2.thrd_mp[u2.cpu_arr[c as int].current_thrd->Some_0].being_killed
+        } by {
+            reveal(kernel_u_cpu_ownership_wf);
+            assert(u.cpu_arr[c as int] == u.cpu_arr[c as int]);
+            if u.cpu_arr[c as int].being_killed {
+                let t = u.cpu_arr[c as int].current_thrd->Some_0;
+                assert(u.thrd_mp.dom().contains(t));
+                assert(u2.cpu_arr[c as int].current_thrd == Some(t));
+                assert(u2.thrd_mp.dom().contains(t));
+            }
         };
     }
 }
@@ -205,17 +235,23 @@ proof fn stuck_ctx_implies_unmarked(b: Execution<Snap>, t: RwLockThreadPtr, c: R
     waiting_implies_cpu_set_unmarked(u, t);
 }
 
-/// From `m` on, the cpu of the shard `t` waits on carries no kill mark. OPEN, not proved: with the kill's mark step in the
-/// world a marked cpu runs a marked thread, so (3b) would give this, but only under the world invariant, which this theorem,
-/// from any start with the run-queue invariant and no mark, does not have: from such a start a cpu write-held by a killer
-/// can take its own middle steps (their U pres name the cpu's lock as `is WriteLocked`, with no writer) and drop its thread
-/// while marked. The proposed statement change S3' (hypothesis (1)'s scheduler clause for unmarked states, as S3 states its
-/// orphan-pull clause) removes the need for this lemma.
+/// From `m` on, the cpu of the shard `t` waits on carries no kill mark: a marked cpu runs a marked thread (`kc_marks_ok`),
+/// which (3b) excludes for that cpu.
 proof fn stuck_ctx_implies_shard_cpu_unmarked(b: Execution<Snap>, t: RwLockThreadPtr, c: RwLockContainerPtr, a: CpuId, m: nat, k: nat)
     requires stuck_ctx(b, t, c, a, m), m <= k,
     ensures !b(k).u.cpu_arr[shard_of(b(k).u, t) as int].being_killed,
 {
-    hide(stuck_ctx);
+    let u = b(k).u;
+    let s0 = shard_of(u, t);
+    assert(b(k) == b(k));
+    assert(world_step(b(k), b(k + 1)));
+    queue_inv_implies_queued(u, t);
+    if index_valid(NUM_CPUS, s0) && u.cpu_arr[s0 as int].being_killed {
+        reveal(kernel_u_cpu_ownership_wf);
+        assert(u.cpu_arr[s0 as int] == u.cpu_arr[s0 as int]);
+        assert(u.cpu_arr[s0 as int].current_prc is Some);
+        assert(running_killed(u, s0));
+    }
 }
 
 /// `t` stays on shard `s` at every index of `k0..=k`.

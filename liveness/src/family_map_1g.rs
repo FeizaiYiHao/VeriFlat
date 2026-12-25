@@ -390,9 +390,10 @@ pub proof fn map_1g_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, 
 /// Never blocked inside a 1G call: while pages remain the leaf step is enabled, since the call holds its table for writing,
 /// keeps a 1G quota per page left, and finds the next slot free or mapped; then the unmap flush, and finally the exit step.
 pub proof fn table_invariants_implies_map_1g_never_blocked(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), in_map_1g(u, c),
+    requires victim_cpus_held(u), kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), in_map_1g(u, c),
     ensures map_1g_next_pre(u, c),
 {
+    progress_cpu_self_held(u, c);
     reveal(kernel_u_cpu_ownership_wf);
     reveal(mmap_1g_leaf_step_pre); reveal(mmap_1g_exit_step_pre); reveal(unmap_1g_leaf_step_pre); reveal(unmap_1g_flush_step_pre); reveal(unmap_1g_refund_step_pre);
     assert(table_op(u, c));

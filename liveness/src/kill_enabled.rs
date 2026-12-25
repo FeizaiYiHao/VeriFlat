@@ -19,9 +19,10 @@ pub open spec fn kill_moved(u: KernelU, c: CpuId, process: RwLockProcessPtr, sta
 
 /// Back on its own process, the killer finishes.
 proof fn kill_own_implies_finish_enabled(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), in_kill(u, c), kill_holds(u, c), kill_walking(u, c), kill_process_target(u, c) == kill_own(u, c),
+    requires victim_cpus_held(u), kernel_u_ownership_wf(u), in_kill(u, c), kill_holds(u, c), kill_walking(u, c), kill_process_target(u, c) == kill_own(u, c),
     ensures kill_enabled(u, c),
 {
+    progress_cpu_self_held(u, c);
     assert(kill_walk_holds(u, c));
     reveal(kill_process_exit_step_pre); reveal(kill_process_exit_step); reveal(kernel_u_cpu_ownership_wf);
     let cpu = u.cpu_arr[c as int];

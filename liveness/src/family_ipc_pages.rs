@@ -996,9 +996,10 @@ pub proof fn ipc_pages_step_implies_table_invariants_kept(u: KernelU, u2: Kernel
 /// are free has an enabled step: before locking, the lock step to fill; locked, the check; sharing, as a pager does; after
 /// releasing, the finish.
 pub proof fn invariants_wanted_free_implies_ipc_pages_enabled(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), kill_world_inv(u), ipc_pages_hold(u), in_ipc_pages(u, c), ipc_pages_wanted_free(u, c),
+    requires victim_cpus_held(u), kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), kill_world_inv(u), ipc_pages_hold(u), in_ipc_pages(u, c), ipc_pages_wanted_free(u, c),
     ensures ipc_pages_next_pre(u, c),
 {
+    progress_cpu_self_held(u, c);
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
     reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_check_step_pre); reveal(ipc_pages_exit_step_pre);
     reveal(share_4k_directory_step_pre); reveal(share_4k_directory_pre_at); reveal(ipc_pages_downgrade_step_pre);

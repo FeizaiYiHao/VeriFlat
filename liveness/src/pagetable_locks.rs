@@ -7,6 +7,7 @@ use vstd::prelude::*;
 use crate::*;
 use crate::trace::*;
 use crate::frame::*;
+use crate::family_kill::{victim_cpus_held, progress_cpu_self_held};
 use veriflat_map_4k::*;
 use veriflat_syscall_mmap_4k::syscall_mmap_4k::syscall_mmap_4k_spec::*;
 use veriflat_syscall_unmap_4k::syscall_unmap_4k::syscall_unmap_4k_spec::*;
@@ -1411,7 +1412,7 @@ pub proof fn pagetable_locks_consistent_implies_blockers_inside(u: KernelU, p: R
 /// Never blocked inside `unmap_4k`: the leaf step is enabled while pages remain, the flush steps once every page is
 /// cleared, and the refund and exit steps, with the read hold on the pagetable that exiting drops, once the flush is recorded.
 pub proof fn table_invariants_implies_unmap_4k_never_blocked(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), in_unmap_4k(u, c),
+    requires victim_cpus_held(u), kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), in_unmap_4k(u, c),
     ensures
         traced_next_pre(u, c),
         ({
@@ -1421,6 +1422,7 @@ pub proof fn table_invariants_implies_unmap_4k_never_blocked(u: KernelU, c: CpuI
             &&& prog->Unmap4k_flushed ==> unmap_4k_refund_step_pre(u, c) && table_lock(u, table_proc(u, c)).read_held_by(c)
         }),
 {
+    progress_cpu_self_held(u, c);
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
     reveal(unmap_4k_leaf_step_pre); reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_refund_step_pre);
     assert(table_op(u, c) && table_op_holds_locks(u, c) && table_op_shape(u, c) && table_op_vas(u, c));
@@ -1433,7 +1435,7 @@ pub proof fn table_invariants_implies_unmap_4k_never_blocked(u: KernelU, c: CpuI
 /// remain and exit once every page is mapped. In the fill phase the downgrade step is enabled once every window of the range
 /// exists, and a directory step while one is missing and the thread has more 4K quota than pages remain.
 pub proof fn table_invariants_implies_mmap_4k_never_blocked_steps(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), in_mmap_4k(u, c),
+    requires victim_cpus_held(u), kernel_u_ownership_wf(u), pagetable_locks_consistent(u), table_ops_vas(u), in_mmap_4k(u, c),
     ensures ({
         let t = cur_thread(u, c);
         let prog = t.syscall_progress->Some_0;
@@ -1447,6 +1449,7 @@ pub proof fn table_invariants_implies_mmap_4k_never_blocked_steps(u: KernelU, c:
             && t.quota_4k > prog->Mmap4k_range.len ==> mmap_4k_directory_step_pre(u, c)
     }),
 {
+    progress_cpu_self_held(u, c);
     reveal(kernel_u_cpu_ownership_wf);
     reveal(mmap_release_step_pre); reveal(mmap_4k_downgrade_step_pre); reveal(mmap_4k_exit_step_pre); reveal(mmap_4k_leaf_step_pre); reveal(mmap_4k_directory_step_pre);
     assert(u.thrd_mp.dom().contains(u.cpu_arr[c as int].current_thrd->Some_0));
