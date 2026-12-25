@@ -2,8 +2,8 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// The cpu runs a process of its existing, live container and neither the cpu nor the container is locked: the call may
-/// write-lock the container for the process's depth.
+/// The cpu runs a process of its existing, live container, neither the cpu nor the container is locked, and the cpu does not
+/// write-hold the thread it runs: the call may write-lock the container for the process's depth.
 #[verifier::opaque]
 pub open spec fn container_lock_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
@@ -17,6 +17,7 @@ pub open spec fn container_lock_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool 
     &&& old_u.ctn_mp.dom().contains(cpu.owning_ctn)
     &&& container.lock_state is Unlocked
     &&& !container.being_killed
+    &&& cpu_thread_not_held(old_u, cpu_id)
 }
 
 /// Locking write-locks the cpu, which enters its kernel step, and its container with the running process's depth as the
