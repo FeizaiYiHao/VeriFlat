@@ -24,6 +24,7 @@ pub(super) fn cpu_offline_check_locked(
         old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
         old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] == cpu_op_after_step(old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().state),
         old(krnl).cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id),
+        !old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().being_killed(),
         ({
             let pre = old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view();
             let post = old(krnl).cpu_arr.spec_index(cpu_id).view();

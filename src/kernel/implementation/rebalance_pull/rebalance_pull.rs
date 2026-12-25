@@ -12,6 +12,9 @@ verus! {
 pub enum RebalanceResult {
     Nothing,
     Pulled { thrd_ptr: RwLockThreadPtr },
+    /// The step could not look: the cpu carries a killer's mark, or the head it would take is a marked thread. The killer
+    /// drops the mark or dequeues the head later; the caller looks again.
+    Refused,
 }
 
 /// Write-locks shards `0, 1, ...` of `sched_ptr` in cpu-id order until one is nonempty; returns how many
@@ -473,9 +476,9 @@ pub fn rebalance_pull(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalConte
             no_locks_held_implies_all_objects_unlocked(&*krnl, &*lctx); enter_kernel_view_release_preserving_lock_alignments(&*krnl, lctx);
             rebalance_pull_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id);
             assert(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running) by { thread_cpu_wf_killed_cpu_at(old(krnl).thrd_mp, old(krnl).cpu_arr, cpu_id); };
-            rebalance_pull_result_from_k(old(krnl), cpu_id, RebalanceResult::Nothing);
+            rebalance_pull_result_from_k(old(krnl), cpu_id, RebalanceResult::Refused);
         }
-        return RebalanceResult::Nothing;
+        return RebalanceResult::Refused;
     }
     let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
     proof { assert(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Idle) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); }; }
@@ -521,8 +524,8 @@ pub fn rebalance_pull(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalConte
         proof { assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; }; }
         proof { assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; }; }
         rebalance_pull_release_unpulled(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, sched_ptr, count, Tracked(shard_perms), local_lock_perm, Tracked(cpu_lock_perm));
-        proof { rebalance_pull_result_from_k(old(krnl), cpu_id, RebalanceResult::Nothing); }
-        return RebalanceResult::Nothing;
+        proof { rebalance_pull_result_from_k(old(krnl), cpu_id, RebalanceResult::Refused); }
+        return RebalanceResult::Refused;
     }
     rebalance_pull_move_head(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, sched_ptr, victim_cpu_id, thrd_ptr, count, Tracked(shard_perms), local_lock_perm, res.unwrap(), Tracked(cpu_lock_perm));
     proof { rebalance_pull_result_from_k(old(krnl), cpu_id, RebalanceResult::Pulled { thrd_ptr }); }

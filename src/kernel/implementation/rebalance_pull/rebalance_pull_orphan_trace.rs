@@ -53,6 +53,7 @@ pub(super) proof fn rebalance_orphan_pull_result_from_k(krnl: &KernelK, cpu_id: 
             &&& live ==> victim_cpu_id == cpu_set_orphan_victim(krnl.cpu_set_mp.spec_index(ro.cpu_set).view(), cursor, cpu_id)
             &&& ready ==> krnl.thrd_mp.dom().contains(head)
             &&& (ret is Pulled) == (ready && !krnl.thrd_mp.spec_index(head).being_killed())
+            &&& (ret is Refused) == (krnl.cpu_arr.spec_index(cpu_id).view().being_killed() || (ready && krnl.thrd_mp.spec_index(head).being_killed()))
             &&& ret is Pulled ==> ret->Pulled_thrd_ptr == head
         },
     ensures

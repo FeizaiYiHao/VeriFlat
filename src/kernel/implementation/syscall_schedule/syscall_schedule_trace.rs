@@ -18,7 +18,9 @@ pub(super) proof fn schedule_result_from_k(krnl: &KernelK, cpu_id: CpuId, ret: S
             &&& !cpu.being_killed() && c.current_prc is Some ==> c.current_thrd is Some && krnl.prc_mp.dom().contains(prc_ptr)
             &&& !cpu.being_killed() && c.current_prc is Some && !krnl.prc_mp.spec_index(prc_ptr).being_killed() ==> krnl.thrd_mp.dom().contains(thrd_ptr)
             &&& !cpu.being_killed() && !dead ==> krnl.ctn_mp.dom().contains(c.owning_ctn) && (queue.len() > 0 ==> krnl.thrd_mp.dom().contains(queue[0]))
-            &&& ret is Idle ==> cpu.being_killed() || (c.state is Idle && (dead || empty))
+            &&& !cpu.being_killed() && c.state is Idle ==> krnl.ctn_mp.dom().contains(c.owning_ctn) && (queue.len() > 0 ==> krnl.thrd_mp.dom().contains(queue[0]))
+            &&& ret is Refused ==> cpu.being_killed() || (c.state is Idle && queue.len() > 0 && krnl.thrd_mp.spec_index(queue[0]).being_killed())
+            &&& ret is Idle ==> !cpu.being_killed() && c.state is Idle && (dead || empty) && !(queue.len() > 0 && krnl.thrd_mp.spec_index(queue[0]).being_killed())
             &&& ret is Continue ==> !cpu.being_killed() && !(c.state is Idle) && (dead || empty)
             &&& ret is Switched ==> !cpu.being_killed() && !dead && !empty && ret == (ScheduleResult::Switched { thrd_ptr: queue[0], syscall_return: krnl.thrd_mp.spec_index(queue[0]).view().pending_ret })
         },
