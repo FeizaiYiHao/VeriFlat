@@ -4,7 +4,7 @@ use crate::*;
 verus! {
 /// The thread map's permissions are well formed, every thread satisfies its own invariant and keeps its list nodes, trap frame and FP save area in its page's tail slots, and the per-thread state that
 /// only a holder may set (pending free quota, temporary allocations, PCID reservation, KILLED, syscall progress, exited, IPC transit) is
-/// present only on write-held threads.
+/// present only on write-held threads; syscall progress only on a thread write-held by the cpu it runs on.
 #[verifier::opaque]
 pub open spec fn thread_objects_wf(thrd_mp: ThreadLockedMap) -> bool {
     &&& thrd_mp.perms_wf()
@@ -99,7 +99,7 @@ pub proof fn thread_ipc_transit_wf_at(thrd_mp: ThreadLockedMap, thrd_ptr: RwLock
         },
 { reveal(thread_objects_wf); reveal(thread_ipc_transit_wf); }
 
-/// A thread inside a syscall is write-held.
+/// A thread inside a syscall is running and write-held by the cpu it runs on (lock thread ids are cpu ids).
 #[verifier::opaque]
 pub open spec fn thread_syscall_progress_only_when_wlocked(thrd_mp: ThreadLockedMap) -> bool {
     forall|t: RwLockThreadPtr|
@@ -107,8 +107,17 @@ pub open spec fn thread_syscall_progress_only_when_wlocked(thrd_mp: ThreadLocked
         thrd_mp.dom().contains(t)
             && thrd_mp.spec_index(t).view().syscall_progress.view() is Some
             ==>
-            thrd_mp.spec_index(t).locking_thread() is Write
+            thrd_mp.spec_index(t).view().state is RUNNING
+            && thrd_mp.spec_index(t).wlocked_by_thread(thrd_mp.spec_index(t).view().state->RUNNING_cpu_id)
 }
+
+/// Thread `thrd_ptr`, if inside a syscall, runs on a cpu that write-holds it.
+pub proof fn thread_syscall_progress_only_when_wlocked_at(thrd_mp: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+    requires thread_objects_wf(thrd_mp), thrd_mp.dom().contains(thrd_ptr),
+    ensures
+        thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is Some ==> thrd_mp.spec_index(thrd_ptr).view().state is RUNNING
+            && thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(thrd_mp.spec_index(thrd_ptr).view().state->RUNNING_cpu_id),
+{ reveal(thread_objects_wf); reveal(thread_syscall_progress_only_when_wlocked); }
 
 /// An exited thread stays write-held by its exiting syscall until it is destroyed.
 #[verifier::opaque]
