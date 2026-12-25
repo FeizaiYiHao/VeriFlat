@@ -69,10 +69,14 @@ bitfield! {
 }
 
 impl AccessByte {
+    /// A present code or data descriptor, already marked accessed: the processor then never writes the descriptor when a
+    /// segment register is loaded from it. Ring 3 reads the accessed bit of a user descriptor with `lar`, so a bit that one
+    /// thread's load set would show the threads that run after it on the CPU that a load happened.
     pub fn new() -> Self {
         let mut access = Self(0);
         access.set_present(true);
         access.set_code_data(true);
+        access.set_accessed(true);
         access
     }
 

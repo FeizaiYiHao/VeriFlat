@@ -53,9 +53,19 @@
 //! In a thread created without the flag, x87, MMX, SSE, AVX and AVX-512 instructions and `fxsave` / `xsave`-family saves and restores
 //! raise #NM (AVX-512 instructions raise #UD on a CPU without AVX-512) and the faulting thread exits.
 //!
-//! TODO: the frame is not the whole user-visible CPU state. The `fs`/`gs` selectors are neither saved
-//! nor reset across a thread switch, so the next thread, of any container, reads what the previous
-//! one left. Reload `fs`/`gs` with 0 before every return to ring 3, or save and restore them per thread.
+//! The frame and, for a floating-point thread, its extended registers are the user-visible register
+//! state that differs between threads. Everything else ring 3 can read is the same for every thread
+//! on a CPU: the data segment selectors `ds`, `es`, `fs` and `gs` are 0 whenever [`restore_frame`]
+//! enters ring 3 (it loads the null selector into each that is not), which every entry to ring 3 but an
+//! NMI's return to the thread it interrupted does, so a thread's own loads last only until its next
+//! kernel entry other than an NMI; the FS base and the user GS base are 0 from boot (`cpu::init_cpu`) and
+//! stay 0, as CR4.FSGSBASE is clear and every descriptor ring 3 can load (user code, user data) has
+//! base 0; the GDT descriptors carry the accessed bit from boot (`gdt::init_cpu`), so the processor never
+//! writes them and `lar` reads the same for every thread; `cs`, `ss` and the flags are in the frame; the
+//! values `rdtscp`/`rdpid`, `cpuid`, `xgetbv` with ECX = 0, `sgdt`, `sidt`, `sldt`, `str` and `lsl`
+//! return are fixed per CPU after boot; `smsw` shows CR0.TS and `xgetbv` with ECX = 1 the in-use bits
+//! of the extended registers, both fixed for a thread without floating point and its own state for a
+//! floating-point thread. Timing (the TSC) is not covered.
 
 use core::arch::naked_asm;
 use core::mem::{offset_of, size_of};
@@ -265,6 +275,13 @@ unsafe extern "C" fn sys_entry() -> ! {
 /// Interrupts are off from the check to the return, so a running-to-idle IPI that arrives after the
 /// check stays pending until the CPU is back in ring 3, takes it there, and comes back here through
 /// the trampoline. The check is the only running-to-idle work on this path.
+///
+/// The data segment selectors `ds`, `es`, `fs` and `gs` are not in the frame, and ring 3 can load and
+/// read them: every return loads the null selector into each one that is not already 0, so ring 3
+/// starts with all four 0 and no thread reads what another left. Reading them costs a few cycles;
+/// only a return after ring 3 loaded one reloads. `gs` is reloaded between two `swapgs`, while the user
+/// GS base is the active one: a null load into `gs` may zero the active base. An NMI in between finds
+/// the user GS base, which the NMI path allows.
 #[unsafe(naked)]
 #[allow(named_asm_labels)]
 pub(crate) unsafe extern "C" fn restore_frame() -> ! {
@@ -274,6 +291,16 @@ pub(crate) unsafe extern "C" fn restore_frame() -> ! {
         "veriflat_restore_frame_after_cli:",
         "cmp byte ptr gs:[{running_to_idle_pending}], 0",
         "jne {running_to_idle}",
+        // ds, es, fs and gs are not in the frame: every return to ring 3 leaves them 0 (4: reloads a nonzero one).
+        "mov eax, ds",
+        "mov ecx, es",
+        "or eax, ecx",
+        "mov ecx, fs",
+        "or eax, ecx",
+        "mov ecx, gs",
+        "or eax, ecx",
+        "jnz 4f",
+        "5:",
         // ZF = 1 selects sysretq. pop leaves the flags alone.
         "mov rcx, [rsp + {frame_rip}]",
         "mov r11, [rsp + {frame_rflags}]",
@@ -313,6 +340,16 @@ pub(crate) unsafe extern "C" fn restore_frame() -> ! {
         "add rsp, 8", // error_code
         "swapgs",
         "iretq",
+        // The null selector into all four; gs while the user GS base is the active one, so the kernel's stays.
+        "4:",
+        "xor eax, eax",
+        "mov ds, eax",
+        "mov es, eax",
+        "mov fs, eax",
+        "swapgs",
+        "mov gs, eax",
+        "swapgs",
+        "jmp 5b",
 
         running_to_idle_pending = const offset_of!(Cpu, running_to_idle_pending),
         running_to_idle = sym running_to_idle_kernel_gs,

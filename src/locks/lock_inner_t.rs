@@ -46,10 +46,63 @@ const SLOT_WRITER: usize = 2;
 const SLOT_PENDING: usize = 4;
 const SLOT_KILLED: usize = 8;
 
+// One round of the spin loop of an acquisition whose uncontended path runs at the call site: `Some` ends the loop with
+// its result, `None` means the round failed. The method makes the first round at the call site and, if it fails, calls
+// `spin_until`, which goes on exactly as the loop did: the `spin_loop` hint that ends a failed round, then the next round.
+#[inline(always)]
+fn wlock_round(w: &AtomicUsize) -> Option<()> {
+    let v = w.load(Ordering::Relaxed);
+    if v & WORD_WRITER == 0 && w.compare_exchange_weak(v, v | WORD_WRITER, Ordering::Acquire, Ordering::Relaxed).is_ok() { Some(()) } else { None }
+}
+
+#[inline(always)]
+fn wlock_unless_killed_round(w: &AtomicUsize) -> Option<bool> {
+    let v = w.load(Ordering::Relaxed);
+    if v & WORD_KILLED != 0 {
+        fence(Ordering::Acquire);
+        return Some(false);
+    }
+    if v & WORD_WRITER == 0 && w.compare_exchange_weak(v, v | WORD_WRITER, Ordering::Acquire, Ordering::Relaxed).is_ok() { Some(true) } else { None }
+}
+
+#[inline(always)]
+fn wlock_unless_killed_cli_round(w: &AtomicUsize) -> Option<bool> {
+    let v = w.load(Ordering::Relaxed);
+    if v & WORD_KILLED != 0 {
+        fence(Ordering::Acquire);
+        return Some(false);
+    }
+    if v & WORD_WRITER == 0 {
+        // The interrupt flag is clear before the acquisition can become visible to another cpu.
+        unsafe { veriflat_disable_interrupts(); }
+        if w.compare_exchange_weak(v, v | WORD_WRITER, Ordering::Acquire, Ordering::Relaxed).is_ok() { return Some(true); }
+        unsafe { veriflat_enable_interrupts(); }
+    }
+    None
+}
+
+#[inline(always)]
+fn rlock_round(slot: &AtomicUsize) -> Option<()> {
+    let v = slot.load(Ordering::Relaxed);
+    if v & !SLOT_KILLED == SLOT_FREE && slot.compare_exchange_weak(v, v | SLOT_READER, Ordering::Acquire, Ordering::Relaxed).is_ok() { Some(()) } else { None }
+}
+
+// The contended rest of such a loop, out of line and cold: no spin runs in a caller's frame, and the word is reached only
+// through this function's `&AtomicUsize`, so no caller's `&mut` lets the compiler keep it in a register across a spin.
+#[cold]
+#[inline(never)]
+fn spin_until<R>(w: &AtomicUsize, round: impl Fn(&AtomicUsize) -> Option<R>) -> R {
+    loop {
+        core::hint::spin_loop();
+        if let Some(r) = round(w) { return r; }
+    }
+}
+
 verus! {
-/// TCB: test-and-test-and-set lock word of an object taken only by writers. Every method takes `&self` and stays out of
-/// line, so a caller's `&mut` to the enclosing lock never lets the compiler keep the word in a register across a spin.
-/// Only the holder changes the word while the write bit is set.
+/// TCB: test-and-test-and-set lock word of an object taken only by writers. Every method takes `&self`. The releases and
+/// the uncontended rounds of `wlock`, `wlock_unless_killed` and `wlock_unless_killed_cli` run at the call site, every spin
+/// in `spin_until` or in an out-of-line method, so a caller's `&mut` to the enclosing lock never lets the compiler keep
+/// the word in a register across a spin. Only the holder changes the word while the write bit is set.
 #[verifier::external_body]
 pub struct SpinWord(AtomicUsize);
 
@@ -61,17 +114,11 @@ impl SpinLockInner for SpinWord {
     fn new_wlocked_for_retype(owner: LockOwnerId) -> Self { SpinWord(AtomicUsize::new(WORD_WRITER | encode_owner(owner))) }
 
     #[verifier::external_body]
-    #[inline(never)]
-    fn wlock(&self) {
-        loop {
-            let v = self.0.load(Ordering::Relaxed);
-            if v & WORD_WRITER == 0 && self.0.compare_exchange_weak(v, v | WORD_WRITER, Ordering::Acquire, Ordering::Relaxed).is_ok() { return; }
-            core::hint::spin_loop();
-        }
-    }
+    #[inline(always)]
+    fn wlock(&self) { if wlock_round(&self.0).is_none() { spin_until(&self.0, wlock_round) } }
 
     #[verifier::external_body]
-    #[inline(never)]
+    #[inline(always)]
     fn wunlock(&self) {
         let v = self.0.load(Ordering::Relaxed);
         debug_assert!(v & WORD_WRITER != 0, "wunlock called on object that is not write-locked");
@@ -81,36 +128,15 @@ impl SpinLockInner for SpinWord {
 
 impl KillableLockInner for SpinWord {
     #[verifier::external_body]
-    #[inline(never)]
+    #[inline(always)]
     fn wlock_unless_killed(&self) -> bool {
-        loop {
-            let v = self.0.load(Ordering::Relaxed);
-            if v & WORD_KILLED != 0 {
-                fence(Ordering::Acquire);
-                return false;
-            }
-            if v & WORD_WRITER == 0 && self.0.compare_exchange_weak(v, v | WORD_WRITER, Ordering::Acquire, Ordering::Relaxed).is_ok() { return true; }
-            core::hint::spin_loop();
-        }
+        match wlock_unless_killed_round(&self.0) { Some(r) => r, None => spin_until(&self.0, wlock_unless_killed_round) }
     }
 
     #[verifier::external_body]
-    #[inline(never)]
+    #[inline(always)]
     fn wlock_unless_killed_cli(&self) -> bool {
-        loop {
-            let v = self.0.load(Ordering::Relaxed);
-            if v & WORD_KILLED != 0 {
-                fence(Ordering::Acquire);
-                return false;
-            }
-            if v & WORD_WRITER == 0 {
-                // The interrupt flag is clear before the acquisition can become visible to another cpu.
-                unsafe { veriflat_disable_interrupts(); }
-                if self.0.compare_exchange_weak(v, v | WORD_WRITER, Ordering::Acquire, Ordering::Relaxed).is_ok() { return true; }
-                unsafe { veriflat_enable_interrupts(); }
-            }
-            core::hint::spin_loop();
-        }
+        match wlock_unless_killed_cli_round(&self.0) { Some(r) => r, None => spin_until(&self.0, wlock_unless_killed_cli_round) }
     }
 
     #[verifier::external_body]
@@ -142,7 +168,7 @@ impl KillableLockInner for SpinWord {
     }
 
     #[verifier::external_body]
-    #[inline(never)]
+    #[inline(always)]
     fn wunlock_sti(&self) {
         let v = self.0.load(Ordering::Relaxed);
         debug_assert!(v & WORD_WRITER != 0, "wunlock_sti called on object that is not write-locked");
@@ -170,7 +196,7 @@ impl KillableLockInner for SpinWord {
     }
 
     #[verifier::external_body]
-    #[inline(never)]
+    #[inline(always)]
     fn dynamic_wunlock(&self) {
         let v = self.0.load(Ordering::Relaxed);
         debug_assert!(v & WORD_WRITER != 0, "dynamic_wunlock called on object that is not write-locked");
@@ -276,14 +302,10 @@ impl SpinLockInner for PerCpuReaderSlots {
 
 impl RwLockInner for PerCpuReaderSlots {
     #[verifier::external_body]
-    #[inline(never)]
+    #[inline(always)]
     fn rlock(&self, cpu_id: CpuId) {
         let slot = &self.slots[cpu_id].0;
-        loop {
-            let v = slot.load(Ordering::Relaxed);
-            if v & !SLOT_KILLED == SLOT_FREE && slot.compare_exchange_weak(v, v | SLOT_READER, Ordering::Acquire, Ordering::Relaxed).is_ok() { return; }
-            core::hint::spin_loop();
-        }
+        if rlock_round(slot).is_none() { spin_until(slot, rlock_round) }
     }
 
     /// Read-locks the slot of `cpu_id` unless slot 0 carries the kill mark; `false` leaves the lock unchanged. Only a
@@ -318,7 +340,7 @@ impl RwLockInner for PerCpuReaderSlots {
 
     /// Clearing only the reader bit keeps a waiting writer's pending mark and the kill mark on the slot.
     #[verifier::external_body]
-    #[inline(never)]
+    #[inline(always)]
     fn runlock(&self, cpu_id: CpuId) {
         debug_assert!(self.slots[cpu_id].0.load(Ordering::Relaxed) & !(SLOT_PENDING | SLOT_KILLED) == SLOT_READER, "runlock called on object that is not read-locked");
         self.slots[cpu_id].0.fetch_and(!SLOT_READER, Ordering::Release);

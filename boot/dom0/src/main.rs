@@ -26,6 +26,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use vsys::*;
 
 mod fp_test;
+mod selector_test;
 
 /// The verified syscalls (SystemCalls.md section 14) with the names the log uses.
 const SYSCALLS: [(usize, &str); 68] = [
@@ -1314,6 +1315,7 @@ pub extern "C" fn _start() -> ! {
     test_exit_container();
     test_zombie_stress();
     fp_test::test_fp();
+    selector_test::test_selectors();
     test_kill_refund();
     // The plain child, the last child process.
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
