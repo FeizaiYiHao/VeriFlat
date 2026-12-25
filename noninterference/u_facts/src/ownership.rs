@@ -256,10 +256,12 @@ pub open spec fn kernel_u_ipc_transit_wf(u: KernelU) -> bool {
     }
 }
 
-/// A thread that is not running is inside no syscall: only a running thread records syscall progress.
+/// A thread inside a syscall is running and write-held by the cpu it runs on: only a running thread records syscall progress,
+/// under its own cpu's write hold.
 #[verifier::opaque]
 pub open spec fn kernel_u_progress_only_running_wf(u: KernelU) -> bool {
-    forall|t: RwLockThreadPtr| #![trigger u.thrd_mp[t]] u.thrd_mp.dom().contains(t) && u.thrd_mp[t].syscall_progress is Some ==> u.thrd_mp[t].state is RUNNING
+    forall|t: RwLockThreadPtr| #![trigger u.thrd_mp[t]] u.thrd_mp.dom().contains(t) && u.thrd_mp[t].syscall_progress is Some
+        ==> u.thrd_mp[t].state is RUNNING && u.thrd_mp[t].lock_state == (LockStateU::WriteLocked { writer: u.thrd_mp[t].state->RUNNING_cpu_id })
 }
 
 /// A zombie thread waits for the killer that reclaims it: its container is marked when its process is the container's root
@@ -397,7 +399,7 @@ pub proof fn kernel_wf_implies_u_ownership_wf(krnl: &KernelK)
     };
     assert(kernel_u_thread_caller_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_thread_caller_wf); reveal(thread_caller_callee_wf); reveal(thread_objects_wf); };
     assert(kernel_u_ipc_transit_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_ipc_transit_wf); reveal(thread_objects_wf); reveal(thread_ipc_transit_wf); };
-    assert(kernel_u_progress_only_running_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_progress_only_running_wf); reveal(thread_objects_wf); };
+    assert(kernel_u_progress_only_running_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_progress_only_running_wf); reveal(thread_objects_wf); reveal(thread_syscall_progress_only_when_wlocked); };
     assert(kernel_u_thread_zombie_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_thread_zombie_wf); reveal(thread_zombie_wf); reveal(process_thread_wf); };
     kernel_wf_implies_u_io_leaf_wf(krnl);
     assert(kernel_u_container_root_wf(kernel_k_to_kernel_u(*krnl))) by {
