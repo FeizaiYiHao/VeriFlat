@@ -46,9 +46,10 @@ pub proof fn offline_call_trace_ok_implies_len_bounded(call: OfflineCall, t: Seq
 /// Property (a) for the check: a cpu inside, running inside its kernel step, can release: the cpu alone, or, when it
 /// write-holds its own container, the cpu and that container, whose owner the world invariant records (G44).
 pub proof fn in_offline_check_implies_release_enabled(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), locked_cpus_in_step(u), in_offline_check(u, c), held_own_containers_owned(u),
+    requires kernel_u_ownership_wf(u), locked_cpus_in_step(u), in_offline_check(u, c),
     ensures cpu_offline_check_release_step_pre(u, c) || container_release_step_pre(u, c),
 {
+    reveal(kernel_u_own_container_owner_wf);
     reveal(kernel_u_cpu_ownership_wf); reveal(cpu_offline_check_release_step_pre); reveal(container_release_step_pre);
     assert(u.cpu_arr[c as int] == u.cpu_arr[c as int]);
 }

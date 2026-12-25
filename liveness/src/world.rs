@@ -82,10 +82,9 @@ pub open spec fn world_label(l: StepLabel) -> bool {
 }
 
 /// The liveness-side restrictions on world steps, clauses U lacks (`u_gaps.md`): `share_directory_room` (G26), which reads
-/// the successor state too, the start-state restriction `kc_allowed` (G36 to G38), and `held_own_containers_owned` of the
-/// successor state (G44).
+/// the successor state too, and the start-state restriction `kc_allowed` (G36 to G38).
 pub open spec fn world_post_allowed(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool {
-    share_directory_room(u, u2, l, d) && kc_allowed(u) && held_own_containers_owned(u2)
+    share_directory_room(u, u2, l, d) && kc_allowed(u)
 }
 
 
@@ -110,7 +109,7 @@ pub open spec fn in_world(u: KernelU, c: CpuId) -> bool {
 
 /// Some step of `c` inside a world syscall is enabled. For a cpu that holds its cpu and nothing of its running thread the
 /// world invariant gives the offline check's release step when the cpu does not hold its container, and otherwise the
-/// container release step (in `traced_next_pre`), whose recorded owner comes from `held_own_containers_owned` (G44): the
+/// container release step (in `traced_next_pre`), whose recorded owner comes from `kernel_u_own_container_owner_wf`: the
 /// world invariant does not carry `cpu_and_container_held`, which the pilot carries (`container_holder`).
 pub open spec fn world_next_pre(u: KernelU, c: CpuId) -> bool {
     ||| traced_next_pre(u, c) || new_thread_exit_step_pre(u, c) || new_process_next_pre(u, c) || cpu_offline_check_release_step_pre(u, c)
@@ -129,7 +128,7 @@ pub open spec fn world_base_inv(u: KernelU) -> bool {
 }
 
 /// The world invariant: the base invariant and the kill invariants.
-pub open spec fn world_inv(u: KernelU) -> bool { world_base_inv(u) && kill_world_inv(u) && exit_locks_held(u) && held_own_containers_owned(u) && victim_cpus_held(u) }
+pub open spec fn world_inv(u: KernelU) -> bool { world_base_inv(u) && kill_world_inv(u) && exit_locks_held(u) && victim_cpus_held(u) }
 
 /// No cpu is inside a syscall or runs a thread that records syscall progress, every Off cpu is unlocked, every pagetable
 /// and window is unlocked, and no process is marked, as after boot.
@@ -411,7 +410,7 @@ proof fn table_family_step_implies_world_inv_kept(u: KernelU, u2: KernelU, d: Cp
         !in_new_endpoint(u2, d), !in_new_thread(u2, d), !in_new_process(u2, d), !in_exit(u2, d),
         in_iommu(u2, d) ==> iommu_op_holds(u2, d), in_unmap_caller(u2, d) ==> unmap_caller_holds(u2, d), in_ipc_endpoint(u2, d) ==> ipc_endpoint_holds(u2, d),
         in_share_caller(u2, d) ==> share_caller_holds(u2, d), in_ipc_pages(u2, d) ==> ipc_pages_holds(u2, d), !in_new_container(u2, d),
-        off_cpus_frame(u, u2, d), outside_progress_none(u2), held_own_containers_owned(u2), cpu_locks_frame(u, u2, d), cpu_held_victim(u, d) ==> u2.cpu_arr[d as int].lock_state != (LockStateU::WriteLocked { writer: d }),
+        off_cpus_frame(u, u2, d), outside_progress_none(u2), cpu_locks_frame(u, u2, d), cpu_held_victim(u, d) ==> u2.cpu_arr[d as int].lock_state != (LockStateU::WriteLocked { writer: d }),
     ensures world_base_inv(u2), kill_world_inv(u2), exit_locks_held(u2),
 {
     off_cpus_frame_implies_unlocked_kept(u, u2, d);
@@ -510,7 +509,7 @@ proof fn exit_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepL
 proof fn reply_dangling_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), world_inv(u), reply_dangling_label(l), labeled_step(l, u, u2, d), off_cpus_frame(u, u2, d),
-        outside_progress_none(u2), held_own_containers_owned(u2), cpu_locks_frame(u, u2, d), cpu_held_victim(u, d) ==> u2.cpu_arr[d as int].lock_state != (LockStateU::WriteLocked { writer: d }),
+        outside_progress_none(u2), cpu_locks_frame(u, u2, d), cpu_held_victim(u, d) ==> u2.cpu_arr[d as int].lock_state != (LockStateU::WriteLocked { writer: d }),
     ensures world_base_inv(u2), kill_world_inv(u2), exit_locks_held(u2),
 {
     off_cpus_frame_implies_unlocked_kept(u, u2, d);
