@@ -4,7 +4,10 @@
 # exits with status (code << 1) | 1: 1 means dom0 passed.
 #
 # Usage: boot/run.sh [extra qemu args...]
-# NO_TIMER=1 builds the kernel with feature `no-timer` (no LAPIC timer); dom0's self-test needs no tick.
+# NO_TIMER=1 builds the kernel with feature `no-timer` (no scheduling tick). dom0's self-test skips its orphan_pull and
+# kill_stress checks without ticks, but an idle, halted cpu then wakes only at some other interrupt and an offline request
+# sends no IPI, so its waits for such a cpu to go Off time out: the self-test fails in this build (README.md, Known
+# limitations).
 # VERIFLAT_BOOT_2M_BLOCKS=n (default 4) sets the free 2M blocks of the kernel build, the root container's 2M quota;
 # VERIFLAT_BOOT_1G_BLOCKS=0|1 (default 1) sets the free 1G block [1 GiB, 2 GiB) of the kernel build, the root container's
 # 1G quota (0 without CPUID pdpe1gb). The page array covers [0, 4 GiB); `-m 2304` is RAM, the rest stays Unavailable,

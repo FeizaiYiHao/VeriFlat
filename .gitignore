@@ -25,7 +25,9 @@ tmp.rs
 # Bare-metal boot workspace build output.
 /boot/target/
 
-# Build output of noninterference/, liveness/, deadlockfree/ (branch proofs) and boot/bench/ (branch bench).
+# Branch proofs: the scripts of the theorem crates build into target/theorems*, which /target covers; the three lines
+# below cover the per-crate target directories that a plain `cargo` run inside noninterference/, liveness/ or
+# deadlockfree/ leaves (usermem/ and pagesafety/ have no such line). Branch bench: boot/bench/ writes boot/bench/out/.
 /noninterference/target/
 /liveness/target/
 /deadlockfree/target/

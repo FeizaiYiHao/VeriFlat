@@ -731,6 +731,15 @@ Status: conforms (package run #34662; Batch 1 integration workspace run
   `phase ∈ {Read, Fill, Filled}`.
 - `mmap_4k_locked(u, cpu_id)`: `current_thrd is Some`, `T` and `P` present,
   `PT(P)` present, `W` for `cpu` and `T`, and `PT(P)` locked.
+- Result (`mmap_4k_syscall_result`), checked in this order: `range == 0`,
+  overflow, or an unaligned or invalid `va` → Error; cpu not Running or
+  marked → CpuIdle; thread killed → ErrorThreadKilled;
+  `thr.quota_4k < 4 * R.len` → ErrorNoQuota; a kernel-range VA → Error; a VA
+  of `R` mapped by a 4K leaf or covered by a 2M or 1G leaf → ErrorVaInUse;
+  else Success. The quota check asks for four 4K quota per page (the page and
+  up to three directory pages) whether or not the directory pages exist; the
+  call consumes one quota per page it installs (Directory and Leaf below), and
+  the rest stays with `T`.
 
 **Hold** (`mmap_4k_hold_step_pre`, `mmap_hold_step`)
 
@@ -880,6 +889,11 @@ Stutters: argument errors, CpuIdle (cpu not Running or killed), ThreadKilled, an
 IO-mapped or kernel-range VA.
 
 ## 7c. mmap_1g, unmap_1g — 1 GiB pages
+
+Status: implemented and verified (crates `veriflat_syscall_mmap_1g` and
+`veriflat_syscall_unmap_1g`); noninterference labels `Mmap1g*` and `Unmap1g*`
+(branch `proofs`). No review against §2 and no verification run number is
+recorded here.
 
 User-visible contract (syscalls 49 and 50, `sys_mmap_1g(va, range)` and
 `sys_unmap_1g(va, range)`; crates `veriflat_syscall_mmap_1g` and
@@ -1068,6 +1082,10 @@ starts from, with the lock and release steps.
 
 ## 7d. unmap_2m — refund
 
+Status: implemented and verified (crate `veriflat_syscall_unmap_2m`);
+noninterference labels `Unmap2m*` (branch `proofs`). No review against §2 and
+no verification run number is recorded here.
+
 The unmap_2m steps (`syscall_unmap_2m_spec.rs`) mirror §7 with 2M leaves and
 2M quota. Refund steps (`unmap_2m_refund_step_pre`, `unmap_2m_refund_step`): one
 container in `C` or `C.uppertree_seq` gains 2M quota
@@ -1079,6 +1097,34 @@ one step before the container refund steps, taking no allocator quota lock;
 otherwise all `d` go to `C`. Ancestors always refund to their container. The
 trace bound `range + 3 <= len <= range + NUM_CPUS + MAX_CONTAINER_TREE_DEPTH +
 4` is unchanged. thread_exit and kill_process keep the container refund.
+
+## 7e. mmap_2m — 2 MiB pages
+
+Status: implemented and verified (crate `veriflat_syscall_mmap_2m`);
+noninterference labels `Mmap2m*` and `Map2mDirectory` (branch `proofs`). No
+review against §2 and no verification run number is recorded here.
+
+User-visible contract (syscall 47, `sys_mmap_2m(va, range)`; spec
+`syscall_mmap_2m_spec.rs`). `R` is the `range` consecutive 2M-aligned VAs from
+`va` (`VaRange2m`).
+
+- Result (`mmap_2m_syscall_result`), checked in this order: `range == 0`,
+  overflow, or an unaligned or invalid `va` → Error; cpu not Running or
+  marked → CpuIdle; thread killed → ErrorThreadKilled;
+  `thr.quota_2m < range` or `thr.quota_4k < 2 * range` (two directory pages
+  per page at most) → ErrorNoQuota; a kernel-range VA → Error; a page of `R`
+  mapped by a 2M leaf, covered by a 1G leaf, or holding a 4K leaf →
+  ErrorVaInUse; else Success.
+- Steps (`mmap_2m_syscall_trace`): enter to read, or hold and enter to fill,
+  as in §6; then middle steps (`mmap_2m_middle_step`), each one of: install
+  one directory page (one 4K quota of `T`); downgrade `PT(P)`; flush the TLBs
+  once after hiding the empty L1 tables of the range's 2M windows; record that
+  flush; credit one hidden L1 table's 4K quota to `C` or one of its ancestors;
+  publish one leaf (one 2M quota of `T`: a present, writable, executable 2M
+  mapping owned by `C` of a zeroed frame that no other mapping reaches, no 1G
+  frame contains, and no translation a cpu may use or IOTLB translation
+  names); then exit. A fill section that rejects `R` releases as in §6
+  (`mmap_2m_syscall_failure_trace`).
 
 ## 8. share_4k — directory and leaf sub-steps
 
@@ -1888,6 +1934,10 @@ specifications.
 
 ## 13a. Device (IO) pages and BAR mapping
 
+Status: implemented and verified (crate `veriflat_syscall_pci_bar`);
+noninterference labels `MapPciBar4k*` and `MapPciBar2m*` (branch `proofs`). No
+review against §2 and no verification run number is recorded here.
+
 Model (`src/define/pci_bar.rs`, `src/kernel/memory_management/io_mappings_spec.rs`,
 `src/pagetable_concurrent/pci_function_array.rs`):
 
@@ -2030,7 +2080,7 @@ syscall reads `r15`.
 | `syscall_new_endpoint` | §5a |
 | `syscall_mmap_4k` | §6 |
 | `syscall_unmap_4k` | §7 |
-| `syscall_mmap_2m` (syscall 47) | no section; steps in `syscall_mmap_2m_spec.rs` |
+| `syscall_mmap_2m` (syscall 47) | §7e |
 | `syscall_unmap_2m` (syscall 48) | §7d |
 | `syscall_mmap_1g`, `syscall_unmap_1g` | §7c |
 | `syscall_iommu_map_4k` | §7a |
@@ -2790,11 +2840,16 @@ Status: implemented, including the thread kill (dangling, mark, dequeue, cpu to
 idle, zombie victim, unlink, killed-thread reclaim), PCI release (unown), live reclaim, zombie
 reap, and table-structure retirement.
 The earlier anchor-DID implementation (§15; Batch 3) was verified by workspace
-run #34166, noninterference run #34165, and monolith run #34167. Those results
-predate the quota refunds to the killer's process below and do not establish this
-revision's verification status. Kernel integration checks remain in progress;
-proof-branch adaptation and its NI/liveness and other regressions are deferred.
-The IOMMU leaf steps use anchor DIDs. The PCI unown step replaced the reassign
+run #34166, noninterference run #34165, and monolith run #34167; those runs
+predate the quota refunds to the killer's process below. The current revision
+verifies on `main`; no run number is recorded here. On branch `proofs` every
+step has a noninterference label (`KillProcess*` in
+`noninterference/src/theorem.rs`, lemmas in `ni_kill_process.rs` and
+`ni_kill_empty.rs`, including the `*ToKiller` refund steps), the liveness
+world has the kill labels (`liveness/src/family_kill.rs`), and
+`liveness/src/bounds.rs` bounds the trace length relative to counts the trace
+states. The IOMMU leaf steps use
+anchor DIDs. The PCI unown step replaced the reassign
 step in phase 2 (§15).
 
 - Arguments: `child_index`. The running thread `T` of `cpu_id` kills
@@ -2872,8 +2927,9 @@ step in phase 2 (§15).
 - Pre: `index_valid(cpu_id)`, `cpu.state is Running`, `prog is None`,
   `cpu.current_prc == Some(P)`, `thr.owning_prc == P`,
   `thr.state == RUNNING { cpu_id }`, `!P.being_killed`, `!thr.being_killed`; `Unlocked`
-  for `cpu`, `P`, and `T`; `child_index < P.children.len()`, `D` present, and
-  `!D.being_killed`. `C.being_killed` and `C.zombie` are not checked.
+  for `cpu`, `P`, and `T`; `child_index < P.children.len()`, `D` present,
+  `Unlocked(D)`, and `!D.being_killed`. `C.being_killed` and `C.zombie` are
+  not checked.
 - Effect: write-locks `cpu`, `P`, and `T`; marks `D` (`being_killed`) and
   write-locks it; `prog = KillProcess { D, Walk }`. In K, `D` is locked at
   the process major below `P` and its id sinks once it is marked
@@ -2881,11 +2937,11 @@ step in phase 2 (§15).
 
 **Walk** (stage `Walk`)
 
-- Mark child (`kill_process_mark_child_step`): pre `L.children` non-empty
-  and `L.children[0]` present; effect: marks and write-locks `L.children[0]`
-  and records `{ L.children[0], Walk }`. A child of the write-held `L`
-  cannot carry another killer's mark (`process_kill_mark_wf`), so the step
-  always applies.
+- Mark child (`kill_process_mark_child_step`): pre `L.children` non-empty,
+  `L.children[0]` present, `Unlocked(L.children[0])`, and not marked; effect:
+  marks and write-locks `L.children[0]` and records `{ L.children[0], Walk }`.
+  A child of the write-held `L` cannot carry another killer's mark
+  (`process_kill_mark_wf`).
 - Waiting victim, descriptor (`kill_process_waiting_victim_descriptor_dropped_step_pre`,
   `kill_process_waiting_victim_descriptor_dropped_step`, with `L` and
   `V = L.owned_thrds[0]`): pre `kill_process_target_has_thread` (stage
@@ -2968,11 +3024,11 @@ present, `W(V)`, `V.being_killed`)
   `V.state == SCHEDULED { s }`; `V` leaves `run_queues[s]` of its container
   and becomes `KILLED` with `pending_ret = None` and `fp = None`. Non-U: shard `s` (10011).
 - Dequeue endpoint (`kill_process_kill_waiting_victim_step`):
-  `V.state.is_endpoint_waiting()` on `E = V.blocking_edp_ptr->Some_0`;
-  `V` leaves `E.queue` and becomes `KILLED` with no blocking endpoint and `fp = None`. `E`
+  `V.state.is_endpoint_waiting()` on `E = V.blocking_edp_ptr->Some_0`, and
+  `Unlocked(E)`; `V` leaves `E.queue` and becomes `KILLED` with no blocking endpoint and `fp = None`. `E`
   (10001) is locked and released inside the step.
 - Mark cpu (`kill_process_mark_running_victim_cpu_step`): `V.state == RUNNING { R }`,
-  `R != cpu_id`, `Unlocked(R)`; `R` becomes write-locked by `cpu_id` and
+  `R != cpu_id`, `Unlocked(R)`, and `R.op` not `InStep`; `R` becomes write-locked by `cpu_id` and
   `being_killed`; nothing else changes. In K the killer write-locks `R` and marks it
   with `V`'s `killer_info` (`thread_cpu_wf`: a marked cpu runs a thread with the
   same mark, whose holder holds the cpu) (`kill_mark_running_victim_cpu`); the mark
@@ -2984,7 +3040,7 @@ present, `W(V)`, `V.being_killed`)
   trap path for its idle loop (`kernel_u_trap_divert_step`, a marked Trap cpu to
   Idle).
 - Cpu to idle (`kill_process_kill_running_victim_step`): `V.state == RUNNING { R }`,
-  `R != cpu_id`, `R` write-locked by `cpu_id` and `being_killed`; `R` becomes Idle
+  `R != cpu_id`, `R` write-locked by `cpu_id` and `being_killed`, and `R.op` not `InStep`; `R` becomes Idle
   with no current process or thread, unmarked and unlocked, and `V`
   becomes `KILLED` with `fp = None` (the IPI drops its FP content); `R` may show nothing under a PCID other than the default one it now runs
   (`kernel_u_cpu_tlbs_noncurrent_dropped`): such a key is marked for a flush. In K the section opens, in its Acquire
@@ -3174,28 +3230,29 @@ divert its next trap exit to the idle loop; the remote cpu acknowledges when it
 enters its idle loop, after it has left the trap path of the thread it ran; it borrows the
 target's `KernelCallPerm` and leaves its `op` at Idle; the killer spins for
 the acknowledgement; it requires the Acquire phase, so it opens the section
-that unmarks the cpu and never shares a section with the mark; TODO: model this wait
-as a virtual lock in the lock order), `page_map_to_page_perm` (an unlinked
+that unmarks the cpu and never shares a section with the mark. The wait is not
+modelled as a lock: the target cpu lock is write-held and marked by the killer and
+the target is not `InStep`, so every path of the target that would lock its own
+cpu returns at once and it reaches its idle loop; `deadlockfree/src/lib.rs` (on
+`proofs`) lists the acknowledgement as trusted), `page_map_to_page_perm` (an unlinked
 table page is a 4K page again),
 `retype_pagetable_rwlock_to_4k_page_perms` (a page table whose only table
 page is its root becomes its object page and root page), and
 `retype_process_rwlock_to_4k_page_perm` (a killed, empty process becomes its
 4K page).
 
-Differences:
-
-1. Steps that acquire a U-visible object do not state `Unlocked` for it
-   (R3, R4): enter and mark child for the marked process, mark thread for
-   `V`, and dequeue endpoint for `E`. The mark-cpu step states `Unlocked(R)`,
-   and the cpu-to-idle step states `R` write-locked by `cpu_id` and marked. The lock-table
-   step states `Unlocked` for `PT(L)` and the unown step for `IT(L)`. The
-   descriptor and cut steps of a waiting victim and the killed-thread
-   reclaim steps do, admitting a `V` or dead caller already write-locked by
-   `cpu_id` from an earlier step of the same kill.
-2. Liveness: a blocked retire stage retries forever. (That a zombie's
-   tables map nothing is the invariant `process_emptied_tables_wf`: no user
-   leaf of any size, RAM or IO, no resolving user root entry, no IOMMU 4K
-   leaf, and an empty PCI function array.)
+Differences: the two listed earlier no longer hold. Every step that acquires a
+U-visible object states `Unlocked` for it (R3, R4): enter for the cpu, `P`, `T`
+and `D`, mark child for `L.children[0]`, mark thread for `V`, dequeue endpoint
+for `E`, mark cpu for `R` (with `R.op` not `InStep`), lock table for `PT(L)`,
+unown for `IT(L)`; cpu to idle states `R` write-locked by `cpu_id` and marked.
+The descriptor and cut steps of a waiting victim and the killed-thread reclaim
+steps admit a `V` or dead caller already write-locked by `cpu_id` from an
+earlier step of the same kill. The retire scan cannot block: a zombie's tables
+map nothing (`process_emptied_tables_wf`: no user leaf of any size, RAM or IO,
+no resolving user root entry, no IOMMU 4K leaf, and an empty PCI function
+array), and the scan loop ends when no table page is left
+(`syscall_kill_process_retire_pages.rs`).
 
 ## 19. kill_container — lock, enter, walk, process, cpus, pages, retire steps, finish
 
@@ -3204,10 +3261,7 @@ emptied container (the §18 middle steps in a container scope), the root
 retire, and the Cpus, Pages, and Retire stages. No `TODO` remains in
 `syscall_kill_container/`. Verified, including R9 and R10: the first step is the container lock step, the killer's
 container is released first in the finish section, and a rejection after the lock step records the lock and release
-steps.
-The pre-Batch-2 noninterference run #33949 covered its own steps but not the
-reused §18 process kill steps (below); this document does not record separate
-noninterference coverage of those reused steps.
+steps. On branch `proofs` its own steps and the reused §18 process kill steps have noninterference labels (below).
 
 - Arguments: `child_index` (boot `NR_KILL_CONTAINER`). The running thread `T`
   of `cpu_id`, in container `C = cpu.owning_ctn`, kills
@@ -3231,9 +3285,9 @@ noninterference coverage of those reused steps.
 - Non-U: the locks of the process stage as in §18; in each move-cpu step,
   `L`'s request cell for the moved cpu (104) and `C`'s cpu set (10010); from
   the Pages stage's first section until after its retire-stage step, `L`'s 4K
-  and 2M allocator caches on every cpu (10012, 10013) and the 4K and 2M global
-  pools (10015, 10016) and quotas (20002, 20003) of both `L`'s and `C`'s
-  allocators; inside the retire step, `L`'s request cells (104), its 4096
+  and 2M allocator caches on every cpu (10012, 10013) and the 4K, 2M and 1G
+  global pools and quotas of both `L`'s and `C`'s allocators (4K and 2M pools
+  10015, 10016; quotas 20002, 20003); inside the retire step, `L`'s request cells (104), its 4096
   PCID counter cells (20005) and its PCID allocator (20006, all gone with `L`
   after the step), its five 4K object pages and two 2M object heads (1000),
   its scheduler shards (10011), its 4K, 2M, and 1G caches (10012–10014), the
@@ -3276,8 +3330,8 @@ noninterference coverage of those reused steps.
 - Pre: `cpu_and_container_held` (R10), `index_valid(cpu_id)`, `cpu.state is Running`, `prog is None`,
   `thr.owning_prc == P`, `thr.state == RUNNING { cpu_id }`, `!C.being_killed`,
   `!P.being_killed`, `!thr.being_killed`; `Unlocked` for `P` and `T`;
-  `child_index < C.children.len()`, `D` present, and `!D.being_killed`. `C.zombie`
-  is not checked.
+  `child_index < C.children.len()`, `D` present, `Unlocked(D)`, and `!D.being_killed`.
+  `C.zombie` is not checked.
 - Effect: write-locks `P` and `T`; marks `D` (`being_killed`) and
   write-locks it; `prog = KillContainer { D, Walk }`. In K, `C` was taken in the
   first section with `wlock_own_container_and_end_step`, and `D` is taken with
@@ -3287,15 +3341,15 @@ noninterference coverage of those reused steps.
 **Walk** (stage `Walk`)
 
 - Mark child (`kill_container_mark_child_step`): pre `L.children`
-  non-empty; effect: marks and write-locks `L.children[0]` and records
+  non-empty and `Unlocked(L.children[0])`; effect: marks and write-locks `L.children[0]` and records
   `{ L.children[0], Walk }`. A child of the write-held `L` carries no other
   killer's mark (`container_kill_mark_wf`).
-- Mark root (`kill_container_mark_root_step`): pre `L.children` empty and
-  `L.owned_prcs` non-empty; effect: marks and write-locks
+- Mark root (`kill_container_mark_root_step`): pre `L.children` empty,
+  `L.owned_prcs` non-empty, and `Unlocked(L.root_prc)`; effect: marks and write-locks
   `R = L.root_prc` and records `Process { R, Walk }`. A root has no
   parent; its container carries the same mark (`process_kill_mark_wf`).
-- Cpus (`kill_container_mark_cpu_set_step`): pre `L.children` empty and
-  `L.owned_prcs` empty; effect: `CS(L)` becomes write-locked and
+- Cpus (`kill_container_mark_cpu_set_step`): pre `L.children` empty,
+  `L.owned_prcs` empty, and `Unlocked(CS(L))`; effect: `CS(L)` becomes write-locked and
   `cpu_set_killed`, and `prog = { L, Cpus }`. In K,
   `wlock_cpu_set_and_mark_kill` marks the set for the same killer
   (`cpu_set_kill_mark_wf`). By then `L` owns no thread
@@ -3367,9 +3421,9 @@ noninterference coverage of those reused steps.
 - Move page (`kill_container_move_page_step`, size 4K or 2M): one free page
   of `L`'s global pool moves to `C`'s global pool of the same size; its 4K
   pages (1 or 512) leave `L.owned_pgs` and join `C.owned_pgs`, and one
-  page of quota of that size moves from `L` to `C`. The step relation also
-  admits size 1G, which the code never takes: `L`'s 1G allocator holds no
-  page (the Pages stage proves it empty).
+  page of quota of that size moves from `L` to `C`. After the 4K and 2M pools,
+  the code moves each page of `L`'s 1G pool the same way, one step per page
+  (`kill_container_pages_move_1g`, size 1G).
 - Retire stage (`kill_container_start_retire_step`): pre `L.quota_4k`,
   `L.quota_2m`, and `L.quota_1g` all zero; effect: `prog = { L, Retire }`.
   In K the killer first sets `L`'s ghost flag `retire_ready`
@@ -3442,29 +3496,33 @@ Noninterference: the eleven kill_container steps (Enter, MarkChild,
 MarkRoot, RetireRoot, Cpus, MoveCpu, Pages, MovePage, RetireStage, Retire,
 Finish) have `StepLabel`s in `noninterference/src/theorem.rs` and are proved
 in `noninterference/src/ni_kill_container.rs` (run #33949, 145 verified, 0
-errors). Not covered: the §18 process kill steps (`kill_process_middle_step`)
-that the Process stage reuses. kill_process and thread_exit have their own
-`StepLabel`s, proved in `ni_kill_process.rs` and `ni_thread_exit.rs` (run
-#34469, before anchor DIDs). The anchor-DID migration (§15) removed
+errors, before the later changes). The §18 process kill steps that the Process
+stage reuses are covered by the `KillProcess*` labels: their precondition
+`kill_process_middle_step_pre` accepts a `KillContainer` progress in stage
+`Process`. kill_process and thread_exit have their own `StepLabel`s, proved in
+`ni_kill_process.rs`, `ni_kill_empty.rs` and `ni_thread_exit.rs` (run #34469,
+before anchor DIDs). The anchor-DID migration (§15) removed
 `KillProcessIommuFlush` and `ThreadExitIommuFlush`, kept the IOMMU leaf
 labels, and re-proved them (Batch 3, noninterference run #34165).
 
 Differences:
 
-1. Steps that acquire a U-visible object do not state `Unlocked` for it (R3,
-   R4): enter and mark child for the marked container, mark root for `R`,
-   and the cpus step for `CS(L)`, besides the §18 cases. The move-cpu step
-   does.
+1. The move-cpu step takes and releases `C`'s cpu set `CS(C)` inside its
+   section (`syscall_kill_container_cpus.rs`), and its pre does not state
+   `Unlocked(CS(C))`; `CS` is U-visible (R5), but the Non-U list above names it
+   (10010). The move-cpu step does state `Unlocked` for the moved cpu.
 2. The root retire step leaves the increase of `L.quota_4k` open
    (`quota_4k` only grows); the retire step states it exactly (+5 4K and +2
    2M to `C`). §18's retire step also leaves its increase open (3 or 5 in K).
-3. `kill_container_middle_step` admits a 1G move-page step that the code
-   never takes.
-4. The killer's wait for the acknowledgement of a cpu forced to idle is not
-   modeled as a lock (the §18 TODO).
+3. The killer's wait for the acknowledgement of a cpu forced to idle is not
+   modeled as a lock (§18, trusted primitives).
 
 
 ## 20. merge_2m — convert free physical blocks
+
+Status: implemented and verified (crate `veriflat_syscall_merge_2m`);
+noninterference label `Merge2m` (branch `proofs`). No review against §2 and no
+verification run number is recorded here.
 
 `merge_2m(n)` operates on the current thread's owning container. It rejects
 overflow in `512 * n` with `Error` and insufficient thread 4K quota with
@@ -3489,6 +3547,10 @@ entry state. Noninterference concerns labeled steps with their concrete
 converted counts, rather than deterministic output consistency from U alone.
 
 ## 21. split_2m — split free physical blocks
+
+Status: implemented and verified (crate `veriflat_syscall_split_2m`);
+noninterference label `Split2m` (branch `proofs`). No review against §2 and no
+verification run number is recorded here.
 
 `split_2m(n)` converts exactly `n` free 2M blocks owned by the current thread's
 container into 512 free 4K pages each. It rejects `n > usize::MAX / 512` with

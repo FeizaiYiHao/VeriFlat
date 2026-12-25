@@ -490,7 +490,8 @@ Do NOT use opaque on:
 
 The verified model treats the VT-d hardware through a few trusted
 (`external_body`) operations and boot checks; everything else about DIDs,
-anchors, and caches is proved. The anchor-DID items below come from
+anchors, and caches is proved ([TrustedBase.md](TrustedBase.md) lists these
+items with the rest of the trusted base). The anchor-DID items below come from
 Batch 3 (workspace run #34166, noninterference run #34165, monolith run
 #34167).
 
@@ -545,12 +546,15 @@ Batch 3 (workspace run #34166, noninterference run #34165, monolith run
 
 ## Open items
 
-- The `ipi_remote_running_to_idle_raw` IPI wait is `external_body`; TODO at
-  `src/cpu/atomic_pcid_cr3.rs:62` to model it as a virtual lock in the lock
-  order.
-- 2M/1G user mappings are not modeled; kill and thread_exit reclaim remove
-  only 4K leaves (`src/kernel/memory_management/process_emptied_tables_spec.rs:6`).
-- Demand paging: `PageFault { vaddr }` IPC payload TODO
-  (`src/proc/thread_def.rs:1004`).
-- `wlock`/`wunlock` on `PPtr<RwLock>` in `src/locks/locked_points_to.rs`
-  (lines 37–39, 60–62) are `external_body` raw-pointer glue (TCB).
+- The killer's spin-wait for the acknowledgement of
+  `ipi_remote_running_to_idle_raw` (`external_body`) is not modelled as a
+  virtual lock in the lock order ([SystemCalls.md](SystemCalls.md) §18);
+  `deadlockfree/src/lib.rs` (branch `proofs`) lists the acknowledgement as
+  trusted.
+- The `ds`/`es`/`fs`/`gs` selectors and the FS and user GS bases are not
+  modelled: the trap layer (trusted) makes them 0 at every return to ring 3
+  but an NMI's return, and the bases 0 from boot
+  ([TrustedBase.md](TrustedBase.md) §6.3; `src/proc/trap_frame_def.rs`).
+- [TrustedBase.md](TrustedBase.md) lists every trusted item, boot assumption,
+  and theorem hypothesis; [README.md](README.md#known-limitations) lists the
+  known limitations.
