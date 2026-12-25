@@ -3,18 +3,21 @@ use crate::*;
 use super::rebalance_pull::RebalanceResult;
 
 verus! {
-/// The result of `rebalance_pull` from the state at entry: an Idle cpu whose own shard is empty takes the
-/// live head of the lowest-numbered other nonempty shard of its container's scheduler; otherwise nothing moves.
-/// The victim's range and nonemptiness restate what `first_nonempty_shard` returns.
+/// The result of `rebalance_pull` from the state at entry: a cpu a killer marked is refused; an Idle cpu whose own shard is
+/// empty takes the live head of the lowest-numbered other nonempty shard of its container's scheduler, and is refused when
+/// that head is a marked thread; otherwise nothing moves. The victim's range and nonemptiness restate what
+/// `first_nonempty_shard` returns.
 pub open spec fn rebalance_pull_syscall_result(pre: KernelU, cpu_id: CpuId) -> RebalanceResult {
     let cpu = pre.cpu_arr.spec_index(cpu_id as int);
     let queues = pre.ctn_mp.spec_index(cpu.owning_ctn).run_queues;
     let victim_cpu_id = first_nonempty_shard(queues, 0, cpu_id);
     let victim_queue = queues.spec_index(victim_cpu_id->Some_0 as int);
-    if cpu.state is Idle && queues.spec_index(cpu_id as int).len() == 0 && victim_cpu_id is Some && index_valid(NUM_CPUS, victim_cpu_id->Some_0) && victim_queue.len() > 0
-        && !pre.thrd_mp.spec_index(victim_queue.spec_index(0)).being_killed {
-        RebalanceResult::Pulled { thrd_ptr: victim_queue.spec_index(0) }
-    } else { RebalanceResult::Nothing }
+    let ready = cpu.state is Idle && queues.spec_index(cpu_id as int).len() == 0 && victim_cpu_id is Some && index_valid(NUM_CPUS, victim_cpu_id->Some_0)
+        && victim_queue.len() > 0;
+    if cpu.being_killed { RebalanceResult::Refused }
+    else if ready && !pre.thrd_mp.spec_index(victim_queue.spec_index(0)).being_killed { RebalanceResult::Pulled { thrd_ptr: victim_queue.spec_index(0) } }
+    else if ready { RebalanceResult::Refused }
+    else { RebalanceResult::Nothing }
 }
 
 /// Moves the head of shard `victim_cpu_id` of `sched_ptr` to the tail of the empty shard `cpu_id` and retargets
@@ -119,19 +122,20 @@ pub(super) open spec fn cpu_set_orphan_victim(cpu_set: CpuSet, cursor: CpuId, ow
     match first_cpu_set_orphan(cpu_set, cursor as int, own) { Some(v) => Some(v), None => first_cpu_set_orphan(cpu_set, 0, own) }
 }
 
-/// The result of `rebalance_orphan_pull` from the state at entry: a live non-Off cpu of a container whose cpu set is
-/// unmarked takes the live head of the first orphan shard of its container's scheduler at or after `cursor`, wrapping
-/// around; otherwise nothing moves.
+/// The result of `rebalance_orphan_pull` from the state at entry: a cpu a killer marked is refused; a non-Off cpu of a
+/// container whose cpu set is unmarked takes the live head of the first orphan shard of its container's scheduler at or
+/// after `cursor`, wrapping around, and is refused when that head is a marked thread; otherwise nothing moves.
 pub open spec fn rebalance_orphan_pull_syscall_result(pre: KernelU, cpu_id: CpuId, cursor: CpuId) -> RebalanceResult {
     let cpu = pre.cpu_arr.spec_index(cpu_id as int);
     let container = pre.ctn_mp.spec_index(cpu.owning_ctn);
     let queues = container.run_queues;
     let victim_cpu_id = orphan_victim(pre, cpu.owning_ctn, cursor, cpu_id);
     let victim_queue = queues.spec_index(victim_cpu_id->Some_0 as int);
-    if !cpu.being_killed && !(cpu.state is Off) && !container.cpu_set_killed && victim_cpu_id is Some && victim_queue.len() > 0
-        && !pre.thrd_mp.spec_index(victim_queue.spec_index(0)).being_killed {
-        RebalanceResult::Pulled { thrd_ptr: victim_queue.spec_index(0) }
-    } else { RebalanceResult::Nothing }
+    let ready = !(cpu.state is Off) && !container.cpu_set_killed && victim_cpu_id is Some && victim_queue.len() > 0;
+    if cpu.being_killed { RebalanceResult::Refused }
+    else if ready && !pre.thrd_mp.spec_index(victim_queue.spec_index(0)).being_killed { RebalanceResult::Pulled { thrd_ptr: victim_queue.spec_index(0) } }
+    else if ready { RebalanceResult::Refused }
+    else { RebalanceResult::Nothing }
 }
 
 /// Moves the head of shard `victim_cpu_id` of `sched_ptr` to the tail of shard `cpu_id` and retargets that thread's scheduled

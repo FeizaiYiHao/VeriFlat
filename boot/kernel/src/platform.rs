@@ -263,15 +263,14 @@ pub extern "C" fn veriflat_send_ipi(target: usize) {
     }
 }
 
-/// Halts until an interrupt arrives. Called outside kernel steps, where interrupts are on, so a
-/// wake-up taken after the last step read this CPU's state but before the `hlt` would be slept
-/// through: the wake-up, running-to-idle, and timer handlers set `wake_seen`, every attempt to take
-/// this CPU's own lock clears it (`veriflat_disable_interrupts`), and the check runs with interrupts
-/// off. `sti; hlt` then halts atomically (an interrupt is held for one instruction after `sti`), so
-/// one arriving after the check still ends the `hlt`. A CPU that owes a running-to-idle
-/// acknowledgement never halts, whatever `wake_seen` says: a failed own-lock attempt may have
-/// cleared it after the IPI, and the sender waits for the idle loop's next iteration.
-#[unsafe(no_mangle)]
+/// Halts until an interrupt arrives. Called only by the trap layer, outside kernel steps, where interrupts are on: by
+/// the idle loop after an iteration in which every step looked and found nothing, and by the Off wait after an attempt
+/// that found the CPU still Off. Both clear `wake_seen` at the start of their iteration, before those steps read this
+/// CPU's state, so a wake-up taken after the reads but before the `hlt` would be slept through: the wake-up,
+/// running-to-idle, and timer handlers set `wake_seen`, and the check runs with interrupts off. `sti; hlt` then halts
+/// atomically (an interrupt is held for one instruction after `sti`), so one arriving after the check still ends the
+/// `hlt`. A CPU that owes a running-to-idle acknowledgement never halts: the sender waits for the idle loop's next
+/// iteration. No verified code calls it.
 pub extern "C" fn veriflat_halt_until_ipi() {
     unsafe {
         asm!("cli", options(nostack, preserves_flags));
@@ -286,12 +285,10 @@ pub extern "C" fn veriflat_halt_until_ipi() {
 /// Disables interrupts on this CPU. The verified kernel's own-CPU lock calls it right before each
 /// attempt to acquire the lock word, and re-enables interrupts when the attempt fails, so a CPU runs
 /// with interrupts off exactly while it holds its own CPU lock in a kernel step (model state InStep).
-/// No `nomem`: the `asm!` is a compiler barrier. It also clears `wake_seen`, on a failed attempt
-/// too: a granted step reads this CPU's state after every wake-up seen so far.
+/// No `nomem`: the `asm!` is a compiler barrier. Nothing else: the lock code does not touch the idle loop's state.
 #[unsafe(no_mangle)]
 pub extern "C" fn veriflat_disable_interrupts() {
     unsafe { asm!("cli", options(nostack, preserves_flags)) };
-    cpu::clear_wake_seen();
 }
 
 /// Enables interrupts on this CPU. The verified kernel's own-CPU lock calls it after the release

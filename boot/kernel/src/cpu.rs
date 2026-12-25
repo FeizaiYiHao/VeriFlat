@@ -153,9 +153,9 @@ pub struct Cpu {
     /// is set.
     pub running_to_idle_ack_owed: AtomicBool,
 
-    /// Set by the wake-up, running-to-idle, and timer handlers; cleared by every attempt to take this
-    /// CPU's own lock, failed ones too (`platform::veriflat_disable_interrupts`). `platform::veriflat_halt_until_ipi` skips
-    /// its `hlt` while it is set: an interrupt arrived after the last step read this CPU's state.
+    /// Set by the wake-up, running-to-idle, and timer handlers; cleared once at the start of every idle-loop iteration and
+    /// of every Off-wait attempt. `platform::veriflat_halt_until_ipi` skips its `hlt` while it is set: an interrupt
+    /// arrived after the current iteration's steps began to read this CPU's state. Trap-layer state only.
     pub wake_seen: AtomicBool,
 
     /// Remote flushes this CPU requested (`platform::veriflat_remote_flush_pcid`).
@@ -321,7 +321,7 @@ pub fn set_wake_seen() {
     get_current().wake_seen.store(true, Ordering::Relaxed);
 }
 
-/// Clears `wake_seen`. For `veriflat_disable_interrupts`, at every attempt to take this CPU's own lock.
+/// Clears `wake_seen`. For the idle loop and the Off wait, at the start of every iteration.
 pub fn clear_wake_seen() {
     get_current().wake_seen.store(false, Ordering::Relaxed);
 }

@@ -5,11 +5,13 @@ verus! {
 pub enum OnlineResumeResult {
     StillOff,
     Resumed,
+    /// The attempt could not look: the cpu carries a killer's mark.
+    Refused,
 }
 
-/// IPI entry of a cpu that halted after going Off: under its own lock it re-reads its state and releases the lock.
-/// While still Off it halts again; once `syscall_cpu_online` has published Idle it returns to the idle loop. A cpu a
-/// killer marked is not waited for: it halts again as if still Off. Neither outcome changes the cpu or is a U step.
+/// One non-blocking attempt of a cpu that went Off, run by the trap layer's Off wait between its halts: under its own
+/// lock it re-reads its state and releases the lock. `StillOff` while it is Off; `Resumed` once `syscall_cpu_online` has
+/// published Idle; `Refused` when a killer marked it, without looking. No outcome changes the cpu or is a U step.
 pub fn cpu_online_resume(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId) -> (ret: OnlineResumeResult)
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -32,7 +34,8 @@ pub fn cpu_online_resume(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCo
         final(steps).snapshot_k() == *final(krnl),
         final(steps).view() == old(steps).view(),
         kernel_k_to_kernel_u(*final(krnl)) == kernel_k_to_kernel_u(*old(krnl)),
-        ret is StillOff == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Off || old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()),
+        (ret is Refused) == old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
+        (ret is StillOff) == (!old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() && old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Off),
         forall|any_cpu_id: CpuId| #![trigger final(krnl).cpu_arr.spec_index(any_cpu_id)]
             index_valid(NUM_CPUS, any_cpu_id) ==> final(krnl).cpu_arr.spec_index(any_cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(any_cpu_id).view().view().view(),
 {
@@ -41,8 +44,7 @@ pub fn cpu_online_resume(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCo
     let cpu_lock_res = krnl.wlock_own_cpu(cpu_id, Tracked(&mut *lctx));
     if cpu_lock_res.is_none() {
         proof { no_locks_held_implies_all_objects_unlocked(&*krnl, &*lctx); enter_kernel_view_release_preserving_lock_alignments(&*krnl, lctx); }
-        halt_until_ipi(Tracked(&*lctx));
-        return OnlineResumeResult::StillOff;
+        return OnlineResumeResult::Refused;
     }
     let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
     let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
@@ -54,7 +56,6 @@ pub fn cpu_online_resume(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCo
         };
     }
     if let CpuState::Off = state {
-        halt_until_ipi(Tracked(&*lctx));
         return OnlineResumeResult::StillOff;
     }
     OnlineResumeResult::Resumed

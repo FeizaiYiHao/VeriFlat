@@ -3,19 +3,20 @@ use crate::*;
 use super::syscall_schedule::ScheduleResult;
 
 verus! {
-/// The result of `syscall_schedule` from the state at entry: a cpu a killer marked goes idle at once without a state
+/// The result of `syscall_schedule` from the state at entry: a cpu a killer marked is refused at once without a state
 /// change; a cpu whose running process and thread, if any, are alive switches to the live head of shard `cpu_id` of its container's
-/// scheduler and carries that thread's pending IPC result; otherwise an Idle cpu stays Idle and a running
-/// cpu continues.
+/// scheduler and carries that thread's pending IPC result; otherwise an Idle cpu whose shard's head is a marked thread is
+/// refused, an Idle cpu with an empty shard stays Idle, and a running cpu continues.
 pub open spec fn schedule_syscall_result(pre: KernelU, cpu_id: CpuId) -> ScheduleResult {
     let cpu = pre.cpu_arr.spec_index(cpu_id as int);
     let queue = pre.ctn_mp.spec_index(cpu.owning_ctn).run_queues.spec_index(cpu_id as int);
     let next_thrd_ptr = queue.spec_index(0);
-    if cpu.being_killed { ScheduleResult::Idle }
+    if cpu.being_killed { ScheduleResult::Refused }
     else if (cpu.current_prc is Some ==> !pre.prc_mp.spec_index(cpu.current_prc->Some_0).being_killed && !pre.thrd_mp.spec_index(cpu.current_thrd->Some_0).being_killed)
         && queue.len() > 0 && !pre.thrd_mp.spec_index(next_thrd_ptr).being_killed {
         ScheduleResult::Switched { thrd_ptr: next_thrd_ptr, syscall_return: pre.thrd_mp.spec_index(next_thrd_ptr).pending_ret }
-    } else if cpu.state is Idle { ScheduleResult::Idle }
+    } else if cpu.state is Idle && queue.len() > 0 && pre.thrd_mp.spec_index(next_thrd_ptr).being_killed { ScheduleResult::Refused }
+    else if cpu.state is Idle { ScheduleResult::Idle }
     else { ScheduleResult::Continue }
 }
 

@@ -13,9 +13,11 @@ pub(super) proof fn rebalance_pull_result_from_k(krnl: &KernelK, cpu_id: CpuId, 
             let victim_cpu_id = first_nonempty_shard(queues, 0, cpu_id);
             let head = queues[victim_cpu_id->Some_0 as int][0];
             let ready = c.state is Idle && queues[cpu_id as int].len() == 0 && victim_cpu_id is Some && index_valid(NUM_CPUS, victim_cpu_id->Some_0) && queues[victim_cpu_id->Some_0 as int].len() > 0;
+            let marked = krnl.cpu_arr.spec_index(cpu_id).view().being_killed();
             &&& c.state is Idle ==> krnl.ctn_mp.dom().contains(c.owning_ctn)
             &&& ready ==> krnl.thrd_mp.dom().contains(head)
-            &&& (ret is Pulled) == (ready && !krnl.thrd_mp.spec_index(head).being_killed())
+            &&& (ret is Pulled) == (!marked && ready && !krnl.thrd_mp.spec_index(head).being_killed())
+            &&& (ret is Refused) == (marked || (ready && krnl.thrd_mp.spec_index(head).being_killed()))
             &&& ret is Pulled ==> ret->Pulled_thrd_ptr == head
         },
     ensures
