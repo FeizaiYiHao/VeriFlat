@@ -264,6 +264,16 @@ pub open spec fn kernel_u_progress_only_running_wf(u: KernelU) -> bool {
         ==> u.thrd_mp[t].state is RUNNING && u.thrd_mp[t].lock_state == (LockStateU::WriteLocked { writer: u.thrd_mp[t].state->RUNNING_cpu_id })
 }
 
+/// A cpu inside a syscall that write-holds its own container holds it under a recorded owner.
+#[verifier::opaque]
+pub open spec fn kernel_u_own_container_owner_wf(u: KernelU) -> bool {
+    forall|x: CpuId| #![trigger u.cpu_arr[x as int]] index_valid(NUM_CPUS, x)
+        && u.cpu_arr[x as int].lock_state == (LockStateU::WriteLocked { writer: x })
+        && u.ctn_mp.dom().contains(u.cpu_arr[x as int].owning_ctn)
+        && u.ctn_mp[u.cpu_arr[x as int].owning_ctn].lock_state == (LockStateU::WriteLocked { writer: x })
+        ==> u.ctn_mp[u.cpu_arr[x as int].owning_ctn].write_owner is Some
+}
+
 /// A zombie thread waits for the killer that reclaims it: its container is marked when its process is the container's root
 /// process, of depth 0, and its process is marked otherwise.
 #[verifier::opaque]
@@ -323,6 +333,7 @@ pub open spec fn kernel_u_ownership_wf(u: KernelU) -> bool {
     &&& kernel_u_thread_caller_wf(u)
     &&& kernel_u_ipc_transit_wf(u)
     &&& kernel_u_progress_only_running_wf(u)
+    &&& kernel_u_own_container_owner_wf(u)
     &&& kernel_u_thread_zombie_wf(u)
     &&& kernel_u_io_leaf_wf(u)
     &&& kernel_u_container_root_wf(u)
@@ -400,6 +411,15 @@ pub proof fn kernel_wf_implies_u_ownership_wf(krnl: &KernelK)
     assert(kernel_u_thread_caller_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_thread_caller_wf); reveal(thread_caller_callee_wf); reveal(thread_objects_wf); };
     assert(kernel_u_ipc_transit_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_ipc_transit_wf); reveal(thread_objects_wf); reveal(thread_ipc_transit_wf); };
     assert(kernel_u_progress_only_running_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_progress_only_running_wf); reveal(thread_objects_wf); reveal(thread_syscall_progress_only_when_wlocked); };
+    assert(kernel_u_own_container_owner_wf(kernel_k_to_kernel_u(*krnl))) by {
+        let u = kernel_k_to_kernel_u(*krnl);
+        reveal(kernel_u_own_container_owner_wf);
+        assert forall|x: CpuId| #![trigger u.cpu_arr[x as int]] index_valid(NUM_CPUS, x)
+            && u.cpu_arr[x as int].lock_state == (LockStateU::WriteLocked { writer: x })
+            && u.ctn_mp.dom().contains(u.cpu_arr[x as int].owning_ctn)
+            && u.ctn_mp[u.cpu_arr[x as int].owning_ctn].lock_state == (LockStateU::WriteLocked { writer: x })
+            implies u.ctn_mp[u.cpu_arr[x as int].owning_ctn].write_owner is Some by { cpu_own_container_write_owner_wf_at(krnl.ctn_mp, krnl.cpu_arr, x); };
+    };
     assert(kernel_u_thread_zombie_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_thread_zombie_wf); reveal(thread_zombie_wf); reveal(process_thread_wf); };
     kernel_wf_implies_u_io_leaf_wf(krnl);
     assert(kernel_u_container_root_wf(kernel_k_to_kernel_u(*krnl))) by {
