@@ -254,7 +254,8 @@ impl WholePageTable {
         assert(post.lower.hidden_l1_tables_in_locked_windows()) by { reveal(WholePageTable::remove_l3_entry_eof_transition_framing); };
     }
 
-    /// EOF closure of `remove_l3_entry`: the big-lock half `higher.inv()`.
+    /// EOF closure of `remove_l3_entry`: the big-lock half `higher.inv()`. Revealing `user_only` with `wf_l4` gives `wf_l4`'s nested trigger the pre-state L4
+    /// entries in every solver order.
     proof fn remove_l3_entry_eof_higher(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, target_l2_p: PageMapPtr)
         requires
             pre.wf(),
@@ -266,7 +267,7 @@ impl WholePageTable {
             post.higher.inv(),
     {
         reveal(WholePageTable::remove_l3_entry_eof_transition_framing);
-        assert(post.higher.wf_l4()) by { reveal(PageTableHigher::wf_l4); };
+        assert(post.higher.wf_l4()) by { reveal(PageTableHigher::wf_l4); reveal(PageTableHigher::user_only); };
         assert(post.higher.wf_l3()) by { reveal(PageTableHigher::wf_l3); };
         assert(post.higher.disjoint_l4()) by { reveal(PageTableHigher::disjoint_l4); };
         assert(post.higher.disjoint_l3()) by { reveal(PageTableHigher::disjoint_l3); };
