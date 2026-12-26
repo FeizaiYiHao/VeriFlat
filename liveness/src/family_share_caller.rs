@@ -324,27 +324,32 @@ pub proof fn share_caller_step_implies_kill_frame(u: KernelU, u2: KernelU, l: St
     }
 }
 
-/// A pager family step keeps what the status of every other cpu reads beyond its own entry.
+/// A kill frame of a step of `d` that keeps the container map's domain keeps what the status of every other cpu reads beyond
+/// its own entry: `thread_kept` keeps every thread another cpu write-holds, `containers_kept` every kept container's root
+/// process.
+pub proof fn kill_frame_and_containers_dom_same_implies_holder_refs_kept(u: KernelU, u2: KernelU, d: CpuId)
+    requires kill_frame(u, u2, d), u2.ctn_mp.dom() == u.ctn_mp.dom(),
+    ensures holder_refs_kept(u, u2, d),
+{
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && u.thrd_mp[t].lock_state is WriteLocked
+        && u.thrd_mp[t].lock_state->WriteLocked_writer != d && !(u.thrd_mp[t].state is RUNNING)
+        implies u2.thrd_mp.dom().contains(t) && u2.thrd_mp[t].lock_state == u.thrd_mp[t].lock_state && u2.thrd_mp[t].owning_prc == u.thrd_mp[t].owning_prc
+            && u2.thrd_mp[t].state == u.thrd_mp[t].state && u2.thrd_mp[t].quota_4k == u.thrd_mp[t].quota_4k by {
+        assert(u2.thrd_mp.dom().contains(t) && thread_kept(u, u2, d, t));
+    };
+}
+
+/// A pager family step keeps what the status of every other cpu reads beyond its own entry: its kill frame keeps every
+/// thread another cpu write-holds, and it keeps every container.
 pub proof fn share_caller_step_implies_holder_refs_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d),
         labeled_step(l, u, u2, d),
     ensures holder_refs_kept(u, u2, d),
 {
-    reveal(kernel_u_cpu_ownership_wf);
     share_caller_step_implies_frame(u, u2, l, d);
-    share_caller_step_implies_caller_known(u, u2, l, d);
-    match l {
-        StepLabel::ShareCaller4kHold { source_range, target_range } => { reveal(share_caller_4k_hold_step_pre); reveal(share_caller_4k_hold_step); },
-        StepLabel::ShareCaller4kEnter { source_range, target_range, phase } => { reveal(share_caller_4k_enter_step_pre); reveal(share_caller_4k_enter_step); },
-        StepLabel::ShareCaller4kDowngrade => { reveal(share_caller_4k_downgrade_step_pre); reveal(share_caller_4k_downgrade_step); },
-        StepLabel::ShareCaller4kExit => { reveal(share_caller_4k_exit_step_pre); reveal(share_caller_4k_exit_step); },
-        StepLabel::ShareCaller4kRelease => { reveal(share_caller_4k_release_step_pre); reveal(share_caller_4k_release_step); },
-        StepLabel::Share4kDirectory => { reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at); },
-        StepLabel::Share4kLeaf => { reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at); },
-        _ => {},
-    }
-    if pager_sharer(u, d) { assert(sharer_holds_tables(u, d)); }
+    share_caller_step_implies_kill_frame(u, u2, l, d);
+    kill_frame_and_containers_dom_same_implies_holder_refs_kept(u, u2, d);
 }
 
 /// A step with a pager label touches no run queue and no cpu's running thread; it changes only locks of threads, and page
@@ -803,12 +808,12 @@ proof fn leaf_into_read_table_implies_other_op_vas_kept(u: KernelU, u2: KernelU,
     }
 }
 
-/// The enter, downgrade, and exit steps of a pager keep pagetable lock consistency and VA progress.
-proof fn share_caller_enter_exit_implies_locks_and_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+/// `share_caller_enter_exit_implies_locks_and_vas_kept` for the label `ShareCaller4kEnter`.
+proof fn share_caller_4k_enter_step_implies_locks_and_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), share_callers_hold(u),
         share_caller_step(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
-        l is ShareCaller4kEnter || l is ShareCaller4kDowngrade || l is ShareCaller4kExit,
+        l is ShareCaller4kEnter,
     ensures
         pagetable_locks_consistent(u2), table_ops_vas(u2),
         forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
@@ -829,39 +834,26 @@ proof fn share_caller_enter_exit_implies_locks_and_vas_kept(u: KernelU, u2: Kern
         assert(sharer_holds_tables(u, d) && sharer_vas(u, d));
         assert(table_proc(u, d) == p0 && sharer_child(u, d) == Some(p1));
     }
-    match l {
-        StepLabel::ShareCaller4kEnter { source_range, target_range, phase } => {
-            reveal(share_caller_4k_enter_step_pre); reveal(share_caller_4k_enter_step); reveal(share_caller_4k_check_result);
-            assert(p0 != p1);
-            assert(table_proc(u2, d) == p0 && sharer_child(u2, d) == Some(p1));
-            assert(table_range(u2, d) == source_range && sharer_target_range(u2, d) == target_range);
-            assert(downgrader_fill_ok(u2, d));
-            pager_enter_implies_locks_consistent_kept(u, u2, d, p0, p1, source_range, target_range, phase is Fill);
-            let st = u.prc_mp[p0].pt->Some_0;
-            let tt = u.prc_mp[p1].pt->Some_0;
-            assert forall|k: int| #![trigger source_range.view()[k]] 0 <= k < source_range.len implies table_mapping(u2, d).dom().contains(source_range.view()[k]) by {
-                assert(st.mapping_4k.dom().contains(source_range.view()[k]));
-            };
-            assert forall|k: int| #![trigger target_range.view()[k]] 0 <= k < source_range.len
-                implies !u2.prc_mp[p1].pt->Some_0.mapping_4k.dom().contains(target_range.view()[k]) by {
-                assert(!tt.mapping_4k.dom().contains(target_range.view()[k]));
-            };
-            assert(sharer_vas(u2, d));
-            table_mappings_same_implies_vas_kept(u, u2, d);
-        },
-        StepLabel::ShareCaller4kDowngrade => {
-            reveal(share_caller_4k_downgrade_step_pre); reveal(share_caller_4k_downgrade_step);
-            assert(downgrader_fill_ok(u2, d));
-            pager_downgrade_implies_locks_consistent_kept(u, u2, d, p1);
-            table_mappings_same_implies_vas_kept(u, u2, d);
-        },
-        StepLabel::ShareCaller4kExit => {
-            reveal(share_caller_4k_exit_step_pre); reveal(share_caller_4k_exit_step);
-            pager_exit_implies_locks_consistent_kept(u, u2, d, p0, p1);
-            table_mappings_same_implies_vas_kept(u, u2, d);
-        },
-        _ => {},
-    }
+    reveal(share_caller_4k_enter_step_pre); reveal(share_caller_4k_enter_step); reveal(share_caller_4k_check_result);
+    let source_range = l->ShareCaller4kEnter_source_range;
+    let target_range = l->ShareCaller4kEnter_target_range;
+    let phase = l->ShareCaller4kEnter_phase;
+    assert(p0 != p1);
+    assert(table_proc(u2, d) == p0 && sharer_child(u2, d) == Some(p1));
+    assert(table_range(u2, d) == source_range && sharer_target_range(u2, d) == target_range);
+    assert(downgrader_fill_ok(u2, d));
+    pager_enter_implies_locks_consistent_kept(u, u2, d, p0, p1, source_range, target_range, phase is Fill);
+    let st = u.prc_mp[p0].pt->Some_0;
+    let tt = u.prc_mp[p1].pt->Some_0;
+    assert forall|k: int| #![trigger source_range.view()[k]] 0 <= k < source_range.len implies table_mapping(u2, d).dom().contains(source_range.view()[k]) by {
+        assert(st.mapping_4k.dom().contains(source_range.view()[k]));
+    };
+    assert forall|k: int| #![trigger target_range.view()[k]] 0 <= k < source_range.len
+        implies !u2.prc_mp[p1].pt->Some_0.mapping_4k.dom().contains(target_range.view()[k]) by {
+        assert(!tt.mapping_4k.dom().contains(target_range.view()[k]));
+    };
+    assert(sharer_vas(u2, d));
+    table_mappings_same_implies_vas_kept(u, u2, d);
     assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
         implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
         assert(table_view(u2, p).0 == table_present(u2, p));
@@ -870,6 +862,97 @@ proof fn share_caller_enter_exit_implies_locks_and_vas_kept(u: KernelU, u2: Kern
         implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it by {};
 }
 
+/// `share_caller_enter_exit_implies_locks_and_vas_kept` for the label `ShareCaller4kDowngrade`.
+proof fn share_caller_4k_downgrade_step_implies_locks_and_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), share_callers_hold(u),
+        share_caller_step(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
+        l is ShareCaller4kDowngrade,
+    ensures
+        pagetable_locks_consistent(u2), table_ops_vas(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
+            ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+        forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) ==> u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it,
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_thread_caller_wf);
+    share_caller_step_implies_frame(u, u2, l, d);
+    share_caller_step_implies_caller_known(u, u2, l, d);
+    share_caller_step_implies_holder_refs_kept(u, u2, l, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
+    let tp = u.cpu_arr[d as int].current_thrd->Some_0;
+    let f = cur_thread(u, d).caller->Some_0;
+    let p0 = cur_thread(u, d).owning_prc;
+    let p1 = u.thrd_mp[f].owning_prc;
+    assert(u.thrd_mp.dom().contains(tp) && u.thrd_mp.dom().contains(f));
+    if pager_sharer(u, d) {
+        assert(sharer_holds_tables(u, d) && sharer_vas(u, d));
+        assert(table_proc(u, d) == p0 && sharer_child(u, d) == Some(p1));
+    }
+    reveal(share_caller_4k_downgrade_step_pre); reveal(share_caller_4k_downgrade_step);
+    assert(downgrader_fill_ok(u2, d));
+    pager_downgrade_implies_locks_consistent_kept(u, u2, d, p1);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
+        implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p)
+        implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it by {};
+}
+
+/// `share_caller_enter_exit_implies_locks_and_vas_kept` for the label `ShareCaller4kExit`.
+proof fn share_caller_4k_exit_step_implies_locks_and_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), share_callers_hold(u),
+        share_caller_step(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
+        l is ShareCaller4kExit,
+    ensures
+        pagetable_locks_consistent(u2), table_ops_vas(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
+            ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+        forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) ==> u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it,
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_thread_caller_wf);
+    share_caller_step_implies_frame(u, u2, l, d);
+    share_caller_step_implies_caller_known(u, u2, l, d);
+    share_caller_step_implies_holder_refs_kept(u, u2, l, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
+    let tp = u.cpu_arr[d as int].current_thrd->Some_0;
+    let f = cur_thread(u, d).caller->Some_0;
+    let p0 = cur_thread(u, d).owning_prc;
+    let p1 = u.thrd_mp[f].owning_prc;
+    assert(u.thrd_mp.dom().contains(tp) && u.thrd_mp.dom().contains(f));
+    if pager_sharer(u, d) {
+        assert(sharer_holds_tables(u, d) && sharer_vas(u, d));
+        assert(table_proc(u, d) == p0 && sharer_child(u, d) == Some(p1));
+    }
+    reveal(share_caller_4k_exit_step_pre); reveal(share_caller_4k_exit_step);
+    pager_exit_implies_locks_consistent_kept(u, u2, d, p0, p1);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
+        implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p)
+        implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it by {};
+}
+
+/// The enter, downgrade, and exit steps of a pager keep pagetable lock consistency and VA progress. One label at a time.
+proof fn share_caller_enter_exit_implies_locks_and_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), share_callers_hold(u),
+        share_caller_step(u, l, d), share_directory_room(u, u2, l, d), labeled_step(l, u, u2, d),
+        l is ShareCaller4kEnter || l is ShareCaller4kDowngrade || l is ShareCaller4kExit,
+    ensures
+        pagetable_locks_consistent(u2), table_ops_vas(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
+            ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+        forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) ==> u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it,
+{
+    if l is ShareCaller4kEnter { share_caller_4k_enter_step_implies_locks_and_vas_kept(u, u2, l, d); }
+    else if l is ShareCaller4kDowngrade { share_caller_4k_downgrade_step_implies_locks_and_vas_kept(u, u2, l, d); }
+    else { share_caller_4k_exit_step_implies_locks_and_vas_kept(u, u2, l, d); }
+}
 /// The directory and leaf steps of a pager keep pagetable lock consistency and VA progress.
 proof fn share_caller_share_steps_implies_locks_and_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires

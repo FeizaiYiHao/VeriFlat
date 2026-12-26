@@ -274,6 +274,7 @@ pub proof fn kernel_inv_implies_iommu_cached_directory_entry_names_table_page_at
     let cache = k.iommu_tlb.structure_cache(did);
     iommu_structure_cache_wf_at(k.iommu_tlb, irt, k.it_mp, it, did);
     if !cache.is_empty() {
+        assert(pci_bdf_valid(anchor.0, anchor.1, anchor.2)) by (nonlinear_arith) requires vtd_domain_id_valid(did), anchor == pci_bdf_of_did(did);
         irt.wf_context_entry_at(anchor.0, anchor.1, anchor.2); process_iommu_root_table_wf_function_at(irt, k.prc_mp, k.it_mp, anchor.0, anchor.1, anchor.2);
         iommu_table_objects_wf_at(k.it_mp, it);
         if cache.l4_entries.dom().contains(l4i) {

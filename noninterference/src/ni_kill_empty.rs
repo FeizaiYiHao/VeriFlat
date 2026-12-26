@@ -613,6 +613,54 @@ proof fn kill_process_waiting_victim_held_view_outside_domain(u: KernelU, cpu_id
     ensures domain_view(kill_process_waiting_victim_held(u, cpu_id), b) =~~= domain_view(u, b),
 { kill_process_victim_and_caller_in_killer_domain(u, cpu_id, a); }
 
+/// Write-locking the kill's waiting first thread keeps the endpoint ownership facts.
+proof fn kill_process_waiting_victim_held_implies_endpoint_ownership_wf(u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires kernel_u_ownership_wf(u), u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b), kill_process_middle_step_pre(u, cpu_id), kill_process_target_has_thread(u, cpu_id),
+    ensures kernel_u_endpoint_ownership_wf(kill_process_waiting_victim_held(u, cpu_id)),
+{
+    let h = kill_process_waiting_victim_held(u, cpu_id);
+    kill_process_victim_and_caller_in_killer_domain(u, cpu_id, b); reveal(kernel_u_endpoint_ownership_wf);
+    assert(h.thrd_mp.dom() =~= u.thrd_mp.dom());
+    assert forall|t: RwLockThreadPtr| #![trigger h.thrd_mp[t]] h.thrd_mp[t].edp_descriptors == u.thrd_mp[t].edp_descriptors
+        && h.thrd_mp[t].state == u.thrd_mp[t].state && h.thrd_mp[t].blocking_edp_ptr == u.thrd_mp[t].blocking_edp_ptr by {};
+}
+
+/// `kill_process_endpoint_released_implies_no_other_holder` for a release by the kill's waiting first thread, from the state with
+/// that thread write-locked.
+proof fn kill_process_waiting_victim_endpoint_released_implies_no_other_holder(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr, thrd_ptr: RwLockThreadPtr,
+    index: int)
+    requires
+        kernel_u_ownership_wf(u), u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b), kill_process_middle_step_pre(u, cpu_id), kill_process_target_has_thread(u, cpu_id),
+        kernel_u_endpoint_released(kill_process_waiting_victim_held(u, cpu_id), n, thrd_ptr, index), 0 <= index < MAX_NUM_ENDPOINT_DESCRIPTORS,
+    ensures ({
+        let h = kill_process_waiting_victim_held(u, cpu_id);
+        forall|t: RwLockThreadPtr, i: int| #![trigger h.thrd_mp[t].edp_descriptors[i]]
+            h.thrd_mp.dom().contains(t) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS && (t != thrd_ptr || i != index)
+            ==> h.thrd_mp[t].edp_descriptors[i] != h.thrd_mp[thrd_ptr].edp_descriptors[index]
+    }),
+{
+    kill_process_waiting_victim_held_implies_endpoint_ownership_wf(u, cpu_id, b);
+    kill_process_endpoint_released_implies_no_other_holder(kill_process_waiting_victim_held(u, cpu_id), n, thrd_ptr, index);
+}
+
+/// `kill_process_endpoint_released_to_killer_implies_no_other_holder` for a release by the kill's waiting first thread, from the state
+/// with that thread write-locked.
+proof fn kill_process_waiting_victim_endpoint_released_to_killer_implies_no_other_holder(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr,
+    thrd_ptr: RwLockThreadPtr, index: int)
+    requires
+        kernel_u_ownership_wf(u), u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b), kill_process_middle_step_pre(u, cpu_id), kill_process_target_has_thread(u, cpu_id),
+        kernel_u_endpoint_released_refunding_killer_process(kill_process_waiting_victim_held(u, cpu_id), n, thrd_ptr, index, cpu_id), 0 <= index < MAX_NUM_ENDPOINT_DESCRIPTORS,
+    ensures ({
+        let h = kill_process_waiting_victim_held(u, cpu_id);
+        forall|t: RwLockThreadPtr, i: int| #![trigger h.thrd_mp[t].edp_descriptors[i]]
+            h.thrd_mp.dom().contains(t) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS && (t != thrd_ptr || i != index)
+            ==> h.thrd_mp[t].edp_descriptors[i] != h.thrd_mp[thrd_ptr].edp_descriptors[index]
+    }),
+{
+    kill_process_waiting_victim_held_implies_endpoint_ownership_wf(u, cpu_id, b);
+    kill_process_endpoint_released_to_killer_implies_no_other_holder(kill_process_waiting_victim_held(u, cpu_id), n, thrd_ptr, index, cpu_id);
+}
+
 /// The descriptor step of the kill's waiting first thread changes, from the state with that thread write-locked, only that thread.
 proof fn kill_process_waiting_victim_descriptor_changed_threads(u: KernelU, n: KernelU, cpu_id: CpuId)
     requires
@@ -755,14 +803,14 @@ pub proof fn kill_process_waiting_endpoint_released_to_killer_step_iso(old_u: Ke
     ensures isolated(new_u, a, b),
 {
     let h = kill_process_waiting_victim_held(old_u, cpu_id);
-    reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); reveal(kernel_u_endpoint_released_refunding_killer_process); reveal(kernel_u_object_page_owner_wf); reveal(kernel_u_endpoint_ownership_wf);
+    reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); reveal(kernel_u_endpoint_released_refunding_killer_process);
     let changed = h.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != h.thrd_mp[t]);
     assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies isolated(new_u, a, b) by {
         let thread = h.thrd_mp[t];
         let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
-        assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies memory_iso(new_u, a, b) by {
-            process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
-            memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+        assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies isolated(new_u, a, b) by {
+            assert(new_u.thrd_mp.dom() =~= old_u.thrd_mp.dom() && new_u.ctn_mp.dom() =~= old_u.ctn_mp.dom() && new_u.prc_mp.dom() =~= old_u.prc_mp.dom());
+            thread_exit_holders_shrunk_implies_isolated_preserved(old_u, new_u, a, b);
         };
         if !isolated(new_u, a, b) { assert(dropped =~= Set::<int>::empty()); }
     };
@@ -843,7 +891,7 @@ pub proof fn kill_process_waiting_endpoint_released_step_implies_domain_view_is_
         kill_process_waiting_victim_held_view_in_domain(u, cpu_id, b); kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b);
         kill_process_waiting_victim_descriptor_changed_threads(u, n, cpu_id);
         reveal(kernel_u_killed_thread_last_descriptor_released); kill_process_descriptor_release_implies_least_thread_and_descriptor_taken(kill_process_waiting_victim_held(u, cpu_id), n, cpu_id);
-        kill_process_endpoint_released_implies_no_other_holder(kill_process_waiting_victim_held(u, cpu_id), n, choice->Reclaim_0, choice->Reclaim_1);
+        kill_process_waiting_victim_endpoint_released_implies_no_other_holder(u, n, cpu_id, b, choice->Reclaim_0, choice->Reclaim_1);
         reveal(kernel_u_endpoint_released);
     };
 }
@@ -896,7 +944,7 @@ pub proof fn kill_process_waiting_endpoint_released_to_killer_step_implies_domai
         kill_process_waiting_victim_descriptor_changed_threads(u, n, cpu_id);
         reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process);
         kill_process_descriptor_release_implies_least_thread_and_descriptor_taken(kill_process_waiting_victim_held(u, cpu_id), n, cpu_id);
-        kill_process_endpoint_released_to_killer_implies_no_other_holder(kill_process_waiting_victim_held(u, cpu_id), n, choice->Reclaim_0, choice->Reclaim_1, cpu_id);
+        kill_process_waiting_victim_endpoint_released_to_killer_implies_no_other_holder(u, n, cpu_id, b, choice->Reclaim_0, choice->Reclaim_1);
         kill_process_step_pre_implies_killer_process_in_domain(u, cpu_id, b);
         reveal(kernel_u_endpoint_released_refunding_killer_process);
     };

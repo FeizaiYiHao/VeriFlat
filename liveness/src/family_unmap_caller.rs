@@ -108,31 +108,141 @@ pub proof fn unmap_caller_step_implies_frame(u: KernelU, u2: KernelU, l: StepLab
     assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by { assert(u2.cpu_arr[x as int] == u.cpu_arr[x as int]); };
 }
 
-/// An `unmap_caller_4k` step keeps the kill frame, the caller's table by `caller_table_changed`: it changes its own cpu and thread, the
-/// lock of its caller, which it takes unlocked and releases, the page table of the caller's process, and the quotas and cpu
-/// set of containers.
-pub proof fn unmap_caller_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), unmap_callers_hold(u), unmap_caller_label(l), labeled_step(l, u, u2, d),
-    ensures kill_frame(u, u2, d),
+/// The facts every `unmap_caller_4k` step starts from about its frame and, inside the call, its caller and table hold.
+proof fn unmap_caller_step_implies_start(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), pagetable_locks_consistent(u), unmap_callers_hold(u), unmap_caller_label(l), labeled_step(l, u, u2, d),
+    ensures
+        others_kept(u, u2, d), others_slices_same(u, u2, d), op_in_step_kept(u, u2, d), object_locks_same(u, u2),
+        cpu_outside(u, d) || in_unmap_caller(u, d), cpu_outside(u2, d) || in_unmap_caller(u2, d), !(cpu_outside(u, d) && cpu_outside(u2, d)),
+        !in_new_endpoint(u2, d), !in_new_thread(u2, d), !in_new_process(u2, d), !in_exit(u2, d), !in_kill(u, d), !in_kill(u2, d),
+        !table_sharer(u, d), !table_sharer(u2, d), !table_killer(u, d), !table_killer(u2, d),
+        in_unmap_caller(u, d) ==> unmap_caller_holds(u, d) && table_op(u, d) && table_op_holds_locks(u, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
     unmap_caller_step_implies_frame(u, u2, l, d);
     assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
     if in_unmap_caller(u, d) { assert(unmap_caller_holds(u, d)); assert(table_op(u, d)); assert(table_op_holds_locks(u, d)); }
-    match l {
-        StepLabel::UnmapCaller4kEnter { range } => { reveal(unmap_caller_4k_enter_step_pre); reveal(unmap_caller_4k_enter_step); },
-        StepLabel::UnmapCaller4kLeaf => { reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_leaf_step); },
-        StepLabel::UnmapCaller4kTlbFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
-        StepLabel::UnmapCaller4kTlbVaFlush => { reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_va_flush_step); },
-        StepLabel::UnmapCaller4kFlushed => { reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_record_flush_step); },
-        StepLabel::UnmapCaller4kRefund => { reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased); },
-        StepLabel::UnmapCaller4kExit => { reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_caller_4k_exit_step); },
-        _ => {},
-    }
+}
+
+/// `unmap_caller_step_implies_kill_frame` for the label `UnmapCaller4kEnter`.
+proof fn unmap_caller_4k_enter_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), unmap_callers_hold(u), l is UnmapCaller4kEnter, labeled_step(l, u, u2, d),
+    ensures kill_frame(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    unmap_caller_step_implies_start(u, u2, l, d);
+    reveal(unmap_caller_4k_enter_step_pre); reveal(unmap_caller_4k_enter_step);
     assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
         if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
     };
     assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
+}
+
+/// `unmap_caller_step_implies_kill_frame` for the label `UnmapCaller4kLeaf`.
+proof fn unmap_caller_4k_leaf_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), unmap_callers_hold(u), l is UnmapCaller4kLeaf, labeled_step(l, u, u2, d),
+    ensures kill_frame(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    unmap_caller_step_implies_start(u, u2, l, d);
+    reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_leaf_step);
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
+}
+
+/// `unmap_caller_step_implies_kill_frame` for the label `UnmapCaller4kTlbFlush`.
+proof fn unmap_caller_4k_tlb_flush_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), unmap_callers_hold(u), l is UnmapCaller4kTlbFlush, labeled_step(l, u, u2, d),
+    ensures kill_frame(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    unmap_caller_step_implies_start(u, u2, l, d);
+    reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
+}
+
+/// `unmap_caller_step_implies_kill_frame` for the label `UnmapCaller4kTlbVaFlush`.
+proof fn unmap_caller_4k_tlb_va_flush_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), unmap_callers_hold(u), l is UnmapCaller4kTlbVaFlush, labeled_step(l, u, u2, d),
+    ensures kill_frame(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    unmap_caller_step_implies_start(u, u2, l, d);
+    reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_va_flush_step);
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
+}
+
+/// `unmap_caller_step_implies_kill_frame` for the label `UnmapCaller4kFlushed`.
+proof fn unmap_caller_4k_flushed_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), unmap_callers_hold(u), l is UnmapCaller4kFlushed, labeled_step(l, u, u2, d),
+    ensures kill_frame(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    unmap_caller_step_implies_start(u, u2, l, d);
+    reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_record_flush_step);
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
+}
+
+/// `unmap_caller_step_implies_kill_frame` for the label `UnmapCaller4kRefund`.
+proof fn unmap_caller_4k_refund_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), unmap_callers_hold(u), l is UnmapCaller4kRefund, labeled_step(l, u, u2, d),
+    ensures kill_frame(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    unmap_caller_step_implies_start(u, u2, l, d);
+    reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
+}
+
+/// `unmap_caller_step_implies_kill_frame` for the label `UnmapCaller4kExit`.
+proof fn unmap_caller_4k_exit_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), unmap_callers_hold(u), l is UnmapCaller4kExit, labeled_step(l, u, u2, d),
+    ensures kill_frame(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    unmap_caller_step_implies_start(u, u2, l, d);
+    reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_caller_4k_exit_step);
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
+}
+
+/// An `unmap_caller_4k` step keeps the kill frame, the caller's table by `caller_table_changed`: it changes its own cpu and thread, the
+/// lock of its caller, which it takes unlocked and releases, the page table of the caller's process, and the quotas and cpu
+/// set of containers. One label at a time.
+pub proof fn unmap_caller_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), unmap_callers_hold(u), unmap_caller_label(l), labeled_step(l, u, u2, d),
+    ensures kill_frame(u, u2, d),
+{
+    if l is UnmapCaller4kEnter { unmap_caller_4k_enter_step_implies_kill_frame(u, u2, l, d); }
+    else if l is UnmapCaller4kLeaf { unmap_caller_4k_leaf_step_implies_kill_frame(u, u2, l, d); }
+    else if l is UnmapCaller4kTlbFlush { unmap_caller_4k_tlb_flush_step_implies_kill_frame(u, u2, l, d); }
+    else if l is UnmapCaller4kTlbVaFlush { unmap_caller_4k_tlb_va_flush_step_implies_kill_frame(u, u2, l, d); }
+    else if l is UnmapCaller4kFlushed { unmap_caller_4k_flushed_step_implies_kill_frame(u, u2, l, d); }
+    else if l is UnmapCaller4kRefund { unmap_caller_4k_refund_step_implies_kill_frame(u, u2, l, d); }
+    else { unmap_caller_4k_exit_step_implies_kill_frame(u, u2, l, d); }
 }
 
 /// An `unmap_caller_4k` step keeps what the status of every other cpu reads beyond its own entry: the threads other cpus
@@ -331,14 +441,15 @@ proof fn unmap_caller_leaf_implies_others_vas_kept(u: KernelU, u2: KernelU, d: C
     };
 }
 
-/// An `unmap_caller_4k` step keeps pagetable lock consistency, the VA progress of every cpu inside, both fill quotas, and
-/// every IOMMU table: enter and exit take and drop a read hold and the windows of the range in the caller's table, the leaf
-/// clears a page whose window `d` holds, and the other steps keep every table.
-pub proof fn unmap_caller_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), unmap_caller_label(l),
-        labeled_step(l, u, u2, d),
-    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
+/// The facts every `unmap_caller_4k` step starts from for the table invariants: its frame, every other cpu unchanged, and
+/// `d`'s table op status.
+proof fn unmap_caller_step_implies_table_start(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), unmap_caller_label(l), labeled_step(l, u, u2, d),
+    ensures
+        others_kept(u, u2, d), others_slices_same(u, u2, d), op_in_step_kept(u, u2, d), object_locks_same(u, u2), others_unchanged(u, u2, d),
+        cpu_outside(u, d) || in_unmap_caller(u, d), cpu_outside(u2, d) || in_unmap_caller(u2, d), !(cpu_outside(u, d) && cpu_outside(u2, d)),
+        !in_kill(u, d), !in_kill(u2, d), !table_sharer(u, d), !table_sharer(u2, d), !table_killer(u, d), !table_killer(u2, d),
+        table_op(u, d) ==> table_op_holds_locks(u, d) && table_op_shape(u, d) && table_op_vas(u, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
     unmap_caller_step_implies_frame(u, u2, l, d);
@@ -346,57 +457,26 @@ pub proof fn unmap_caller_step_implies_table_invariants_kept(u: KernelU, u2: Ker
     cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
     assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
     if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && table_op_vas(u, d)); }
+}
+
+/// `unmap_caller_step_implies_table_invariants_kept` for the label `UnmapCaller4kEnter`.
+proof fn unmap_caller_4k_enter_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), l is UnmapCaller4kEnter,
+        labeled_step(l, u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    unmap_caller_step_implies_table_start(u, u2, l, d);
     let q = u.thrd_mp[cur_thread(u, d).caller->Some_0].owning_prc;
-    match l {
-        StepLabel::UnmapCaller4kEnter { range } => {
-            reveal(unmap_caller_4k_enter_step_pre); reveal(unmap_caller_4k_enter_step);
-            let pt = table_pagetable(u2, d);
-            assert forall|k: int| #![trigger range.view()[k]] 0 <= k < range.len implies pt.mapping_4k.dom().contains(range.view()[k]) && !pt.mapping_4k[range.view()[k]].is_io by {
-                assert(u.prc_mp[q].pt->Some_0.mapping_4k.dom().contains(range.view()[k]));
-            };
-            table_enter_implies_locks_consistent_kept(u, u2, d, q, range, false);
-            table_mappings_same_implies_vas_kept(u, u2, d);
-        },
-        StepLabel::UnmapCaller4kLeaf => {
-            reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_leaf_step);
-            let prog = table_progress(u, d);
-            let r = prog->UnmapCaller4k_range;
-            let m = prog->UnmapCaller4k_unmapped as int;
-            assert forall|k: int| #![trigger r.view()[k]] m + 1 <= k < r.len
-                implies table_mapping(u2, d).dom().contains(r.view()[k]) && !table_mapping(u2, d)[r.view()[k]].is_io by {
-                assert(r.view()[k] != r.view()[m]);
-                assert(table_mapping(u, d).dom().contains(r.view()[k]));
-            };
-            table_views_same_implies_locks_consistent_kept(u, u2, d);
-            unmap_caller_leaf_implies_others_vas_kept(u, u2, d, r.view()[m]);
-        },
-        StepLabel::UnmapCaller4kTlbFlush => {
-            reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
-            table_views_same_implies_locks_consistent_kept(u, u2, d);
-            table_mappings_same_implies_vas_kept(u, u2, d);
-        },
-        StepLabel::UnmapCaller4kTlbVaFlush => {
-            reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_va_flush_step);
-            table_views_same_implies_locks_consistent_kept(u, u2, d);
-            table_mappings_same_implies_vas_kept(u, u2, d);
-        },
-        StepLabel::UnmapCaller4kFlushed => {
-            reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_record_flush_step);
-            table_views_same_implies_locks_consistent_kept(u, u2, d);
-            table_mappings_same_implies_vas_kept(u, u2, d);
-        },
-        StepLabel::UnmapCaller4kRefund => {
-            reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
-            table_views_same_implies_locks_consistent_kept(u, u2, d);
-            table_mappings_same_implies_vas_kept(u, u2, d);
-        },
-        StepLabel::UnmapCaller4kExit => {
-            reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_caller_4k_exit_step);
-            table_exit_implies_locks_consistent_kept(u, u2, d, q);
-            table_mappings_same_implies_vas_kept(u, u2, d);
-        },
-        _ => {},
-    }
+    reveal(unmap_caller_4k_enter_step_pre); reveal(unmap_caller_4k_enter_step);
+    let range = l->UnmapCaller4kEnter_range;
+    let pt = table_pagetable(u2, d);
+    assert forall|k: int| #![trigger range.view()[k]] 0 <= k < range.len implies pt.mapping_4k.dom().contains(range.view()[k]) && !pt.mapping_4k[range.view()[k]].is_io by {
+        assert(u.prc_mp[q].pt->Some_0.mapping_4k.dom().contains(range.view()[k]));
+    };
+    table_enter_implies_locks_consistent_kept(u, u2, d, q, range, false);
+    table_mappings_same_implies_vas_kept(u, u2, d);
     assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
         implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
         assert(table_view(u2, p).0 == table_present(u2, p));
@@ -404,6 +484,149 @@ pub proof fn unmap_caller_step_implies_table_invariants_kept(u: KernelU, u2: Ker
     windows_grown_implies_fill_quotas_kept(u, u2, d);
     assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p)
         implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it by {};
+}
+
+/// `unmap_caller_step_implies_table_invariants_kept` for the label `UnmapCaller4kLeaf`.
+proof fn unmap_caller_4k_leaf_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), l is UnmapCaller4kLeaf,
+        labeled_step(l, u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    unmap_caller_step_implies_table_start(u, u2, l, d);
+    reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_leaf_step);
+    let prog = table_progress(u, d);
+    let r = prog->UnmapCaller4k_range;
+    let m = prog->UnmapCaller4k_unmapped as int;
+    assert forall|k: int| #![trigger r.view()[k]] m + 1 <= k < r.len
+        implies table_mapping(u2, d).dom().contains(r.view()[k]) && !table_mapping(u2, d)[r.view()[k]].is_io by {
+        assert(r.view()[k] != r.view()[m]);
+        assert(table_mapping(u, d).dom().contains(r.view()[k]));
+    };
+    table_views_same_implies_locks_consistent_kept(u, u2, d);
+    unmap_caller_leaf_implies_others_vas_kept(u, u2, d, r.view()[m]);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
+        implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+    windows_grown_implies_fill_quotas_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p)
+        implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it by {};
+}
+
+/// The table invariants after a step of `d` that keeps every other cpu, `d`'s status, every table view, every mapping, and
+/// every IOMMU table: the flush, flushed, and refund steps of `unmap_caller_4k`.
+proof fn unmap_caller_tables_same_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, d: CpuId)
+    requires
+        pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), others_kept(u, u2, d), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d),
+        table_status_same(u, u2, d), table_op(u, d) ==> table_op_shape(u2, d), table_op(u2, d) ==> table_op_vas(u2, d), !table_sharer(u2, d),
+        table_op(u2, d) && table_filling(u2, d) ==> fill_quota_at(u2, d) && fill_quota_2m_at(u2, d),
+        forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] table_view(u2, p) == table_view(u, p),
+        forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] table_maps(u2, p) == table_maps(u, p),
+        forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) ==> u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it,
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
+{
+    table_views_same_implies_locks_consistent_kept(u, u2, d);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
+        implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p) == table_view(u, p));
+    };
+    windows_grown_implies_fill_quotas_kept(u, u2, d);
+}
+
+/// `unmap_caller_step_implies_table_invariants_kept` for the label `UnmapCaller4kTlbFlush`.
+proof fn unmap_caller_4k_tlb_flush_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), l is UnmapCaller4kTlbFlush,
+        labeled_step(l, u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    unmap_caller_step_implies_table_start(u, u2, l, d);
+    reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
+    unmap_caller_tables_same_step_implies_table_invariants_kept(u, u2, d);
+}
+
+/// `unmap_caller_step_implies_table_invariants_kept` for the label `UnmapCaller4kTlbVaFlush`.
+proof fn unmap_caller_4k_tlb_va_flush_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), l is UnmapCaller4kTlbVaFlush,
+        labeled_step(l, u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    unmap_caller_step_implies_table_start(u, u2, l, d);
+    reveal(unmap_caller_4k_flush_step_pre); reveal(caller_process_tlb_va_flush_step);
+    unmap_caller_tables_same_step_implies_table_invariants_kept(u, u2, d);
+}
+
+/// `unmap_caller_step_implies_table_invariants_kept` for the label `UnmapCaller4kFlushed`.
+proof fn unmap_caller_4k_flushed_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), l is UnmapCaller4kFlushed,
+        labeled_step(l, u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    unmap_caller_step_implies_table_start(u, u2, l, d);
+    reveal(unmap_caller_4k_flush_step_pre); reveal(unmap_caller_4k_record_flush_step);
+    unmap_caller_tables_same_step_implies_table_invariants_kept(u, u2, d);
+}
+
+/// `unmap_caller_step_implies_table_invariants_kept` for the label `UnmapCaller4kRefund`.
+proof fn unmap_caller_4k_refund_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), l is UnmapCaller4kRefund,
+        labeled_step(l, u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    unmap_caller_step_implies_table_start(u, u2, l, d);
+    reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
+    unmap_caller_tables_same_step_implies_table_invariants_kept(u, u2, d);
+}
+
+/// `unmap_caller_step_implies_table_invariants_kept` for the label `UnmapCaller4kExit`.
+proof fn unmap_caller_4k_exit_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), l is UnmapCaller4kExit,
+        labeled_step(l, u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    unmap_caller_step_implies_table_start(u, u2, l, d);
+    let q = u.thrd_mp[cur_thread(u, d).caller->Some_0].owning_prc;
+    reveal(unmap_caller_4k_refund_step_pre); reveal(unmap_caller_4k_exit_step);
+    table_exit_implies_locks_consistent_kept(u, u2, d, q);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
+        implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+    windows_grown_implies_fill_quotas_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p)
+        implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it by {};
+}
+
+/// An `unmap_caller_4k` step keeps pagetable lock consistency, the VA progress of every cpu inside, both fill quotas, and
+/// every IOMMU table: enter and exit take and drop a read hold and the windows of the range in the caller's table, the leaf
+/// clears a page whose window `d` holds, and the other steps keep every table. One label at a time.
+pub proof fn unmap_caller_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), unmap_caller_label(l),
+        labeled_step(l, u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
+{
+    if l is UnmapCaller4kEnter { unmap_caller_4k_enter_step_implies_table_invariants_kept(u, u2, l, d); }
+    else if l is UnmapCaller4kLeaf { unmap_caller_4k_leaf_step_implies_table_invariants_kept(u, u2, l, d); }
+    else if l is UnmapCaller4kTlbFlush { unmap_caller_4k_tlb_flush_step_implies_table_invariants_kept(u, u2, l, d); }
+    else if l is UnmapCaller4kTlbVaFlush { unmap_caller_4k_tlb_va_flush_step_implies_table_invariants_kept(u, u2, l, d); }
+    else if l is UnmapCaller4kFlushed { unmap_caller_4k_flushed_step_implies_table_invariants_kept(u, u2, l, d); }
+    else if l is UnmapCaller4kRefund { unmap_caller_4k_refund_step_implies_table_invariants_kept(u, u2, l, d); }
+    else { unmap_caller_4k_exit_step_implies_table_invariants_kept(u, u2, l, d); }
 }
 
 /// Never blocked inside `unmap_caller_4k`: the leaf step while pages remain, the flush steps once every page is cleared, and

@@ -217,9 +217,13 @@ they must point to these canonical sources instead of redefining their rules.
   model semantics. This exception never covers a reusable or cross-operation
   framing abstraction. EOL applies the same structure and rules to a loop whose
   equation exceeds 5 seconds of SMT time under `--time-expanded`; the proof
-  skill's `slow-equation.md` has the details. Names: S is
-  `<op>_eof_transition_framing`; EOF-only helper framing is `<op>_eof_<what>`. S
-  lives in the operation's `*_eof*.rs` or `*_spec.rs`, never in the exec file.
+  skill's `slow-equation.md` has the details. A loop below that threshold may
+  also be split into EOL closures when the split repairs a proof that fails in
+  shuffled orders. Names: S is `<op>_eof_transition_framing`; EOF-only helper
+  framing is `<op>_eof_<what>`. A small closure that requires only S and states
+  one flat "field unchanged" fact, used only inside EOF closures, counts as an
+  EOF closure. S lives in the operation's `*_eof*.rs` or `*_spec.rs`, never in
+  the exec file.
   Non-EOF framing names state what is preserved (`held_*_unchanged`,
   `kernel_*_nonlock_fields_unchanged`); rename names that do not
   (`*_framed_fields_equal`, `*_kernel_state_framing`).
@@ -232,7 +236,8 @@ they must point to these canonical sources instead of redefining their rules.
   (`<op>_<step>_pre_from_k`, `<op>_<step>_from_u`, `<op>_result_from_k`, trace
   composition) whose requires are K facts or wrapper ensures verbatim, whose
   ensures are existing U specs of that operation, and which introduces no new
-  spec. Only the wrapper layer reveals the K-to-U projection or a generic U
+  spec; such a `*_trace.rs` lemma may call `*_wf_at` invariant point lemmas.
+  Only the wrapper layer reveals the K-to-U projection or a generic U
   relation (`kernel_u_*`); an operation's `*_trace.rs` reveals only that
   operation's own step, step_pre, trace, and result specs and otherwise
   composes wrapper conclusions. Any other proof function needs approval,

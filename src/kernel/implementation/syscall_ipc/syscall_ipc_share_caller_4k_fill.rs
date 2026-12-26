@@ -1450,7 +1450,6 @@ fn share_caller_4k_fill_success(
             ==> share_caller_4k_syscall_trace(final(steps).view(), cpu_id, source_va, target_va, range, Map4kPhase::Fill)
                 && final(steps).view()[1].old_u == kernel_k_to_kernel_u(start_k),
 {
-    assert(!old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); };
     let ghost tables_k = *krnl;
     proof {
         krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), caller_ptr);

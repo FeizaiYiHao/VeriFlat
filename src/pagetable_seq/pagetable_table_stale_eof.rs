@@ -3,14 +3,13 @@ verus! {
 use crate::*;
 
 /// S of `KernelK::replace_table_stale_cpus`: only the table stale-CPU record of page table `root` moved; its lock state,
-/// ghost slot, the rest of its big-lock payload, and so its mappings, non-empty 4K and 2M leaves, root resolution, pages, and window
-/// holders, every window half, and every other table stay.
+/// ghost slot, the rest of its big-lock payload, every window half, and every other table stay.
+/// `table_stale_cpus_update_eof_tables_unchanged` derives that the table's mappings, non-empty leaves, root resolution, pages, and
+/// window holders stay.
 #[verifier::opaque]
 pub open spec fn table_stale_cpus_update_eof_transition_framing(pre: KernelK, post: KernelK, root: RwLockPageTableRoot) -> bool {
     let before = pre.pt_mp.spec_index(root);
     let after = post.pt_mp.spec_index(root);
-    let before_table = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root);
-    let after_table = whole_pagetable(post.pt_mp, post.pt_lower.view(), root);
     &&& post == (KernelK { pt_mp: post.pt_mp, ..pre })
     &&& post.pt_mp.unchanged_except(&pre.pt_mp, root)
     &&& forall|r: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(r)]
@@ -24,25 +23,42 @@ pub open spec fn table_stale_cpus_update_eof_transition_framing(pre: KernelK, po
     &&& after.control() == before.control()
     &&& after.view().higher == (PageTableHigher { table_stale_cpus: after.view().higher.table_stale_cpus, ..before.view().higher })
     &&& after.view().lower_backup == before.view().lower_backup
-    &&& after_table.kernel_l4_end() == before_table.kernel_l4_end()
-    &&& after_table.mapping_4k() == before_table.mapping_4k()
-    &&& after_table.mapping_2m() == before_table.mapping_2m()
-    &&& after_table.mapping_1g() == before_table.mapping_1g()
-    &&& after_table.page_closure() == before_table.page_closure()
-    &&& after_table.leaves_present() == before_table.leaves_present()
-    &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId|
-        #![trigger after_table.window_locked_by_thread(l4i, l3i, l2i, thread_id)]
-        #![trigger before_table.window_locked_by_thread(l4i, l3i, l2i, thread_id)]
-        before_table.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
-            ==> after_table.window_locked_by_thread(l4i, l3i, l2i, thread_id) == before_table.window_locked_by_thread(l4i, l3i, l2i, thread_id)
-    &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index| #![trigger after_table.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)]
-        after_table.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) == before_table.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)
-    &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger after_table.spec_nonempty_2m_l2(l4i, l3i, l2i)] after_table.spec_nonempty_2m_l2(l4i, l3i, l2i) == before_table.spec_nonempty_2m_l2(l4i, l3i, l2i)
-    &&& forall|l4i: L4Index, l3i: L3Index| #![trigger after_table.spec_nonempty_1g_l3(l4i, l3i)] after_table.spec_nonempty_1g_l3(l4i, l3i) == before_table.spec_nonempty_1g_l3(l4i, l3i)
-    &&& forall|l4i: L4Index| #![trigger after_table.spec_resolve_mapping_l4(l4i)] after_table.spec_resolve_mapping_l4(l4i) == before_table.spec_resolve_mapping_l4(l4i)
-    &&& forall|pagetable_ptr: RwLockPageTableRoot|
-        #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr)]
-        pre.pt_mp.dom().contains(pagetable_ptr) && pagetable_ptr != root ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr)
+}
+
+/// The tables of `KernelK::replace_table_stale_cpus`: no walk reads the table stale-CPU record, so page table `root` keeps its
+/// mappings, non-empty leaves, root resolution, pages, and window holders, and every other table stays.
+pub(super) proof fn table_stale_cpus_update_eof_tables_unchanged(pre: KernelK, post: KernelK, root: RwLockPageTableRoot)
+    requires table_stale_cpus_update_eof_transition_framing(pre, post, root),
+    ensures
+        ({
+            let before_table = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root);
+            let after_table = whole_pagetable(post.pt_mp, post.pt_lower.view(), root);
+            &&& after_table.kernel_l4_end() == before_table.kernel_l4_end()
+            &&& after_table.mapping_4k() == before_table.mapping_4k()
+            &&& after_table.mapping_2m() == before_table.mapping_2m()
+            &&& after_table.mapping_1g() == before_table.mapping_1g()
+            &&& after_table.page_closure() == before_table.page_closure()
+            &&& after_table.leaves_present() == before_table.leaves_present()
+            &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId|
+                #![trigger after_table.window_locked_by_thread(l4i, l3i, l2i, thread_id)]
+                #![trigger before_table.window_locked_by_thread(l4i, l3i, l2i, thread_id)]
+                before_table.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
+                    ==> after_table.window_locked_by_thread(l4i, l3i, l2i, thread_id) == before_table.window_locked_by_thread(l4i, l3i, l2i, thread_id)
+            &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index| #![trigger after_table.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)]
+                after_table.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) == before_table.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)
+            &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger after_table.spec_nonempty_2m_l2(l4i, l3i, l2i)] after_table.spec_nonempty_2m_l2(l4i, l3i, l2i) == before_table.spec_nonempty_2m_l2(l4i, l3i, l2i)
+            &&& forall|l4i: L4Index, l3i: L3Index| #![trigger after_table.spec_nonempty_1g_l3(l4i, l3i)] after_table.spec_nonempty_1g_l3(l4i, l3i) == before_table.spec_nonempty_1g_l3(l4i, l3i)
+            &&& forall|l4i: L4Index| #![trigger after_table.spec_resolve_mapping_l4(l4i)] after_table.spec_resolve_mapping_l4(l4i) == before_table.spec_resolve_mapping_l4(l4i)
+            &&& forall|pagetable_ptr: RwLockPageTableRoot|
+                #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr)]
+                pre.pt_mp.dom().contains(pagetable_ptr) && pagetable_ptr != root ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr)
+        }),
+{
+    let before_table = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root);
+    let after_table = whole_pagetable(post.pt_mp, post.pt_lower.view(), root);
+    assert(after_table.mapping_4k() == before_table.mapping_4k() && after_table.mapping_2m() == before_table.mapping_2m()
+        && after_table.mapping_1g() == before_table.mapping_1g()) by { reveal(table_stale_cpus_update_eof_transition_framing); };
+    reveal(table_stale_cpus_update_eof_transition_framing);
 }
 
 /// EOF closure of `KernelK::replace_table_stale_cpus`: `process_pagetable_wf`; every table keeps its process and PCID.
@@ -115,6 +131,7 @@ pub(super) proof fn table_stale_cpus_update_eof(pre: KernelK, post: KernelK, roo
     table_stale_cpus_update_eof_tlb_wf(pre, post, root, update);
     table_stale_cpus_update_eof_cpu_structure_cache_wf(pre, post, root, update);
     table_stale_cpus_update_eof_page_tables(pre, post, root, update);
+    table_stale_cpus_update_eof_tables_unchanged(pre, post, root);
     reveal(table_stale_cpus_update_eof_transition_framing);
     pagetable_objects_wf_at(pre.pt_mp, root);
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root);
@@ -235,6 +252,7 @@ proof fn table_stale_cpus_update_eof_tlb_wf(pre: KernelK, post: KernelK, root: R
         cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
     cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
+    table_stale_cpus_update_eof_tables_unchanged(pre, post, root);
     broadcast use cpu_dirty_map_wf_pagetable_at; reveal(table_stale_cpus_update_eof_transition_framing); reveal(cpu_tlb_wf);
 }
 
@@ -262,6 +280,7 @@ proof fn table_stale_cpus_update_eof_cpu_structure_cache_wf(pre: KernelK, post: 
 {
     cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
     broadcast use cpu_dirty_map_wf_pagetable_at; reveal(table_stale_cpus_update_eof_transition_framing); reveal(cpu_structure_cache_wf);
+    table_stale_cpus_update_eof_tables_unchanged(pre, post, root);
 }
 
 /// Page-to-table records, table pages and emptied-process tables after `KernelK::replace_table_stale_cpus`: no leaf, non-empty
@@ -279,16 +298,67 @@ proof fn table_stale_cpus_update_eof_page_tables(pre: KernelK, post: KernelK, ro
         pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
         process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr),
 {
+    table_stale_cpus_update_eof_page_mappings(pre, post, root);
+    table_stale_cpus_update_eof_pci_mappings(pre, post, root, update);
+    table_stale_cpus_update_eof_table_pages(pre, post, root);
+    table_stale_cpus_update_eof_emptied_tables(pre, post, root);
+}
+
+/// Page-to-table records after `KernelK::replace_table_stale_cpus`: no leaf moved.
+proof fn table_stale_cpus_update_eof_page_mappings(pre: KernelK, post: KernelK, root: RwLockPageTableRoot)
+    requires
+        pre.inv(),
+        pre.pt_mp.dom().contains(root),
+        table_stale_cpus_update_eof_transition_framing(pre, post, root),
+    ensures page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
+{
+    table_stale_cpus_update_eof_tables_unchanged(pre, post, root);
     reveal(table_stale_cpus_update_eof_transition_framing);
-    pagetable_objects_wf_at(pre.pt_mp, root);
-    pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root);
     assert(page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf); };
+}
+
+/// PCI mapping records after `KernelK::replace_table_stale_cpus`: no leaf moved, and a `RemoveCpu` keeps an empty record empty.
+proof fn table_stale_cpus_update_eof_pci_mappings(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, update: TableStaleUpdate)
+    requires
+        pre.inv(),
+        pre.pt_mp.dom().contains(root),
+        table_stale_cpus_update_eof_transition_framing(pre, post, root),
+        post.pt_mp.spec_index(root).view().higher.table_stale_cpus.view() == table_stale_cpus_after(update, pre.pt_mp.spec_index(root).view().higher.table_stale_cpus.view()),
+        update is Set && pre.pt_mp.spec_index(root).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty() ==> pre.pt_mp.spec_index(root).view().higher.no_hidden_user_l4_l3_entries(),
+    ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
+{
+    table_stale_cpus_update_eof_tables_unchanged(pre, post, root);
+    reveal(table_stale_cpus_update_eof_transition_framing);
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by {
         let pre_stale = pre.pt_mp.spec_index(root).view().higher.table_stale_cpus.view();
         if update is RemoveCpu { assert(pre_stale == Set::<CpuId>::empty() ==> pre_stale.remove(update->RemoveCpu_cpu_id) =~= Set::<CpuId>::empty()); }
         reveal(pagetable_pci_mappings_wf);
     };
+}
+
+/// Table pages after `KernelK::replace_table_stale_cpus`: no table page moved.
+proof fn table_stale_cpus_update_eof_table_pages(pre: KernelK, post: KernelK, root: RwLockPageTableRoot)
+    requires
+        pre.inv(),
+        pre.pt_mp.dom().contains(root),
+        table_stale_cpus_update_eof_transition_framing(pre, post, root),
+    ensures pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
+{
+    table_stale_cpus_update_eof_tables_unchanged(pre, post, root);
+    reveal(table_stale_cpus_update_eof_transition_framing);
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(pagetable_pages_wf); };
+}
+
+/// Emptied-process tables after `KernelK::replace_table_stale_cpus`: no non-empty entry moved.
+proof fn table_stale_cpus_update_eof_emptied_tables(pre: KernelK, post: KernelK, root: RwLockPageTableRoot)
+    requires
+        pre.inv(),
+        pre.pt_mp.dom().contains(root),
+        table_stale_cpus_update_eof_transition_framing(pre, post, root),
+    ensures process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr),
+{
+    table_stale_cpus_update_eof_tables_unchanged(pre, post, root);
+    reveal(table_stale_cpus_update_eof_transition_framing);
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
 }
 } // verus!

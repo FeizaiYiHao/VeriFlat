@@ -738,6 +738,14 @@ proof fn kill_retire_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessRetire, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
+    if kill_ctn(u, d) { kill_retire_in_container_kill_implies_post(u, u2, d); } else { kill_retire_in_process_kill_implies_post(u, u2, d); }
+}
+
+/// `kill_retire_implies_post` for a container kill; split by the kind of kill, which the retire step's refund branches on.
+proof fn kill_retire_in_container_kill_implies_post(u: KernelU, u2: KernelU, d: CpuId)
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessRetire, u, u2, d), kill_ctn(u, d),
+    ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
+{
     reveal(kill_process_retire_step); reveal(kernel_u_process_ownership_wf); reveal(kernel_u_cpu_ownership_wf);
     kill_step_pre_implies_kill_holds(u, d);
     let tp = kill_process_target(u, d);
@@ -752,12 +760,10 @@ proof fn kill_retire_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     push_contains_implies_contains_or_last(u.prc_mp[par].uppertree_seq, par, pp);
     push_contains_implies_contains_or_last(u.prc_mp[par].uppertree_seq, par, par);
     assert(par != tp);
-    if kill_ctn(u, d) {
-        assert(u.prc_mp[par].owning_ctn == u.prc_mp[tp].owning_ctn);
-        assert(u.prc_mp[pp].owning_ctn == kill_own_ctn(u, d));
-        assert(kc_target(u, d) != kill_own_ctn(u, d));
-        assert(par != pp);
-    }
+    assert(u.prc_mp[par].owning_ctn == u.prc_mp[tp].owning_ctn);
+    assert(u.prc_mp[pp].owning_ctn == kill_own_ctn(u, d));
+    assert(kc_target(u, d) != kill_own_ctn(u, d));
+    assert(par != pp);
     assert(u.prc_mp[par].being_killed || par == pp);
     assert(u.prc_mp[par].lock_state == (LockStateU::WriteLocked { writer: d }));
     in_kill_implies_killer_at(u, d, par, KillStage::Walk);
@@ -785,7 +791,90 @@ proof fn kill_retire_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     };
     assert(u2.ctn_mp.dom() =~= u.ctn_mp.dom());
     assert(ctns_shape_same(u, u2));
-    if kill_ctn(u, d) { ctns_shape_same_implies_kc_holds_kept(u, u2, d); }
+    ctns_shape_same_implies_kc_holds_kept(u, u2, d);
+    assert(kill_walk_holds(u2, d));
+    assert(kill_holds(u2, d));
+    ctns_shape_same_implies_own_marks_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p].being_killed]
+        u2.prc_mp.dom().contains(p) && u2.prc_mp[p].being_killed && u2.prc_mp[p].lock_state == (LockStateU::WriteLocked { writer: d })
+        implies in_kill(u2, d) && kill_on_path(u2, d, p) by {
+        assert(u.prc_mp[p].being_killed && kill_on_path(u, d, p));
+        push_contains_implies_contains_or_last(u.prc_mp[par].uppertree_seq, par, p);
+    };
+    assert forall|t2: RwLockThreadPtr| #![trigger u2.thrd_mp[t2]] u2.thrd_mp.dom().contains(t2) implies thread_wf_at(u2.thrd_mp[t2]) by {
+        if t2 != k { assert(thread_wf_at(u.thrd_mp[t2])); }
+    };
+    // The process tree without the empty target.
+    no_dup_remove_value_implies_removed(u.prc_mp[par].children, tp);
+    assert forall|p: RwLockProcessPtr| #![trigger proc_wf_at(u2, p)] u2.prc_mp.dom().contains(p) implies proc_wf_at(u2, p) by {
+        proc_wf_at_of(u, p);
+        let a = u.prc_mp[p];
+        let b = u2.prc_mp[p];
+        assert forall|ch: RwLockProcessPtr| #![trigger b.children.contains(ch)] b.children.contains(ch)
+            implies u2.prc_mp.dom().contains(ch) && u2.prc_mp[ch].parent == Some(p) && u2.prc_mp[ch].uppertree_seq == b.uppertree_seq.push(p) by {
+            assert(a.children.contains(ch));
+            if ch == tp { assert(p == par); }
+        };
+        if b.parent is Some {
+            let pr = b.parent->Some_0;
+            assert(pr != tp) by { if pr == tp { assert(t.children.contains(p)); } };
+            if pr == par { assert(u.prc_mp[par].children.contains(p)); }
+        }
+        assert forall|q: RwLockProcessPtr| #![trigger b.uppertree_seq.contains(q)] b.uppertree_seq.contains(q) && u2.prc_mp.dom().contains(q)
+            implies u2.prc_mp[q].uppertree_seq.len() < b.uppertree_seq.len() by { assert(a.uppertree_seq.contains(q)); };
+        assert forall|t2: RwLockThreadPtr| #![trigger b.owned_thrds.contains(t2)] b.owned_thrds.contains(t2)
+            implies !(u2.thrd_mp[t2].state is DANGLING) && u2.thrd_mp[t2].owning_prc == p by { assert(a.owned_thrds.contains(t2)); };
+    };
+    assert(!table_killer(u, d) && !table_killer(u2, d));
+    assert(kill_target_table_step(u, u2, d, tp));
+}
+
+/// `kill_retire_implies_post` for a process kill.
+proof fn kill_retire_in_process_kill_implies_post(u: KernelU, u2: KernelU, d: CpuId)
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessRetire, u, u2, d), !kill_ctn(u, d),
+    ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
+{
+    reveal(kill_process_retire_step); reveal(kernel_u_process_ownership_wf); reveal(kernel_u_cpu_ownership_wf);
+    kill_step_pre_implies_kill_holds(u, d);
+    let tp = kill_process_target(u, d);
+    let pp = kill_own(u, d);
+    let t = u.prc_mp[tp];
+    let k = kill_killer(u, d);
+    let par = t.parent->Some_0;
+    assert(u.prc_mp.dom().contains(par) && t.uppertree_seq == u.prc_mp[par].uppertree_seq.push(par));
+    proc_wf_at_of(u, par);
+    ancestors_acyclic(u, tp, tp);
+    ancestors_acyclic(u, par, par);
+    push_contains_implies_contains_or_last(u.prc_mp[par].uppertree_seq, par, pp);
+    push_contains_implies_contains_or_last(u.prc_mp[par].uppertree_seq, par, par);
+    assert(par != tp);
+    assert(u.prc_mp[par].being_killed || par == pp);
+    assert(u.prc_mp[par].lock_state == (LockStateU::WriteLocked { writer: d }));
+    in_kill_implies_killer_at(u, d, par, KillStage::Walk);
+    assert(in_kill(u2, d) && kill_walking(u2, d) && kill_process_target(u2, d) == par && kill_process_stage(u2, d) == KillStage::Walk && kill_own(u2, d) == pp);
+    assert(u2.prc_mp.dom() =~= u.prc_mp.dom().remove(tp));
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u2.prc_mp.dom().contains(p) implies {
+        &&& u2.prc_mp[p].lock_state == u.prc_mp[p].lock_state && u2.prc_mp[p].being_killed == u.prc_mp[p].being_killed
+        &&& u2.prc_mp[p].uppertree_seq == u.prc_mp[p].uppertree_seq && u2.prc_mp[p].depth == u.prc_mp[p].depth
+        &&& u2.prc_mp[p].parent == u.prc_mp[p].parent && u2.prc_mp[p].owned_thrds == u.prc_mp[p].owned_thrds
+        &&& u2.prc_mp[p].zombie == u.prc_mp[p].zombie && u2.prc_mp[p].pt == u.prc_mp[p].pt
+        &&& u2.prc_mp[p].children == (if p == par { u.prc_mp[p].children.remove_value(tp) } else { u.prc_mp[p].children })
+        &&& p != par ==> proc_kview(u2.prc_mp[p]) == proc_kview(ProcessU { quota_4k: u2.prc_mp[p].quota_4k, ..u.prc_mp[p] })
+        &&& u2.prc_mp[p].quota_4k != u.prc_mp[p].quota_4k ==> p == u.cpu_arr[d as int].current_prc->Some_0
+    } by {};
+    assert(u.prc_mp.dom().contains(u.cpu_arr[d as int].current_prc->Some_0)
+        && u.prc_mp[u.cpu_arr[d as int].current_prc->Some_0].lock_state == (LockStateU::WriteLocked { writer: d })) by { reveal(kill_process_middle_step_pre); };
+    // kill_d_frame: a process another cpu holds is not the parent, so only its subtree set changes.
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) && held_by_other(u.prc_mp[p].lock_state, d)
+        implies u2.prc_mp.dom().contains(p) && proc_kview(u2.prc_mp[p]) == proc_kview(u.prc_mp[p]) by {};
+    // The killer's holds at the parent.
+    assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[kill_process_target(u2, d)].uppertree_seq.contains(q)]
+        u2.prc_mp.dom().contains(q) && u2.prc_mp[kill_process_target(u2, d)].uppertree_seq.contains(q) && (kill_ctn(u2, d) || u2.prc_mp[q].uppertree_seq.contains(pp))
+        implies u2.prc_mp[q].being_killed && u2.prc_mp[q].lock_state == (LockStateU::WriteLocked { writer: d }) by {
+        push_contains_implies_contains_or_last(u.prc_mp[par].uppertree_seq, par, q);
+    };
+    assert(u2.ctn_mp.dom() =~= u.ctn_mp.dom());
+    assert(ctns_shape_same(u, u2));
     assert(kill_walk_holds(u2, d));
     assert(kill_holds(u2, d));
     ctns_shape_same_implies_own_marks_kept(u, u2, d);

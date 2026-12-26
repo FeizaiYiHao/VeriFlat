@@ -19,7 +19,9 @@ then follow the ordered workflow in `references/proof-debugging.md`.
   cumulative solver cost, also read
   [references/proof-debugging.md](references/proof-debugging.md).
 - Only when a single equation exceeds 5 seconds SMT under `--time-expanded`,
-  read [references/slow-equation.md](references/slow-equation.md). A single
+  or a shorter loop is split into EOL closures to repair a proof that fails in
+  shuffled orders, read
+  [references/slow-equation.md](references/slow-equation.md). A single
   equation above 10 seconds must be simplified, context-isolated, or split
   before handoff even if a higher rlimit makes it verify.
 

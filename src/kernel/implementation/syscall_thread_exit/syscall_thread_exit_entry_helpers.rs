@@ -164,40 +164,12 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
     let thrd_ptr = cpu.current_thread().unwrap();
     let ctn_ptr = cpu.owning_container();
     let root = cpu.process_depth() == 0;
-    let tracked mut container_lock_perm: Option<LockPerm> = None;
-    if root {
-        let container_res = wlock_own_container_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, LockOwnerId::Some(0));
-        match container_res {
-            DynamicWLockResult::Acquired(perm) => {
-                let Tracked(perm) = perm;
-                proof { container_lock_perm = Some(perm); }
-            },
-            DynamicWLockResult::Killed(_) => {
-                proof {
-                    thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
-                    process_thread_wf_ctn_depth_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
-                    process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
-                    assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-                    assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-                    assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
-                }
-                return Err(thread_exit_running_to_zombie(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(ctn_ptr), Ghost(prc_ptr), thrd_ptr, root, Tracked(cpu_lock_perm),
-                    Ghost(thread_exit_step_bound())));
-            },
-            DynamicWLockResult::DepthConflict { .. } => {
-                proof { container_objects_wf_at(krnl.ctn_mp, ctn_ptr); }
-                return vstd::pervasive::unreached();
-            },
-        }
-    }
+    let (Tracked(cpu_lock_perm), Tracked(container_lock_perm)) = match thread_exit_lock_own_container_if_root(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id,
+        ctn_ptr, Ghost(prc_ptr), thrd_ptr, root, Tracked(cpu_lock_perm)) {
+        Ok(perms) => perms,
+        Err(r) => return Err(r),
+    };
     let ghost pk = steps.snapshot_k();
-    proof {
-        if root {
-            // the enter section starts at the boundary of the container lock step; the cpu and the container stay held across it
-            assert(krnl.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(cpu_id)) by { reveal(LockedArray::typed_lock_map_aligned); };
-            krnl.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), ctn_ptr);
-        }
-    }
     assert({
         let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view();
         &&& krnl.prc_mp.dom().contains(prc_ptr)
@@ -230,9 +202,9 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
                 process_children_parent_wf_parent_at(root_ptr, tree, krnl.prc_mp, prc_ptr);
                 if let Some(parent_ptr) = krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().parent { process_children_parent_wf_at(root_ptr, tree, krnl.prc_mp, parent_ptr, prc_ptr); }
             }
-            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
+            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&pk, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pk, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+            assert(kernel_endpoint_nonlock_fields_unchanged(pk.edp_mp, krnl.edp_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
         }
         return Err(thread_exit_running_to_zombie(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(ctn_ptr), Ghost(prc_ptr), thrd_ptr, root, Tracked(cpu_lock_perm),
             Ghost(thread_exit_step_bound())));
@@ -251,7 +223,6 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
         assert(thread_exit_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id) == RetValueType::CpuIdle) by {
             thread_exit_syscall_result_from_k(&*old(krnl), cpu_id, RetValueType::CpuIdle);
         };
-        assert(krnl.cpu_op.view().view() =~= pk.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep));
         assert(krnl.cpu_hw_cr3_pcid[cpu_id as int].view() == (krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid)) by {
             cpu_hw_cr3_pcid_needflush_wf_at(krnl.cpu_hw_cr3_pcid, krnl.cpu_arr, krnl.pcid_needflush, krnl.cpu_op.view().view(), cpu_id); reveal(LockedArray2D::typed_lock_map_aligned);
         };
@@ -260,6 +231,179 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
         ctn_ptr, prc_ptr, thrd_ptr, root, cpu_lock_perm: Tracked(cpu_lock_perm), ctn_lock_perm: Tracked(container_lock_perm),
         prc_lock_perm: Tracked(process_lock_perm), thrd_lock_perm: Tracked(thread_lock_perm),
     })
+}
+
+/// For the container's root process (`root`) running thread `thrd_ptr` of `prc_ptr` on the write-held cpu `cpu_id`: write-locks its
+/// container `ctn_ptr`, which ends the first section with the container lock step, or makes the thread a zombie when a killer marked
+/// the container (`thread_exit_running_to_zombie`, every lock released); any other process changes nothing. On success the state is
+/// stated against the snapshot `final(steps).snapshot_k()` the enter section starts from: the boundary of the container lock step for
+/// a root process, else the entry state of the call.
+#[inline(always)]
+fn thread_exit_lock_own_container_if_root(
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr,
+    Ghost(prc_ptr): Ghost<RwLockProcessPtr>, thrd_ptr: RwLockThreadPtr, root: bool, Tracked(cpu_lock_perm): Tracked<LockPerm>,
+) -> (ret: Result<(Tracked<LockPerm>, Tracked<Option<LockPerm>>), RetValueType>)
+    requires
+        old(krnl).inv(),
+        typed_lock_maps_aligned(old(krnl), old(lctx)),
+        index_valid(NUM_CPUS, cpu_id),
+        cpu_id == old(lctx).cpu_id(),
+        old(lctx).lock_phase() is Acquire,
+        old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
+        old(lctx).container_lock_map().dom().is_empty(),
+        old(lctx).process_lock_map().dom().is_empty(),
+        old(lctx).thread_lock_map().dom().is_empty(),
+        old(lctx).page_lock_map().dom().is_empty(),
+        old(lctx).endpoint_lock_map().dom().is_empty(),
+        old(lctx).scheduler_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).cpu_set_lock_map().dom().is_empty(),
+        old(lctx).pagetable_lock_map().dom().is_empty(),
+        old(lctx).pagetable_window_lock_map().dom().is_empty(),
+        old(lctx).iommu_table_lock_map().dom().is_empty(),
+        old(lctx).iommu_root_table_lock_map().dom().is_empty(),
+        old(lctx).holds_no_allocator_locks(PageSize::SZ4k),
+        old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
+        old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
+        old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
+        typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        cpu_lock_perm.state() is WriteLock && cpu_lock_perm.thread_id() == old(lctx).thread_id(),
+        cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        old(steps).snapshot_k().inv(),
+        *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, ..old(steps).snapshot_k() }),
+        old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
+        old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] is Trap,
+        old(krnl).cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view(),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().killer_info() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().killer_info(),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().being_killed(),
+        old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().locking_thread() is None,
+        kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
+        kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
+        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().wlocked_by(old(lctx)),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None,
+        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
+        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view()
+            == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
+        ({
+            let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
+            &&& cpu.state is Running && cpu.owning_ctn == ctn_ptr && cpu.current_prc == Some(prc_ptr) && cpu.current_thrd == Some(thrd_ptr)
+            &&& old(krnl).ctn_mp.dom().contains(ctn_ptr) && old(krnl).prc_mp.dom().contains(prc_ptr) && old(krnl).thrd_mp.dom().contains(thrd_ptr)
+            &&& old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth == cpu.ctn_depth
+            &&& old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().depth == cpu.prc_depth
+            &&& root == (cpu.prc_depth == 0)
+        }),
+    ensures
+        final(krnl).inv(),
+        final(lctx).cpu_id() == old(lctx).cpu_id(),
+        final(lctx).thread_id() == old(lctx).thread_id(),
+        typed_lock_maps_aligned(final(krnl), final(lctx)),
+        old(steps).view().len() <= final(steps).view().len(),
+        forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
+        ret is Err ==> ({
+            let r = ret->Err_0;
+            &&& r == thread_exit_syscall_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id)
+            &&& !(r is CpuIdle)
+            &&& final(lctx).lock_phase() is Release
+            &&& final(lctx).no_locks_held()
+            &&& final(steps).snapshot_k() == *final(krnl)
+            &&& final(krnl).all_objects_unlocked(final(lctx))
+            &&& thread_exit_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
+                kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, thread_exit_step_bound())
+        }),
+        ret is Ok ==> ({
+            let pk = final(steps).snapshot_k();
+            let ctn_perm = ret->Ok_0.1.view();
+            &&& ret->Ok_0.0.view() == cpu_lock_perm
+            &&& final(lctx).lock_phase() is Acquire
+            &&& !root ==> *final(steps) == *old(steps) && *final(krnl) == *old(krnl) && ctn_perm is None
+            &&& root ==> {
+                &&& final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(old(steps).snapshot_k()), new_u: final(steps).view().last().new_u })
+                &&& container_lock_step_pre(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id)
+                &&& container_lock_step(kernel_k_to_kernel_u(old(steps).snapshot_k()), final(steps).view().last().new_u, cpu_id)
+                &&& pk == *final(krnl)
+                &&& pk.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(cpu_id) && pk.cpu_op.view().view()[cpu_id as int] is InStep
+                &&& pk.ctn_mp.spec_index(ctn_ptr).wlocked_by_thread(cpu_id)
+                &&& pk.ctn_mp.spec_index(ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(0))
+                &&& final(krnl).ctn_mp.spec_index(ctn_ptr).control() == LockControl::WriteOwner(LockOwnerId::Some(0))
+                &&& !final(krnl).ctn_mp.spec_index(ctn_ptr).being_killed() && !old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed()
+                &&& final(lctx).container_lock_map().index(ctn_ptr) == (TypedHeldLock {
+                    lock_id: dynamic_container_lock_id(ctn_ptr, old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth, LockOwnerId::Some(0)), mode: TypedLockMode::Write })
+                &&& ctn_perm is Some && ctn_perm->Some_0.state() is WriteLock && ctn_perm->Some_0.thread_id() == final(lctx).thread_id()
+                &&& ctn_perm->Some_0.token() == final(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread()->Write_lock_id
+            }
+            &&& !root ==> pk.cpu_arr.spec_index(cpu_id).view().locking_thread() is None && pk.cpu_op.view().view()[cpu_id as int] is Trap
+            &&& *final(krnl) == (KernelK { cpu_arr: final(krnl).cpu_arr, cpu_op: final(krnl).cpu_op, ..pk })
+            &&& final(krnl).ctn_mp.dom().contains(ctn_ptr)
+            &&& final(krnl).cpu_op.view().view() == pk.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep)
+            &&& final(krnl).cpu_arr.entries_unchanged_except(&pk.cpu_arr, cpu_id)
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view()
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == pk.cpu_arr.spec_index(cpu_id).view().view().view()
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == pk.cpu_arr.spec_index(cpu_id).view().being_killed()
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().killer_info() == pk.cpu_arr.spec_index(cpu_id).view().killer_info()
+            &&& pk.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !pk.cpu_arr.spec_index(cpu_id).view().being_killed()
+            &&& kernel_cpu_process_thread_nonlock_fields_unchanged(&pk, final(krnl))
+            &&& kernel_container_nonlock_fields_and_quotas_unchanged(&pk, final(krnl))
+            &&& kernel_endpoint_nonlock_fields_unchanged(pk.edp_mp, final(krnl).edp_mp)
+            &&& final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map()
+            &&& final(lctx).container_lock_map().dom() =~= if root { set![ctn_ptr] } else { Set::empty() }
+            &&& final(lctx).process_lock_map().dom().is_empty()
+            &&& final(lctx).thread_lock_map().dom().is_empty()
+            &&& final(lctx).page_lock_map().dom().is_empty()
+            &&& final(lctx).endpoint_lock_map().dom().is_empty()
+            &&& final(lctx).scheduler_lock_map().dom().is_empty()
+            &&& final(lctx).pcid_counter_lock_map().dom().is_empty()
+            &&& final(lctx).pcid_allocator_lock_map().dom().is_empty()
+            &&& final(lctx).cpu_set_lock_map().dom().is_empty()
+            &&& final(lctx).pagetable_lock_map().dom().is_empty()
+            &&& final(lctx).pagetable_window_lock_map().dom().is_empty()
+            &&& final(lctx).iommu_table_lock_map().dom().is_empty()
+            &&& final(lctx).iommu_root_table_lock_map().dom().is_empty()
+            &&& final(lctx).holds_no_allocator_locks(PageSize::SZ4k)
+            &&& final(lctx).holds_no_allocator_locks(PageSize::SZ2m)
+            &&& final(lctx).holds_no_allocator_locks(PageSize::SZ1g)
+            &&& final(lctx).pcid_needflush_lock_map().dom().is_empty()
+            &&& final(lctx).cpu_offline_flag_lock_map().dom().is_empty()
+        }),
+{
+    let tracked mut container_lock_perm: Option<LockPerm> = None;
+    if root {
+        let container_res = wlock_own_container_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, LockOwnerId::Some(0));
+        match container_res {
+            DynamicWLockResult::Acquired(perm) => {
+                let Tracked(perm) = perm;
+                proof {
+                    container_lock_perm = Some(perm);
+                    // the enter section starts at the boundary of the container lock step; the cpu and the container stay held across it
+                    assert(krnl.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(cpu_id)) by { reveal(LockedArray::typed_lock_map_aligned); };
+                    krnl.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), ctn_ptr);
+                    assert(krnl.cpu_op.view().view() =~= krnl.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep));
+                }
+            },
+            DynamicWLockResult::Killed(_) => {
+                proof {
+                    thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
+                    process_thread_wf_ctn_depth_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
+                    process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
+                    let snap = steps.snapshot_k();
+                    assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&snap, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+                    assert(kernel_container_nonlock_fields_and_quotas_unchanged(&snap, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+                    assert(kernel_endpoint_nonlock_fields_unchanged(snap.edp_mp, krnl.edp_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
+                }
+                return Err(thread_exit_running_to_zombie(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(ctn_ptr), Ghost(prc_ptr), thrd_ptr, root, Tracked(cpu_lock_perm),
+                    Ghost(thread_exit_step_bound())));
+            },
+            DynamicWLockResult::DepthConflict { .. } => {
+                proof { container_objects_wf_at(krnl.ctn_mp, ctn_ptr); }
+                return vstd::pervasive::unreached();
+            },
+        }
+    }
+    Ok((Tracked(cpu_lock_perm), Tracked(container_lock_perm)))
 }
 
 /// Enter step of thread exit with cpu `cpu_id`, the process, and the running thread write-locked since `pre`, which for the

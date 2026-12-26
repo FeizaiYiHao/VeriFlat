@@ -324,7 +324,7 @@ proof fn map_owned_2m_page_eof_object_pages(pre: KernelK, post: KernelK, pg_ptr:
     assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.edp_mp, post.edp_mp, pre.pg_arr, post.pg_arr); };
 }
 
-/// The mapped page stays owned by the thread's container and process, and the thread's staged 2M cache loses exactly that page.
+/// The mapped page stays owned by the thread's container and process.
 proof fn map_owned_2m_page_eof_page_owners(pre: KernelK, post: KernelK, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, pagetable_ptr: RwLockPageTableRoot, va: VAddr)
     requires
         pre.inv(),
@@ -361,7 +361,6 @@ proof fn map_owned_2m_page_eof_page_owners(pre: KernelK, post: KernelK, pg_ptr: 
         container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr),
         page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
         page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr),
-        thread_staged_pages_wf(post.thrd_mp, post.pg_arr),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr),
 {
@@ -373,17 +372,31 @@ proof fn map_owned_2m_page_eof_page_owners(pre: KernelK, post: KernelK, pg_ptr: 
     };
     assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { page_array_wf_at(pre.pg_arr, pg_idx); reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); };
     assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { broadcast use thread_staged_pages_wf_page_at; reveal(page_object_owner_wf); };
-    assert(thread_staged_pages_wf(post.thrd_mp, post.pg_arr)) by {
-        thread_staged_4k_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
-        reveal(thread_staged_2m_pages_wf);
-        thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
-    };
     assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { reveal(process_pagetable_wf); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
         reveal(process_emptied_tables_wf); process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, thrd_ptr);
         process_objects_wf_at(pre.prc_mp, pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc);
         process_emptied_threads_wf_at(pre.prc_mp, pre.thrd_mp, pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc, thrd_ptr);
     };
+}
+
+/// The staged page leaves the thread's 2M cache as it is published; every other staged page and cache stays.
+proof fn map_owned_2m_page_eof_staged_pages(pre: KernelK, post: KernelK, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, pagetable_ptr: RwLockPageTableRoot, va: VAddr)
+    requires
+        thread_staged_pages_wf(pre.thrd_mp, pre.pg_arr),
+        map_owned_2m_page_eof_transition_framing(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va),
+        page_ptr_valid(pg_ptr),
+        index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr)),
+        pre.thrd_mp.dom().contains(thrd_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thrd_ptr }),
+        pre.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m.view().contains(pg_ptr),
+    ensures thread_staged_pages_wf(post.thrd_mp, post.pg_arr),
+{
+    reveal(map_owned_2m_page_eof_transition_framing);
+    page_ptr2page_index_injective();
+    thread_staged_4k_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
+    reveal(thread_staged_2m_pages_wf);
+    thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
 }
 
 /// The charged 2M quota keeps the container quota sums, and the mapped page was on no free list.
@@ -474,10 +487,12 @@ proof fn map_owned_2m_page_eof_memory_management_inv(pre: KernelK, post: KernelK
     ensures post.memory_management_inv(),
 {
     reveal(map_owned_2m_page_eof_transition_framing);
+    assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
     map_owned_2m_page_eof_page_mappings_4k(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va); map_owned_2m_page_eof_page_mappings_2m(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va);
     map_owned_2m_page_eof_bar_and_1g_mappings(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va);
     map_owned_2m_page_eof_object_pages(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va);
     map_owned_2m_page_eof_page_owners(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va);
+    map_owned_2m_page_eof_staged_pages(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va);
     map_owned_2m_page_eof_allocators(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va);
 }
 

@@ -293,14 +293,22 @@ proof fn stuck_on_shard_implies_served_kept(b: Execution<Snap>, t: RwLockThreadP
     ensures cpu_serves_container(b(k).u, c, shard_of(b(k0).u, t)),
     decreases k - k0,
 {
-    hide(kc_marks_ok); hide(cpu_frame); hide(world_behavior);
+    hide(stuck_ctx);
     if k > k0 {
         let j = (k - 1) as nat;
         assert(on_shard(b, t, shard_of(b(k0).u, t), k0, j)) by { assert forall|i: nat| #![trigger b(i)] k0 <= i <= j implies shard_of(b(i).u, t) == shard_of(b(k0).u, t) by { assert(b(i) == b(i)); }; };
         stuck_on_shard_implies_served_kept(b, t, c, a, m, k0, j);
         assert(b(j) == b(j) && b(j + 1) == b(k));
+        stuck_ctx_same_shard_implies_served_next(b, t, c, a, m, j);
     }
 }
+
+/// The served-shard clause of `stuck_ctx` at `j`. Its trigger `b(k)` meets `b(k + 1)` in its body, so it stays out of the
+/// induction above, which would instantiate it along `b(k + 1)`, `b(k + 2)`, ...
+proof fn stuck_ctx_same_shard_implies_served_next(b: Execution<Snap>, t: RwLockThreadPtr, c: RwLockContainerPtr, a: CpuId, m: nat, j: nat)
+    requires stuck_ctx(b, t, c, a, m), m <= j, shard_of(b(j + 1).u, t) == shard_of(b(j).u, t), cpu_serves_container(b(j).u, c, shard_of(b(j).u, t)),
+    ensures cpu_serves_container(b(j + 1).u, c, shard_of(b(j).u, t)),
+{ hide(kc_marks_ok); hide(cpu_frame); hide(world_behavior); }
 
 /// An orphan shard other than the cpu's own is the victim of an orphan pull whose cursor names it.
 proof fn orphan_shard_implies_victim(u: KernelU, c: RwLockContainerPtr, s: CpuId, own: CpuId)

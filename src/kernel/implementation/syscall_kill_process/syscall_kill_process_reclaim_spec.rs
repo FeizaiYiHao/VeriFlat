@@ -170,6 +170,8 @@ pub(crate) open spec fn kill_quota_eof_transition_framing(pre: KernelK, post: Ke
     &&& post.prc_mp.spec_index(prc_ptr).view_lock() == process.view_lock()
     &&& post.prc_mp.spec_index(prc_ptr).being_killed() == process.being_killed()
     &&& post.prc_mp.spec_index(prc_ptr).killer_info() == process.killer_info()
+    &&& forall|a: RwLockPageAllocatorPtr, c: CpuId| #![trigger post.allc_1g_mp.spec_index(a).cpu_caches.spec_index(c)]
+        post.allc_1g_mp.dom().contains(a) ==> pre.allc_1g_mp.dom().contains(a) && post.allc_1g_mp.spec_index(a).cpu_caches.spec_index(c) == pre.allc_1g_mp.spec_index(a).cpu_caches.spec_index(c)
 }
 
 /// Marking the reclaimed target `prc_ptr`, whose tables map nothing and which owns no thread, as having emptied its

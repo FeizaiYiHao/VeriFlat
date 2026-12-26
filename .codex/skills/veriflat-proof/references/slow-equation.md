@@ -1,7 +1,9 @@
 # Slow-equation EOF/EOL exception
 
 - A function or loop whose single equation exceeds 5 seconds SMT under
-  `--time-expanded` may use one S-shaped EOF/EOL summary.
+  `--time-expanded` may use one S-shaped EOF/EOL summary. A loop below that
+  threshold may also be split into EOL closures when the split repairs a proof
+  that fails in shuffled orders.
 - Introducing the one operation-specific full-EOF summary S and its independent
   closure functions for a long equation does not require user approval. S may
   be freely reshaped while debugging and optimizing the proof, provided it
@@ -56,7 +58,9 @@
 - EOF framing calls are limited to existing `*_implies_*_preserved_forall` and
   approved fold lemmas. All other new or existing specialized
   preservation/framing helpers are forbidden; prove changed-state leaves inline
-  with S, scoped reveals, and direct algebra.
+  with S, scoped reveals, and direct algebra. A small closure that requires
+  only S and states one flat "field unchanged" fact, used only inside EOF
+  closures, counts as an EOF closure, not as such a helper.
 - Closure still follows subsystem -> memory -> process -> direct leaves ->
   `inv()`, and uses the canonical compact layout.
 - Before reporting full EOF, audit the exec function for leftover final

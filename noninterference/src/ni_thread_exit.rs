@@ -320,6 +320,103 @@ pub proof fn thread_exit_holders_shrunk_implies_isolated_preserved(old_u: Kernel
     } by { assert(old_u.thrd_mp[d].state == new_u.thrd_mp[d].state); };
 }
 
+/// A step that keeps the subtrees of `a` and `b` and the owner of every thread, and after which every endpoint is an endpoint
+/// it had before with the same owner and queue and only holders it had before, preserves `endpoint_iso`.
+pub proof fn endpoint_holders_kept_implies_endpoint_iso_preserved(old_u: KernelU, new_u: KernelU, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u), endpoint_iso(old_u, a, b),
+        new_u.ctn_mp[a].subtree_set == old_u.ctn_mp[a].subtree_set, new_u.ctn_mp[b].subtree_set == old_u.ctn_mp[b].subtree_set,
+        forall|t: RwLockThreadPtr| #![trigger new_u.thrd_mp[t]] old_u.thrd_mp.dom().contains(t) ==> new_u.thrd_mp[t].owning_ctn == old_u.thrd_mp[t].owning_ctn,
+        forall|e: RwLockEndpointPtr| #![trigger new_u.edp_mp[e]] new_u.edp_mp.dom().contains(e) ==> {
+            &&& old_u.edp_mp.dom().contains(e)
+            &&& new_u.edp_mp[e].owning_ctn == old_u.edp_mp[e].owning_ctn && new_u.edp_mp[e].queue == old_u.edp_mp[e].queue
+            &&& new_u.edp_mp[e].owning_thrds.subset_of(old_u.edp_mp[e].owning_thrds)
+        },
+    ensures endpoint_iso(new_u, a, b),
+{
+    reveal(kernel_u_endpoint_ownership_wf);
+    assert forall|e: RwLockEndpointPtr, t1: RwLockThreadPtr, i1: EndpointIdx, t2: RwLockThreadPtr, i2: EndpointIdx|
+        #![trigger new_u.edp_mp[e].owning_thrds.contains((t1, i1)), new_u.edp_mp[e].owning_thrds.contains((t2, i2))]
+        new_u.edp_mp.dom().contains(e) && new_u.edp_mp[e].owning_thrds.contains((t1, i1)) && new_u.edp_mp[e].owning_thrds.contains((t2, i2))
+        && in_domain(new_u, a, new_u.thrd_mp[t1].owning_ctn) implies !in_domain(new_u, b, new_u.thrd_mp[t2].owning_ctn) by {
+        assert(old_u.edp_mp[e].owning_thrds.contains((t1, i1)) && old_u.edp_mp[e].owning_thrds.contains((t2, i2)));
+    };
+    assert forall|e: RwLockEndpointPtr, t: RwLockThreadPtr, i: EndpointIdx| #![trigger new_u.edp_mp[e].owning_thrds.contains((t, i))]
+        new_u.edp_mp.dom().contains(e) && new_u.edp_mp[e].owning_thrds.contains((t, i)) implies {
+            &&& in_domain(new_u, a, new_u.thrd_mp[t].owning_ctn) ==> !in_domain(new_u, b, new_u.edp_mp[e].owning_ctn)
+            &&& in_domain(new_u, b, new_u.thrd_mp[t].owning_ctn) ==> !in_domain(new_u, a, new_u.edp_mp[e].owning_ctn)
+        } by { assert(old_u.edp_mp[e].owning_thrds.contains((t, i))); };
+    assert forall|e: RwLockEndpointPtr, t: RwLockThreadPtr, i: EndpointIdx, j: int|
+        #![trigger new_u.edp_mp[e].owning_thrds.contains((t, i)), new_u.edp_mp[e].queue[j]]
+        new_u.edp_mp.dom().contains(e) && new_u.edp_mp[e].owning_thrds.contains((t, i)) && 0 <= j < new_u.edp_mp[e].queue.len() implies {
+            &&& in_domain(new_u, a, new_u.thrd_mp[t].owning_ctn) ==> !in_domain(new_u, b, new_u.thrd_mp[new_u.edp_mp[e].queue[j]].owning_ctn)
+            &&& in_domain(new_u, b, new_u.thrd_mp[t].owning_ctn) ==> !in_domain(new_u, a, new_u.thrd_mp[new_u.edp_mp[e].queue[j]].owning_ctn)
+        } by {
+        assert(old_u.edp_mp[e].owning_thrds.contains((t, i)));
+        assert(old_u.edp_mp[e].queue.contains(old_u.edp_mp[e].queue[j]));
+    };
+}
+
+/// A step that meets the requirements of `endpoint_holders_kept_implies_endpoint_iso_preserved` for every endpoint but `ep`, which
+/// keeps its owner and gains holders or queue entries only from threads of `a`, preserves `endpoint_iso` when the thread `h` of
+/// `a` held `ep` at `hi` before the step.
+pub proof fn endpoint_gains_threads_of_holder_domain_implies_endpoint_iso_preserved(old_u: KernelU, new_u: KernelU, a: RwLockContainerPtr,
+    b: RwLockContainerPtr, ep: RwLockEndpointPtr, h: RwLockThreadPtr, hi: EndpointIdx)
+    requires
+        kernel_u_ownership_wf(old_u), endpoint_iso(old_u, a, b), domains_disjoint(old_u, a, b),
+        new_u.ctn_mp[a].subtree_set == old_u.ctn_mp[a].subtree_set, new_u.ctn_mp[b].subtree_set == old_u.ctn_mp[b].subtree_set,
+        old_u.edp_mp.dom().contains(ep), old_u.edp_mp[ep].owning_thrds.contains((h, hi)), in_domain(old_u, a, old_u.thrd_mp[h].owning_ctn),
+        forall|t: RwLockThreadPtr| #![trigger new_u.thrd_mp[t]] old_u.thrd_mp.dom().contains(t) ==> new_u.thrd_mp[t].owning_ctn == old_u.thrd_mp[t].owning_ctn,
+        forall|e: RwLockEndpointPtr| #![trigger new_u.edp_mp[e]] new_u.edp_mp.dom().contains(e) ==> {
+            &&& old_u.edp_mp.dom().contains(e) && new_u.edp_mp[e].owning_ctn == old_u.edp_mp[e].owning_ctn
+            &&& e != ep ==> new_u.edp_mp[e].queue == old_u.edp_mp[e].queue && new_u.edp_mp[e].owning_thrds.subset_of(old_u.edp_mp[e].owning_thrds)
+        },
+        forall|t: RwLockThreadPtr, i: EndpointIdx| #![trigger new_u.edp_mp[ep].owning_thrds.contains((t, i))]
+            new_u.edp_mp[ep].owning_thrds.contains((t, i)) ==> old_u.edp_mp[ep].owning_thrds.contains((t, i)) || in_domain(old_u, a, new_u.thrd_mp[t].owning_ctn),
+        forall|j: int| #![trigger new_u.edp_mp[ep].queue[j]] 0 <= j < new_u.edp_mp[ep].queue.len() ==>
+            (j < old_u.edp_mp[ep].queue.len() && new_u.edp_mp[ep].queue[j] == old_u.edp_mp[ep].queue[j])
+            || in_domain(old_u, a, new_u.thrd_mp[new_u.edp_mp[ep].queue[j]].owning_ctn),
+    ensures endpoint_iso(new_u, a, b),
+{
+    reveal(kernel_u_endpoint_ownership_wf);
+    assert forall|c: RwLockContainerPtr| #![trigger in_domain(old_u, a, c)] in_domain(old_u, a, c) implies !in_domain(old_u, b, c) by {
+        assert(!(old_u.ctn_mp[a].subtree_set.contains(c) && old_u.ctn_mp[b].subtree_set.contains(c)));
+    };
+    assert forall|e: RwLockEndpointPtr, t1: RwLockThreadPtr, i1: EndpointIdx, t2: RwLockThreadPtr, i2: EndpointIdx|
+        #![trigger new_u.edp_mp[e].owning_thrds.contains((t1, i1)), new_u.edp_mp[e].owning_thrds.contains((t2, i2))]
+        new_u.edp_mp.dom().contains(e) && new_u.edp_mp[e].owning_thrds.contains((t1, i1)) && new_u.edp_mp[e].owning_thrds.contains((t2, i2))
+        && in_domain(new_u, a, new_u.thrd_mp[t1].owning_ctn) implies !in_domain(new_u, b, new_u.thrd_mp[t2].owning_ctn) by {
+        if e != ep { assert(old_u.edp_mp[e].owning_thrds.contains((t1, i1)) && old_u.edp_mp[e].owning_thrds.contains((t2, i2))); }
+        else if old_u.edp_mp[ep].owning_thrds.contains((t2, i2)) { assert(old_u.thrd_mp.dom().contains(t2)); }
+        else { assert(in_domain(old_u, a, new_u.thrd_mp[t2].owning_ctn)); }
+    };
+    assert forall|e: RwLockEndpointPtr, t: RwLockThreadPtr, i: EndpointIdx| #![trigger new_u.edp_mp[e].owning_thrds.contains((t, i))]
+        new_u.edp_mp.dom().contains(e) && new_u.edp_mp[e].owning_thrds.contains((t, i)) implies {
+            &&& in_domain(new_u, a, new_u.thrd_mp[t].owning_ctn) ==> !in_domain(new_u, b, new_u.edp_mp[e].owning_ctn)
+            &&& in_domain(new_u, b, new_u.thrd_mp[t].owning_ctn) ==> !in_domain(new_u, a, new_u.edp_mp[e].owning_ctn)
+        } by {
+        if e != ep || old_u.edp_mp[ep].owning_thrds.contains((t, i)) { assert(old_u.edp_mp[e].owning_thrds.contains((t, i))); }
+        else { assert(in_domain(old_u, a, new_u.thrd_mp[t].owning_ctn)); }
+    };
+    assert forall|e: RwLockEndpointPtr, t: RwLockThreadPtr, i: EndpointIdx, j: int|
+        #![trigger new_u.edp_mp[e].owning_thrds.contains((t, i)), new_u.edp_mp[e].queue[j]]
+        new_u.edp_mp.dom().contains(e) && new_u.edp_mp[e].owning_thrds.contains((t, i)) && 0 <= j < new_u.edp_mp[e].queue.len() implies {
+            &&& in_domain(new_u, a, new_u.thrd_mp[t].owning_ctn) ==> !in_domain(new_u, b, new_u.thrd_mp[new_u.edp_mp[e].queue[j]].owning_ctn)
+            &&& in_domain(new_u, b, new_u.thrd_mp[t].owning_ctn) ==> !in_domain(new_u, a, new_u.thrd_mp[new_u.edp_mp[e].queue[j]].owning_ctn)
+        } by {
+        if e != ep {
+            assert(old_u.edp_mp[e].owning_thrds.contains((t, i)));
+            assert(old_u.edp_mp[e].queue.contains(old_u.edp_mp[e].queue[j]));
+        } else {
+            if old_u.edp_mp[ep].owning_thrds.contains((t, i)) { assert(old_u.thrd_mp.dom().contains(t)); }
+            else { assert(in_domain(old_u, a, new_u.thrd_mp[t].owning_ctn)); }
+            if j < old_u.edp_mp[ep].queue.len() && new_u.edp_mp[ep].queue[j] == old_u.edp_mp[ep].queue[j] {
+                assert(old_u.edp_mp[ep].queue.contains(old_u.edp_mp[ep].queue[j]));
+            } else { assert(in_domain(old_u, a, new_u.thrd_mp[new_u.edp_mp[ep].queue[j]].owning_ctn)); }
+        }
+    };
+}
+
 /// The step of `thread_exit_enter_step_lr` preserves isolation.
 pub proof fn thread_exit_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
@@ -571,10 +668,10 @@ pub proof fn thread_exit_release_step_iso(old_u: KernelU, new_u: KernelU, cpu_id
         thread_exit_release_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(thread_exit_release_step); reveal(kernel_u_endpoint_released); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_wait_wf);
+    reveal(thread_exit_release_step); reveal(kernel_u_endpoint_released);
     assert(old_u.thrd_mp.dom().contains(old_u.cpu_arr[cpu_id as int].current_thrd->Some_0)) by { reveal(thread_exit_drop_step_pre); };
-    process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
-    memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+    assert(new_u.thrd_mp.dom() =~= old_u.thrd_mp.dom() && new_u.ctn_mp.dom() =~= old_u.ctn_mp.dom());
+    thread_exit_holders_shrunk_implies_isolated_preserved(old_u, new_u, a, b);
 }
 
 /// Locking the tables of the exiting thread's process on a cpu of `a` detaches only PCI functions that process owns and
@@ -1320,21 +1417,40 @@ pub proof fn thread_exit_finish_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: 
         thread_exit_exit_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
-    reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_object_page_owner_wf);
-    let cpu = old_u.cpu_arr[cpu_id as int];
-    if old_u.prc_mp[cpu.current_prc->Some_0].depth == 0 {
-        reveal(container_release_step_pre);
-        let e = cpu_and_container_unlocked(new_u, cpu_id);
-        assert(domain_view(e, b) =~~= domain_view(old_u, b));
-        assert(e.cpu_arr[cpu_id as int].owning_ctn == cpu.owning_ctn);
-        assert(new_u.cpu_arr[cpu_id as int].owning_ctn == cpu.owning_ctn);
-        assert(in_domain(old_u, a, cpu.owning_ctn));
-        assert(!in_domain(old_u, b, cpu.owning_ctn));
-        assert(e.ctn_mp[b].subtree_set == old_u.ctn_mp[b].subtree_set || b == cpu.owning_ctn);
-        assert(!in_domain(new_u, b, cpu.owning_ctn));
-        cpu_and_container_unlocked_keeps_other_view(new_u, cpu_id, b);
-    }
+    if old_u.prc_mp[old_u.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0 { thread_exit_finish_root_step_implies_other_view_unchanged(old_u, new_u, cpu_id, a, b); }
+    else { thread_exit_finish_nonroot_step_implies_other_view_unchanged(old_u, new_u, cpu_id, a, b); }
 }
+
+/// `thread_exit_finish_step_lr` for a thread of its container's root process, whose exit also releases the cpu and the container.
+proof fn thread_exit_finish_root_step_implies_other_view_unchanged(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u), isolated(old_u, a, b), steps_in_domain(old_u, cpu_id, a),
+        thread_exit_exit_step_pre(old_u, cpu_id), thread_exit_exit_step(old_u, new_u, cpu_id),
+        old_u.prc_mp[old_u.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0,
+    ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
+{
+    reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_object_page_owner_wf);
+    reveal(container_release_step_pre);
+    let cpu = old_u.cpu_arr[cpu_id as int];
+    let e = cpu_and_container_unlocked(new_u, cpu_id);
+    assert(domain_view(e, b) =~~= domain_view(old_u, b));
+    assert(e.cpu_arr[cpu_id as int].owning_ctn == cpu.owning_ctn);
+    assert(new_u.cpu_arr[cpu_id as int].owning_ctn == cpu.owning_ctn);
+    assert(in_domain(old_u, a, cpu.owning_ctn));
+    assert(!in_domain(old_u, b, cpu.owning_ctn));
+    assert(e.ctn_mp[b].subtree_set == old_u.ctn_mp[b].subtree_set || b == cpu.owning_ctn);
+    assert(!in_domain(new_u, b, cpu.owning_ctn));
+    cpu_and_container_unlocked_keeps_other_view(new_u, cpu_id, b);
+}
+
+/// `thread_exit_finish_step_lr` for a thread of a non-root process.
+proof fn thread_exit_finish_nonroot_step_implies_other_view_unchanged(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u), isolated(old_u, a, b), steps_in_domain(old_u, cpu_id, a),
+        thread_exit_exit_step_pre(old_u, cpu_id), thread_exit_exit_step(old_u, new_u, cpu_id),
+        old_u.prc_mp[old_u.cpu_arr[cpu_id as int].current_prc->Some_0].depth != 0,
+    ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
+{ reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_object_page_owner_wf); }
 
 /// A state whose cpu `cpu_id` and container of that cpu `cpu_and_container_unlocked` releases keeps the view of a domain that holds
 /// neither.
@@ -1449,6 +1565,27 @@ proof fn thread_exit_finish_step_implies_domain_view_is_exited_view(u: KernelU, 
         domain_view(if u.prc_mp[u.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0 { cpu_and_container_unlocked(n, cpu_id) } else { n }, b)
             == thread_exit_finish_exited_view(domain_view(u, b), cpu_id),
 {
+    thread_exit_finish_step_implies_exited_view_threads_and_cpus(u, n, cpu_id, b);
+    thread_exit_finish_step_implies_exited_view_processes(u, n, cpu_id, b);
+    thread_exit_finish_step_implies_exited_view_containers(u, n, cpu_id, b);
+    assert(domain_view(if u.prc_mp[u.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0 { cpu_and_container_unlocked(n, cpu_id) } else { n }, b)
+        =~~= thread_exit_finish_exited_view(domain_view(u, b), cpu_id));
+}
+
+/// The threads, held endpoints, and cpus of the view of `b` after an exit finish taken by a cpu of `b` are those of
+/// `thread_exit_finish_exited_view` (one part of `thread_exit_finish_step_implies_domain_view_is_exited_view`).
+proof fn thread_exit_finish_step_implies_exited_view_threads_and_cpus(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        thread_exit_exit_step_pre(u, cpu_id), thread_exit_exit_step(u, n, cpu_id),
+    ensures ({
+        let w = domain_view(if u.prc_mp[u.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0 { cpu_and_container_unlocked(n, cpu_id) } else { n }, b);
+        let v = thread_exit_finish_exited_view(domain_view(u, b), cpu_id);
+        w.threads =~= v.threads && w.held_endpoints =~= v.held_endpoints && w.cpus =~= v.cpus
+            && w.endpoints =~= v.endpoints && w.kernel_l4_end == v.kernel_l4_end && w.pci_bars == v.pci_bars
+    }),
+{
     let n = if u.prc_mp[u.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0 { cpu_and_container_unlocked(n, cpu_id) } else { n };
     let cpu = u.cpu_arr[cpu_id as int];
     let (ctn_ptr, prc_ptr) = (cpu.owning_ctn, cpu.current_prc->Some_0);
@@ -1466,7 +1603,105 @@ proof fn thread_exit_finish_step_implies_domain_view_is_exited_view(u: KernelU, 
     };
     assert(unlocked.prc_mp.dom() =~= u.prc_mp.dom());
     process_sole_live_pcid_holder_from_view(u, unlocked, prc_ptr, b);
-    assert(domain_view(n, b) =~~= thread_exit_finish_exited_view(domain_view(u, b), cpu_id)) by {
+    assert({
+        let w = domain_view(n, b);
+        let v = thread_exit_finish_exited_view(domain_view(u, b), cpu_id);
+        w.threads =~= v.threads && w.held_endpoints =~= v.held_endpoints && w.cpus =~= v.cpus
+            && w.endpoints =~= v.endpoints && w.kernel_l4_end == v.kernel_l4_end && w.pci_bars == v.pci_bars
+    }) by {
+        reveal(thread_exit_finish_exited_view); reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed);
+        reveal(kernel_u_cpu_ownership_wf);
+    };
+}
+
+/// The processes and attached PCI functions of the view of `b` after an exit finish taken by a cpu of `b` are those of
+/// `thread_exit_finish_exited_view` (one part of `thread_exit_finish_step_implies_domain_view_is_exited_view`).
+proof fn thread_exit_finish_step_implies_exited_view_processes(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        thread_exit_exit_step_pre(u, cpu_id), thread_exit_exit_step(u, n, cpu_id),
+        ({
+            let w = domain_view(if u.prc_mp[u.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0 { cpu_and_container_unlocked(n, cpu_id) } else { n }, b);
+            let v = thread_exit_finish_exited_view(domain_view(u, b), cpu_id);
+            w.threads =~= v.threads && w.held_endpoints =~= v.held_endpoints && w.cpus =~= v.cpus
+                && w.endpoints =~= v.endpoints && w.kernel_l4_end == v.kernel_l4_end && w.pci_bars == v.pci_bars
+        }),
+    ensures ({
+        let w = domain_view(if u.prc_mp[u.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0 { cpu_and_container_unlocked(n, cpu_id) } else { n }, b);
+        let v = thread_exit_finish_exited_view(domain_view(u, b), cpu_id);
+        w.processes =~= v.processes && w.pci_attached =~~= v.pci_attached
+    }),
+{
+    let n = if u.prc_mp[u.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0 { cpu_and_container_unlocked(n, cpu_id) } else { n };
+    let cpu = u.cpu_arr[cpu_id as int];
+    let (ctn_ptr, prc_ptr) = (cpu.owning_ctn, cpu.current_prc->Some_0);
+    let container = u.ctn_mp[ctn_ptr];
+    let process = u.prc_mp[prc_ptr];
+    let released = if process.depth == 0 { ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..container } } else { container };
+    let unlocked = KernelU {
+        cpu_arr: u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu }),
+        ctn_mp: u.ctn_mp.insert(ctn_ptr, released),
+        prc_mp: u.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..process }),
+        ..u
+    };
+    assert(u.prc_mp.dom().contains(prc_ptr) && in_domain(u, b, process.owning_ctn) && u.thrd_mp[cpu.current_thrd->Some_0].owning_prc == prc_ptr) by {
+        reveal(thread_exit_exit_step_pre); reveal(kernel_u_cpu_ownership_wf);
+    };
+    assert(unlocked.prc_mp.dom() =~= u.prc_mp.dom());
+    process_sole_live_pcid_holder_from_view(u, unlocked, prc_ptr, b);
+    assert({
+        let w = domain_view(n, b);
+        let v = thread_exit_finish_exited_view(domain_view(u, b), cpu_id);
+        w.processes =~= v.processes && w.pci_attached =~~= v.pci_attached
+    }) by {
+        reveal(thread_exit_finish_exited_view); reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed);
+        reveal(kernel_u_cpu_ownership_wf);
+    };
+}
+
+/// The containers of the view of `b` after an exit finish taken by a cpu of `b` are those of
+/// `thread_exit_finish_exited_view` (one part of `thread_exit_finish_step_implies_domain_view_is_exited_view`).
+proof fn thread_exit_finish_step_implies_exited_view_containers(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        thread_exit_exit_step_pre(u, cpu_id), thread_exit_exit_step(u, n, cpu_id),
+        ({
+            let w = domain_view(if u.prc_mp[u.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0 { cpu_and_container_unlocked(n, cpu_id) } else { n }, b);
+            let v = thread_exit_finish_exited_view(domain_view(u, b), cpu_id);
+            w.threads =~= v.threads && w.held_endpoints =~= v.held_endpoints && w.cpus =~= v.cpus
+                && w.endpoints =~= v.endpoints && w.kernel_l4_end == v.kernel_l4_end && w.pci_bars == v.pci_bars
+        }),
+        ({
+            let w = domain_view(if u.prc_mp[u.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0 { cpu_and_container_unlocked(n, cpu_id) } else { n }, b);
+            let v = thread_exit_finish_exited_view(domain_view(u, b), cpu_id);
+            w.processes =~= v.processes && w.pci_attached =~~= v.pci_attached
+        }),
+    ensures ({
+        let w = domain_view(if u.prc_mp[u.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0 { cpu_and_container_unlocked(n, cpu_id) } else { n }, b);
+        let v = thread_exit_finish_exited_view(domain_view(u, b), cpu_id);
+        w.containers =~= v.containers
+    }),
+{
+    let n = if u.prc_mp[u.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0 { cpu_and_container_unlocked(n, cpu_id) } else { n };
+    let cpu = u.cpu_arr[cpu_id as int];
+    let (ctn_ptr, prc_ptr) = (cpu.owning_ctn, cpu.current_prc->Some_0);
+    let container = u.ctn_mp[ctn_ptr];
+    let process = u.prc_mp[prc_ptr];
+    let released = if process.depth == 0 { ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..container } } else { container };
+    let unlocked = KernelU {
+        cpu_arr: u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu }),
+        ctn_mp: u.ctn_mp.insert(ctn_ptr, released),
+        prc_mp: u.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..process }),
+        ..u
+    };
+    assert(u.prc_mp.dom().contains(prc_ptr) && in_domain(u, b, process.owning_ctn) && u.thrd_mp[cpu.current_thrd->Some_0].owning_prc == prc_ptr) by {
+        reveal(thread_exit_exit_step_pre); reveal(kernel_u_cpu_ownership_wf);
+    };
+    assert(unlocked.prc_mp.dom() =~= u.prc_mp.dom());
+    process_sole_live_pcid_holder_from_view(u, unlocked, prc_ptr, b);
+    assert(domain_view(n, b).containers =~= thread_exit_finish_exited_view(domain_view(u, b), cpu_id).containers) by {
         reveal(thread_exit_finish_exited_view); reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed);
         reveal(kernel_u_cpu_ownership_wf);
     };
