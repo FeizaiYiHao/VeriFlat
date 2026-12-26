@@ -28,6 +28,12 @@ The boot code was taken from Atmosphere's loader and kernel (upstream revision
   `src/ring_buffer.rs`
 - `boot/vsys/src/logger.rs` (from `asys/src/logger.rs`)
 
+The NVMe driver and its benchmark were ported from Atmosphere's `nvme_driver/`, `user/libdma/` and
+`ring_buffer/` (upstream revision `c7cece4b091363d9cb8d7b4e473b7d0daf111620`, 2026-11-18):
+
+- `boot/dom0-bench/src/nvme/`: `cmd.rs`, `regs.rs`, `queue.rs`, `device.rs`, `dma.rs`, `ring_buffer.rs`, `mod.rs`,
+  `nvme_test.rs` (portions)
+
 The first versions of these verified-kernel files were copied from Atmosphere's `kernel/verified/`
 (upstream revision `4f5327d9969c88573cd85e381c0ce243e03a924f`, 2025-10-14) and have been rewritten since:
 
@@ -192,6 +198,40 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+## Redox OS drivers
+
+Upstream: <https://gitlab.redox-os.org/redox-os/drivers> (mirror <https://github.com/redox-os/drivers>, revision
+`084587ed0245098c9d28916f34aae90d96001964`, 2019-09-11, file `nvmed/src/nvme.rs`), license: MIT. Taken through
+RedLeaf and Atmosphere.
+
+- `boot/dom0-bench/src/nvme/cmd.rs`, `boot/dom0-bench/src/nvme/queue.rs`, `boot/dom0-bench/src/nvme/device.rs` (portions)
+- `boot/dom0-bench/src/nvme/dma.rs` (portions, through Atmosphere's `user/libdma/src/dma.rs`, whose header reads
+  "Adapted from the Redox OS Project: Copyright (c) 2017 Redox OS Developers, MIT License")
+
+```
+MIT License
+
+Copyright (c) 2017 Redox OS
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## RedLeaf
 
 Upstream: <https://github.com/mars-research/redleaf> (revision `7194295d1968c8013ae6b3d104a9192f03516449`,
@@ -200,3 +240,5 @@ Atmosphere, which distributes them under its MIT license (above).
 
 - `boot/kernel/src/boot/ap_start.asm` (portions, from `kernel/src/entryother.asm`)
 - `boot/aloader/src/boot/crt0.asm` and `boot/aloader/src/linker.ld` (portions)
+- `boot/dom0-bench/src/nvme/`: `cmd.rs`, `regs.rs`, `dma.rs`, `queue.rs`, `device.rs` (portions, from
+  `lib/devices/nvme/` and `lib/devices/libdma/`)
