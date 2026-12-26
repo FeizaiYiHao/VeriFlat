@@ -255,14 +255,11 @@ pub proof fn iommu_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLabel,
     }
 }
 
-/// An IOMMU step keeps pagetable lock consistency, the VA progress of every cpu inside, and both fill quotas: the map enter
-/// and exit steps take and drop a read hold and the windows of the VA range, and the other steps change only the IOMMU table
-/// of `d`'s process, which no other cpu reads.
-pub proof fn iommu_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+/// `iommu_step_implies_table_invariants_kept` for the label `IommuMap4kEnter`.
+proof fn iommu_map_4k_enter_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        new_container_locks_held(u),
-        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), iommu_ops_hold(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u),
-        fill_quota_2m(u), iommu_label(l), labeled_step(l, u, u2, d),
+        new_container_locks_held(u), kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), iommu_ops_hold(u), pagetable_locks_consistent(u),
+        table_ops_vas(u), fill_quota(u), fill_quota_2m(u), labeled_step(l, u, u2, d), l is IommuMap4kEnter,
     ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
 {
     reveal(kernel_u_cpu_ownership_wf);
@@ -273,84 +270,315 @@ pub proof fn iommu_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l
     let p0 = cur_thread(u, d).owning_prc;
     if in_iommu(u, d) { assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]); assert(iommu_op_holds(u, d)); }
     if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && table_op_vas(u, d)); }
-    match l {
-        StepLabel::IommuMap4kEnter { va_range, iova_range } => {
-            reveal(iommu_map_4k_enter_step_pre); reveal(iommu_map_4k_enter_step);
-            table_enter_implies_locks_consistent_kept(u, u2, d, p0, va_range, false);
-            let pt = u.prc_mp[p0].pt->Some_0;
-            let it = u.prc_mp[p0].it->Some_0;
-            assert(u2.prc_mp[p0].pt->Some_0.mapping_4k == pt.mapping_4k && u2.prc_mp[p0].it->Some_0.mapping_4k == it.mapping_4k);
-            assert forall|k: int| #![trigger va_range.view()[k]] 0 <= k < va_range.len
-                implies pt.mapping_4k.dom().contains(va_range.view()[k]) && !pt.mapping_4k[va_range.view()[k]].is_io
-                    && !it.mapping_4k.dom().contains(iova_range.view()[k]) by {
-                assert(pt.mapping_4k.dom().contains(va_range.view()[k]));
-                assert(!it.mapping_4k.dom().contains(iova_range.view()[k]));
-            };
-            assert(table_op(u2, d) ==> table_op_vas(u2, d));
-        },
-        StepLabel::IommuMap4kDirectory => {
-            reveal(iommu_map_4k_directory_step_pre); reveal(iommu_map_4k_directory_step); table_views_same_implies_locks_consistent_kept(u, u2, d); assert(table_op(u2, d) ==> table_op_vas(u2, d));
-        },
-        StepLabel::IommuMap4kLeaf => {
-            reveal(iommu_map_4k_leaf_step_pre); reveal(iommu_map_4k_leaf_step);
-            let prog = table_progress(u, d);
-            let r = prog->IommuMap4k_iova_range;
-            let m = prog->IommuMap4k_mapped as int;
-            assert forall|k: int| #![trigger r.view()[k]] m + 1 <= k < r.len
-                implies !u2.prc_mp[p0].it->Some_0.mapping_4k.dom().contains(r.view()[k]) by {
-                assert(r.view()[k] != r.view()[m]);
-                assert(table_mapping(u, d).dom().contains(prog->IommuMap4k_va_range.view()[k]));
-            };
-            assert(table_op_vas(u2, d));
-            table_views_same_implies_locks_consistent_kept(u, u2, d);
-        },
-        StepLabel::IommuMap4kExit => {
-            reveal(iommu_map_4k_exit_step_pre); reveal(iommu_map_4k_exit_step); table_exit_implies_locks_consistent_kept(u, u2, d, p0); assert(table_op(u2, d) ==> table_op_vas(u2, d));
-        },
-        StepLabel::IommuUnmap4kEnter { iova_range } => {
-            reveal(iommu_unmap_4k_enter_step_pre); reveal(iommu_unmap_4k_enter_step);
-            table_views_same_implies_locks_consistent_kept(u, u2, d);
-            assert(table_op(u2, d) ==> table_op_vas(u2, d));
-        },
-        StepLabel::IommuUnmap4kLeaf => {
-            reveal(iommu_unmap_4k_leaf_step_pre); reveal(iommu_unmap_4k_leaf_step); table_views_same_implies_locks_consistent_kept(u, u2, d); assert(table_op(u2, d) ==> table_op_vas(u2, d));
-        },
-        StepLabel::IommuUnmap4kFlush => {
-            reveal(iommu_unmap_4k_flush_step_pre); reveal(iommu_unmap_4k_flush_step); table_views_same_implies_locks_consistent_kept(u, u2, d); assert(table_op(u2, d) ==> table_op_vas(u2, d));
-        },
-        StepLabel::IommuUnmap4kRefund => {
-            reveal(iommu_unmap_4k_refund_step_pre); reveal(iommu_unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
-            table_views_same_implies_locks_consistent_kept(u, u2, d);
-            assert(cur_thread(u2, d).syscall_progress == cur_thread(u, d).syscall_progress);
-            assert(!table_op(u2, d));
-        },
-        StepLabel::IommuUnmap4kExit => {
-            reveal(iommu_unmap_4k_exit_step_pre); reveal(iommu_unmap_4k_exit_step); table_views_same_implies_locks_consistent_kept(u, u2, d); assert(table_op(u2, d) ==> table_op_vas(u2, d));
-        },
-        _ => {},
-    }
+    reveal(iommu_map_4k_enter_step_pre); reveal(iommu_map_4k_enter_step);
+    let va_range = l->IommuMap4kEnter_va_range;
+    let iova_range = l->IommuMap4kEnter_iova_range;
+    table_enter_implies_locks_consistent_kept(u, u2, d, p0, va_range, false);
+    let pt = u.prc_mp[p0].pt->Some_0;
+    let it = u.prc_mp[p0].it->Some_0;
+    assert(u2.prc_mp[p0].pt->Some_0.mapping_4k == pt.mapping_4k && u2.prc_mp[p0].it->Some_0.mapping_4k == it.mapping_4k);
+    assert forall|k: int| #![trigger va_range.view()[k]] 0 <= k < va_range.len
+        implies pt.mapping_4k.dom().contains(va_range.view()[k]) && !pt.mapping_4k[va_range.view()[k]].is_io
+            && !it.mapping_4k.dom().contains(iova_range.view()[k]) by {
+        assert(pt.mapping_4k.dom().contains(va_range.view()[k]));
+        assert(!it.mapping_4k.dom().contains(iova_range.view()[k]));
+    };
+    assert(table_op(u2, d) ==> table_op_vas(u2, d));
     assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
         implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
         assert(table_view(u2, p).0 == table_present(u2, p));
     };
-    // The VA progress: only the IOMMU table of `p0` changes, which only an IOMMU map on `p0` reads, and `d` holds `p0`.
     assert forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 implies table_maps(u2, p) == table_maps(u, p) by {};
+    assert(table_maps(u2, p0).0 == table_maps(u, p0).0 && table_maps(u2, p0).1 == table_maps(u, p0).1 && table_maps(u2, p0).2 == table_maps(u, p0).2);
+    assert(!held_by_other(u.prc_mp[p0].lock_state, d));
+    iommu_table_step_implies_vas_and_fill_quotas_kept(u, u2, d, p0);
+}
+
+/// `iommu_step_implies_table_invariants_kept` for the label `IommuMap4kDirectory`.
+proof fn iommu_map_4k_directory_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        new_container_locks_held(u), kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), iommu_ops_hold(u), pagetable_locks_consistent(u),
+        table_ops_vas(u), fill_quota(u), fill_quota_2m(u), labeled_step(l, u, u2, d), l is IommuMap4kDirectory,
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    iommu_step_implies_frame(u, u2, l, d);
+    iommu_step_implies_kill_frame(u, u2, l, d);
+    kill_frames_implies_holder_refs_kept(u, u2, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
+    let p0 = cur_thread(u, d).owning_prc;
+    if in_iommu(u, d) { assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]); assert(iommu_op_holds(u, d)); }
+    if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && table_op_vas(u, d)); }
+    reveal(iommu_map_4k_directory_step_pre); reveal(iommu_map_4k_directory_step);
+    table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert(table_op(u2, d) ==> table_op_vas(u2, d));
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
+        implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 implies table_maps(u2, p) == table_maps(u, p) by {};
+    assert(table_maps(u2, p0).0 == table_maps(u, p0).0 && table_maps(u2, p0).1 == table_maps(u, p0).1 && table_maps(u2, p0).2 == table_maps(u, p0).2);
+    assert(!held_by_other(u.prc_mp[p0].lock_state, d));
+    iommu_table_step_implies_vas_and_fill_quotas_kept(u, u2, d, p0);
+}
+
+/// `iommu_step_implies_table_invariants_kept` for the label `IommuMap4kLeaf`.
+proof fn iommu_map_4k_leaf_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        new_container_locks_held(u), kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), iommu_ops_hold(u), pagetable_locks_consistent(u),
+        table_ops_vas(u), fill_quota(u), fill_quota_2m(u), labeled_step(l, u, u2, d), l is IommuMap4kLeaf,
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    iommu_step_implies_frame(u, u2, l, d);
+    iommu_step_implies_kill_frame(u, u2, l, d);
+    kill_frames_implies_holder_refs_kept(u, u2, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
+    let p0 = cur_thread(u, d).owning_prc;
+    if in_iommu(u, d) { assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]); assert(iommu_op_holds(u, d)); }
+    if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && table_op_vas(u, d)); }
+    reveal(iommu_map_4k_leaf_step_pre); reveal(iommu_map_4k_leaf_step);
+    let prog = table_progress(u, d);
+    let r = prog->IommuMap4k_iova_range;
+    let m = prog->IommuMap4k_mapped as int;
+    assert forall|k: int| #![trigger r.view()[k]] m + 1 <= k < r.len
+        implies !u2.prc_mp[p0].it->Some_0.mapping_4k.dom().contains(r.view()[k]) by {
+        assert(r.view()[k] != r.view()[m]);
+        assert(table_mapping(u, d).dom().contains(prog->IommuMap4k_va_range.view()[k]));
+    };
+    assert(table_op_vas(u2, d));
+    table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
+        implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 implies table_maps(u2, p) == table_maps(u, p) by {};
+    assert(table_maps(u2, p0).0 == table_maps(u, p0).0 && table_maps(u2, p0).1 == table_maps(u, p0).1 && table_maps(u2, p0).2 == table_maps(u, p0).2);
+    assert(!held_by_other(u.prc_mp[p0].lock_state, d));
+    iommu_table_step_implies_vas_and_fill_quotas_kept(u, u2, d, p0);
+}
+
+/// `iommu_step_implies_table_invariants_kept` for the label `IommuMap4kExit`.
+proof fn iommu_map_4k_exit_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        new_container_locks_held(u), kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), iommu_ops_hold(u), pagetable_locks_consistent(u),
+        table_ops_vas(u), fill_quota(u), fill_quota_2m(u), labeled_step(l, u, u2, d), l is IommuMap4kExit,
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    iommu_step_implies_frame(u, u2, l, d);
+    iommu_step_implies_kill_frame(u, u2, l, d);
+    kill_frames_implies_holder_refs_kept(u, u2, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
+    let p0 = cur_thread(u, d).owning_prc;
+    if in_iommu(u, d) { assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]); assert(iommu_op_holds(u, d)); }
+    if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && table_op_vas(u, d)); }
+    reveal(iommu_map_4k_exit_step_pre); reveal(iommu_map_4k_exit_step);
+    table_exit_implies_locks_consistent_kept(u, u2, d, p0);
+    assert(table_op(u2, d) ==> table_op_vas(u2, d));
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
+        implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 implies table_maps(u2, p) == table_maps(u, p) by {};
+    assert(table_maps(u2, p0).0 == table_maps(u, p0).0 && table_maps(u2, p0).1 == table_maps(u, p0).1 && table_maps(u2, p0).2 == table_maps(u, p0).2);
+    assert(!held_by_other(u.prc_mp[p0].lock_state, d));
+    iommu_table_step_implies_vas_and_fill_quotas_kept(u, u2, d, p0);
+}
+
+/// `iommu_step_implies_table_invariants_kept` for the label `IommuUnmap4kEnter`.
+proof fn iommu_unmap_4k_enter_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        new_container_locks_held(u), kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), iommu_ops_hold(u), pagetable_locks_consistent(u),
+        table_ops_vas(u), fill_quota(u), fill_quota_2m(u), labeled_step(l, u, u2, d), l is IommuUnmap4kEnter,
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    iommu_step_implies_frame(u, u2, l, d);
+    iommu_step_implies_kill_frame(u, u2, l, d);
+    kill_frames_implies_holder_refs_kept(u, u2, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
+    let p0 = cur_thread(u, d).owning_prc;
+    if in_iommu(u, d) { assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]); assert(iommu_op_holds(u, d)); }
+    if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && table_op_vas(u, d)); }
+    reveal(iommu_unmap_4k_enter_step_pre); reveal(iommu_unmap_4k_enter_step);
+    table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert(table_op(u2, d) ==> table_op_vas(u2, d));
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
+        implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 implies table_maps(u2, p) == table_maps(u, p) by {};
+    assert(table_maps(u2, p0).0 == table_maps(u, p0).0 && table_maps(u2, p0).1 == table_maps(u, p0).1 && table_maps(u2, p0).2 == table_maps(u, p0).2);
+    assert(!held_by_other(u.prc_mp[p0].lock_state, d));
+    iommu_table_step_implies_vas_and_fill_quotas_kept(u, u2, d, p0);
+}
+
+/// `iommu_step_implies_table_invariants_kept` for the label `IommuUnmap4kLeaf`.
+proof fn iommu_unmap_4k_leaf_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        new_container_locks_held(u), kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), iommu_ops_hold(u), pagetable_locks_consistent(u),
+        table_ops_vas(u), fill_quota(u), fill_quota_2m(u), labeled_step(l, u, u2, d), l is IommuUnmap4kLeaf,
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    iommu_step_implies_frame(u, u2, l, d);
+    iommu_step_implies_kill_frame(u, u2, l, d);
+    kill_frames_implies_holder_refs_kept(u, u2, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
+    let p0 = cur_thread(u, d).owning_prc;
+    if in_iommu(u, d) { assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]); assert(iommu_op_holds(u, d)); }
+    if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && table_op_vas(u, d)); }
+    reveal(iommu_unmap_4k_leaf_step_pre); reveal(iommu_unmap_4k_leaf_step);
+    table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert(table_op(u2, d) ==> table_op_vas(u2, d));
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
+        implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 implies table_maps(u2, p) == table_maps(u, p) by {};
+    assert(table_maps(u2, p0).0 == table_maps(u, p0).0 && table_maps(u2, p0).1 == table_maps(u, p0).1 && table_maps(u2, p0).2 == table_maps(u, p0).2);
+    assert(!held_by_other(u.prc_mp[p0].lock_state, d));
+    iommu_table_step_implies_vas_and_fill_quotas_kept(u, u2, d, p0);
+}
+
+/// `iommu_step_implies_table_invariants_kept` for the label `IommuUnmap4kFlush`.
+proof fn iommu_unmap_4k_flush_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        new_container_locks_held(u), kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), iommu_ops_hold(u), pagetable_locks_consistent(u),
+        table_ops_vas(u), fill_quota(u), fill_quota_2m(u), labeled_step(l, u, u2, d), l is IommuUnmap4kFlush,
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    iommu_step_implies_frame(u, u2, l, d);
+    iommu_step_implies_kill_frame(u, u2, l, d);
+    kill_frames_implies_holder_refs_kept(u, u2, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
+    let p0 = cur_thread(u, d).owning_prc;
+    if in_iommu(u, d) { assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]); assert(iommu_op_holds(u, d)); }
+    if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && table_op_vas(u, d)); }
+    reveal(iommu_unmap_4k_flush_step_pre); reveal(iommu_unmap_4k_flush_step);
+    table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert(table_op(u2, d) ==> table_op_vas(u2, d));
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
+        implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 implies table_maps(u2, p) == table_maps(u, p) by {};
+    assert(table_maps(u2, p0).0 == table_maps(u, p0).0 && table_maps(u2, p0).1 == table_maps(u, p0).1 && table_maps(u2, p0).2 == table_maps(u, p0).2);
+    assert(!held_by_other(u.prc_mp[p0].lock_state, d));
+    iommu_table_step_implies_vas_and_fill_quotas_kept(u, u2, d, p0);
+}
+
+/// `iommu_step_implies_table_invariants_kept` for the label `IommuUnmap4kRefund`.
+proof fn iommu_unmap_4k_refund_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        new_container_locks_held(u), kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), iommu_ops_hold(u), pagetable_locks_consistent(u),
+        table_ops_vas(u), fill_quota(u), fill_quota_2m(u), labeled_step(l, u, u2, d), l is IommuUnmap4kRefund,
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    iommu_step_implies_frame(u, u2, l, d);
+    iommu_step_implies_kill_frame(u, u2, l, d);
+    kill_frames_implies_holder_refs_kept(u, u2, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
+    let p0 = cur_thread(u, d).owning_prc;
+    if in_iommu(u, d) { assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]); assert(iommu_op_holds(u, d)); }
+    if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && table_op_vas(u, d)); }
+    reveal(iommu_unmap_4k_refund_step_pre); reveal(iommu_unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
+    table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert(cur_thread(u2, d).syscall_progress == cur_thread(u, d).syscall_progress);
+    assert(!table_op(u2, d));
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
+        implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 implies table_maps(u2, p) == table_maps(u, p) by {};
+    assert(table_maps(u2, p0).0 == table_maps(u, p0).0 && table_maps(u2, p0).1 == table_maps(u, p0).1 && table_maps(u2, p0).2 == table_maps(u, p0).2);
+    assert(!held_by_other(u.prc_mp[p0].lock_state, d));
+    iommu_table_step_implies_vas_and_fill_quotas_kept(u, u2, d, p0);
+}
+
+/// `iommu_step_implies_table_invariants_kept` for the label `IommuUnmap4kExit`.
+proof fn iommu_unmap_4k_exit_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        new_container_locks_held(u), kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), iommu_ops_hold(u), pagetable_locks_consistent(u),
+        table_ops_vas(u), fill_quota(u), fill_quota_2m(u), labeled_step(l, u, u2, d), l is IommuUnmap4kExit,
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    iommu_step_implies_frame(u, u2, l, d);
+    iommu_step_implies_kill_frame(u, u2, l, d);
+    kill_frames_implies_holder_refs_kept(u, u2, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
+    let p0 = cur_thread(u, d).owning_prc;
+    if in_iommu(u, d) { assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]); assert(iommu_op_holds(u, d)); }
+    if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && table_op_vas(u, d)); }
+    reveal(iommu_unmap_4k_exit_step_pre); reveal(iommu_unmap_4k_exit_step);
+    table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert(table_op(u2, d) ==> table_op_vas(u2, d));
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
+        implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 implies table_maps(u2, p) == table_maps(u, p) by {};
+    assert(table_maps(u2, p0).0 == table_maps(u, p0).0 && table_maps(u2, p0).1 == table_maps(u, p0).1 && table_maps(u2, p0).2 == table_maps(u, p0).2);
+    assert(!held_by_other(u.prc_mp[p0].lock_state, d));
+    iommu_table_step_implies_vas_and_fill_quotas_kept(u, u2, d, p0);
+}
+
+/// An IOMMU step keeps pagetable lock consistency, the VA progress of every cpu inside, and both fill quotas: the map enter
+/// and exit steps take and drop a read hold and the windows of the VA range, and the other steps change only the IOMMU table
+/// of `d`'s process, which no other cpu reads. One label at a time.
+pub proof fn iommu_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        new_container_locks_held(u),
+        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), iommu_ops_hold(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u),
+        fill_quota_2m(u), iommu_label(l), labeled_step(l, u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
+{
+    if l is IommuMap4kEnter { iommu_map_4k_enter_step_implies_table_invariants_kept(u, u2, l, d); }
+    else if l is IommuMap4kDirectory { iommu_map_4k_directory_step_implies_table_invariants_kept(u, u2, l, d); }
+    else if l is IommuMap4kLeaf { iommu_map_4k_leaf_step_implies_table_invariants_kept(u, u2, l, d); }
+    else if l is IommuMap4kExit { iommu_map_4k_exit_step_implies_table_invariants_kept(u, u2, l, d); }
+    else if l is IommuUnmap4kEnter { iommu_unmap_4k_enter_step_implies_table_invariants_kept(u, u2, l, d); }
+    else if l is IommuUnmap4kLeaf { iommu_unmap_4k_leaf_step_implies_table_invariants_kept(u, u2, l, d); }
+    else if l is IommuUnmap4kFlush { iommu_unmap_4k_flush_step_implies_table_invariants_kept(u, u2, l, d); }
+    else if l is IommuUnmap4kRefund { iommu_unmap_4k_refund_step_implies_table_invariants_kept(u, u2, l, d); }
+    else { iommu_unmap_4k_exit_step_implies_table_invariants_kept(u, u2, l, d); }
+}
+
+/// The VA progress and both fill quotas after an IOMMU step of `d` on its process `p0` that keeps every table's presence and
+/// windows, every mapping the VA progress reads but the IOMMU table of `p0`, and `d`'s own VA progress: only an IOMMU map on
+/// `p0` reads that table, and `d` holds `p0`.
+proof fn iommu_table_step_implies_vas_and_fill_quotas_kept(u: KernelU, u2: KernelU, d: CpuId, p0: RwLockProcessPtr)
+    requires
+        pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u), iommu_ops_hold(u), others_kept(u, u2, d), others_unchanged(u, u2, d),
+        others_slices_same(u, u2, d), !table_sharer(u2, d),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
+            ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+        forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 ==> table_maps(u2, p) == table_maps(u, p),
+        table_maps(u2, p0).0 == table_maps(u, p0).0, table_maps(u2, p0).1 == table_maps(u, p0).1, table_maps(u2, p0).2 == table_maps(u, p0).2,
+        !held_by_other(u.prc_mp[p0].lock_state, d), table_op(u2, d) ==> table_op_vas(u2, d),
+        table_op(u2, d) && table_filling(u2, d) ==> fill_quota_at(u2, d) && fill_quota_2m_at(u2, d),
+    ensures table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
+{
     assert forall|c: CpuId| #![trigger table_sharer(u2, c)] table_sharer(u2, c) implies sharer_vas(u2, c) by {
         assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
         assert(other_cpu_unchanged(u, u2, c));
         assert(table_sharer(u, c));
         assert(sharer_vas(u, c) && table_progress(u2, c) == table_progress(u, c));
         let r = table_range(u, c);
+        let p = table_proc(u, c);
+        if p != p0 { assert(table_maps(u2, p) == table_maps(u, p)); }
         assert(table_mapping(u2, c) == table_mapping(u, c));
         if sharer_child(u, c) is Some {
             let ch = sharer_child(u, c)->Some_0;
+            if ch != p0 { assert(table_maps(u2, ch) == table_maps(u, ch)); }
             assert(u2.prc_mp[ch].pt->Some_0.mapping_4k == u.prc_mp[ch].pt->Some_0.mapping_4k);
         }
     };
-    assert(table_maps(u2, p0).0 == table_maps(u, p0).0 && table_maps(u2, p0).1 == table_maps(u, p0).1 && table_maps(u2, p0).2 == table_maps(u, p0).2);
-    assert(!held_by_other(u.prc_mp[p0].lock_state, d));
     iommu_table_step_implies_other_ops_vas_kept(u, u2, d, p0);
-    assert(table_op(u2, d) ==> table_op_vas(u2, d));
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) implies table_op_vas(u2, c) by { if c != d { assert(table_op(u2, c) && c != d); } };
     windows_grown_implies_fill_quotas_kept(u, u2, d);
 }
