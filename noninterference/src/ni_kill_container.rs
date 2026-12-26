@@ -43,6 +43,40 @@ pub proof fn kill_container_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id
     };
 }
 
+/// The view of `b` after a container kill entry on a cpu of `b` that marks the child at `child_index` of the cpu's container.
+#[verifier::opaque]
+spec fn kill_container_enter_post_view(v: DomainView, cpu_id: CpuId, child_index: usize) -> DomainView {
+    let cpu = v.cpus[cpu_id as int]->Some_0;
+    let (owner, prc_ptr, thrd_ptr) = (cpu.owning_ctn, cpu.current_prc->Some_0, cpu.current_thrd->Some_0);
+    let child = v.containers[owner].children[child_index as int];
+    let locked = LockStateU::WriteLocked { writer: cpu_id };
+    DomainView {
+        containers: v.containers.insert(child, ContainerU { lock_state: locked, being_killed: true, ..v.containers[child] }),
+        processes: v.processes.insert(prc_ptr, ProcessU { lock_state: locked, ..v.processes[prc_ptr] }),
+        threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: locked, syscall_progress: kill_container_progress(child, ContainerKillStage::Walk), ..v.threads[thrd_ptr] }), ..v
+    }
+}
+
+/// The view of `b` after a container kill entry on a cpu of `b` is `kill_container_enter_post_view` of its view before. The child it
+/// marks lies below the cpu's container, so in `b`.
+proof fn kill_container_enter_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, child_index: usize, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u), u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        kill_container_enter_step_pre(u, cpu_id, child_index), kill_container_enter_step(u, n, cpu_id, child_index),
+    ensures domain_view(n, b) == kill_container_enter_post_view(domain_view(u, b), cpu_id, child_index),
+{
+    let owner = u.cpu_arr[cpu_id as int].owning_ctn;
+    let child = u.ctn_mp[owner].children[child_index as int];
+    assert(in_domain(u, b, child)) by {
+        reveal(kill_container_enter_step_pre); reveal(kernel_u_container_tree_wf); reveal(kernel_u_cpu_ownership_wf); broadcast use vstd::seq::Seq::lemma_index_contains;
+        assert(u.ctn_mp[child].uppertree_seq.contains(owner));
+        if owner != b { assert(u.ctn_mp[owner].uppertree_seq.contains(b)); }
+    };
+    assert(domain_view(n, b) =~~= kill_container_enter_post_view(domain_view(u, b), cpu_id, child_index)) by {
+        reveal(kill_container_enter_post_view); reveal(kill_container_enter_step_pre); reveal(kill_container_enter_step); reveal(kernel_u_cpu_ownership_wf);
+    };
+}
+
 /// Equal views of `b` and the same container kill entry, taken by a cpu of `b` in both states, give equal views of `b`
 /// afterwards. The child it marks lies below the cpu's container, so in `b`.
 pub proof fn kill_container_enter_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -57,28 +91,10 @@ pub proof fn kill_container_enter_steps_from_equal_views_implies_equal_views(u1:
         peer_objects_agree(StepLabel::KillContainerEnter { child_index }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let cpu = v.cpus[cpu_id as int]->Some_0;
-        let (owner, prc_ptr, thrd_ptr) = (cpu.owning_ctn, cpu.current_prc->Some_0, cpu.current_thrd->Some_0);
-        let child = v.containers[owner].children[child_index as int];
-        let locked = LockStateU::WriteLocked { writer: cpu_id };
-        DomainView {
-            containers: v.containers.insert(child, ContainerU { lock_state: locked, being_killed: true, ..v.containers[child] }),
-            processes: v.processes.insert(prc_ptr, ProcessU { lock_state: locked, ..v.processes[prc_ptr] }),
-            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: locked, syscall_progress: kill_container_progress(child, ContainerKillStage::Walk), ..v.threads[thrd_ptr] }), ..v
-        }
-    };
-    let owner = u1.cpu_arr[cpu_id as int].owning_ctn;
-    let child = u1.ctn_mp[owner].children[child_index as int];
     assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
     assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
-    assert(in_domain(u1, b, child) && in_domain(u2, b, child)) by {
-        reveal(kill_container_enter_step_pre); reveal(kernel_u_container_tree_wf); reveal(kernel_u_cpu_ownership_wf); broadcast use vstd::seq::Seq::lemma_index_contains;
-        assert(u1.ctn_mp[child].uppertree_seq.contains(owner) && u2.ctn_mp[child].uppertree_seq.contains(owner));
-        if owner != b { assert(u1.ctn_mp[owner].uppertree_seq.contains(b) && u2.ctn_mp[owner].uppertree_seq.contains(b)); }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kill_container_enter_step_pre); reveal(kill_container_enter_step); reveal(kernel_u_cpu_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kill_container_enter_step_pre); reveal(kill_container_enter_step); reveal(kernel_u_cpu_ownership_wf); };
+    kill_container_enter_step_implies_domain_view_is_post_view(u1, n1, cpu_id, child_index, b);
+    kill_container_enter_step_implies_domain_view_is_post_view(u2, n2, cpu_id, child_index, b);
 }
 
 /// The step of `kill_container_enter_step_lr` preserves isolation.
