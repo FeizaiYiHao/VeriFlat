@@ -631,6 +631,7 @@ pub(super) proof fn new_container_root_created_from_k(
         .union(funding_pages.to_set());
     assert(moved.contains(container_page) && moved.contains(pages[4]) && moved.contains(pages[8])) by {
         reveal(new_container_moved_pages); reveal(new_container_bootstrap_4k_pages); broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+        thread_staged_2m_pages_wf_at(pre.thrd_mp, pre.pg_arr, thread, container_page); page_ptr_2m_valid_implies_page_index_2m_valid(container_page);
         page_2m_all_ptrs_contains_head(page_ptr2page_index(container_page));
     };
     kernel_container_root_created_implies_u_step(pre, post, created, parent, container_page, pages[4], thread, transfer_cpu_id, funding, process_quota_4k, moved, pages[7], pcid_allocator_page, progress, cpu_id);
