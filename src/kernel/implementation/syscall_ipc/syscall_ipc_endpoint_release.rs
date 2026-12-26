@@ -50,7 +50,8 @@ pub(super) fn ipc_finish_endpoint_transit_release_and_end_step(
                 RetValueType::Success
             } else { RetValueType::ErrorIpcEndpointOwnerMismatch }
         },
-        transit_k == (KernelK { thrd_mp: transit_k.thrd_mp, edp_mp: transit_k.edp_mp, sched_mp: transit_k.sched_mp, ..old(steps).snapshot_k() }),
+        transit_k == (KernelK { thrd_mp: transit_k.thrd_mp, edp_mp: transit_k.edp_mp, sched_mp: transit_k.sched_mp, cpu_op: transit_k.cpu_op, ..old(steps).snapshot_k() }),
+        cpu_op_same_or_woke(old(steps).snapshot_k().cpu_op.view(), transit_k.cpu_op.view(), wake_cpu_id),
         transit_k.thrd_mp.unchanged_except(&old(steps).snapshot_k().thrd_mp, receiver_thrd_ptr),
         transit_k.thrd_mp.spec_index(receiver_thrd_ptr).locking_thread() == old(steps).snapshot_k().thrd_mp.spec_index(receiver_thrd_ptr).locking_thread(),
         transit_k.thrd_mp.spec_index(receiver_thrd_ptr).being_killed() == old(steps).snapshot_k().thrd_mp.spec_index(receiver_thrd_ptr).being_killed(),

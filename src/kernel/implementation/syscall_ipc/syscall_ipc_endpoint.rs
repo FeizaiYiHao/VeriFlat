@@ -426,6 +426,7 @@ pub(super) fn ipc_finish_endpoint_transit(
 ) -> (ret: RetValueType)
     requires
         old(krnl).inv(),
+        !cpu_may_halt_unwoken(old(krnl).cpu_op.view(), wake_cpu_id),
         receiver_thrd_ptr == current_thrd_ptr || receiver_thrd_ptr == peer_thrd_ptr,
         edp_idx_valid(source_edp_idx),
         old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread() is Write,
@@ -455,7 +456,8 @@ pub(super) fn ipc_finish_endpoint_transit(
             &&& old(steps).snapshot_k().ctn_mp.dom().contains(container)
             &&& result == if owner == container || old(steps).snapshot_k().ctn_mp.spec_index(container).view().uppertree_seq.view().contains(owner) { RetValueType::Success } else { RetValueType::ErrorIpcEndpointOwnerMismatch }
         },
-        *old(krnl) == (KernelK { thrd_mp: old(krnl).thrd_mp, edp_mp: old(krnl).edp_mp, sched_mp: old(krnl).sched_mp, ..old(steps).snapshot_k() }),
+        *old(krnl) == (KernelK { thrd_mp: old(krnl).thrd_mp, edp_mp: old(krnl).edp_mp, sched_mp: old(krnl).sched_mp, cpu_op: old(krnl).cpu_op, ..old(steps).snapshot_k() }),
+        cpu_op_same_or_woke(old(steps).snapshot_k().cpu_op.view(), old(krnl).cpu_op.view(), wake_cpu_id),
         old(krnl).thrd_mp.unchanged_except(&old(steps).snapshot_k().thrd_mp, receiver_thrd_ptr),
         old(krnl).thrd_mp.spec_index(receiver_thrd_ptr).locking_thread() == old(steps).snapshot_k().thrd_mp.spec_index(receiver_thrd_ptr).locking_thread(),
         old(krnl).thrd_mp.spec_index(receiver_thrd_ptr).being_killed() == old(steps).snapshot_k().thrd_mp.spec_index(receiver_thrd_ptr).being_killed(),

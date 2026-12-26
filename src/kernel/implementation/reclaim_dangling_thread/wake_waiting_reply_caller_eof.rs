@@ -176,6 +176,7 @@ pub(super) proof fn wake_waiting_reply_caller_eof(
         wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result),
         post.thrd_mp.perms_wf(),
         scheduler_objects_wf(post.sched_mp),
+        pre.cpu_op.view().view()[cpu_id as int] is InStep,
     ensures post.inv(),
 {
     reveal(wake_waiting_reply_caller_eof_transition_framing);
@@ -188,5 +189,6 @@ pub(super) proof fn wake_waiting_reply_caller_eof(
     };
     wake_waiting_reply_caller_eof_memory_management_inv(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result);
     wake_waiting_reply_caller_eof_process_management_inv(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result);
+    assert(idle_cpus_that_may_halt_have_empty_shards(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && cpus_that_may_halt_have_no_offline_request(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(wake_waiting_reply_caller_eof_transition_framing); cpu_halt_work_wf_preserved_changed_shard(pre, post, sched_ptr, cpu_id); };
 }
 } // verus!

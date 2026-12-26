@@ -28,6 +28,33 @@ pub fn ipi_wake(target: CpuId, Tracked(cpu_op): Tracked<&mut CpuOpArray>, perm: 
     proof { cpu_op.mark_idle_after_wake(target); }
 }
 
+/// Wake-up IPI to cpu `target`, which this thread does not hold: an ICR write (`veriflat_send_ipi`) whose effect is that the
+/// wake-up vector joins the target's pending vectors; nothing else changes. A section sends it when it gives `target` work
+/// (a run queue entry on `target`'s shard, or `target`'s offline request bit), before the write that makes the work
+/// visible, while it write-holds `ordering_lock`: that shard or that request cell, which the target's look
+/// (`cpu_halt_prepare`) also takes. So the target's look either ends before this section takes the lock, and the vector
+/// then reaches a target that has kept its interrupts off since the look, or starts after the section released it and
+/// sees the work. No lock phase is required: the vector changes no kernel object, and an extra one only makes the target
+/// look again.
+// TCB: the platform wake-up IPI sent through the boot glue; the model raises the wake-up vector on the target.
+#[verifier::external_body]
+pub fn ipi_raise_wake(target: CpuId, Ghost(ordering_lock): Ghost<KernelObjId>, Tracked(cpu_op): Tracked<&mut CpuOpArray>, Tracked(lctx): Tracked<&LocalContext>)
+    requires
+        index_valid(NUM_CPUS, target),
+        match ordering_lock {
+            KernelObjId::SchedulerShard(sched_ptr, shard) => shard == target && typed_lock_map_contains_mode(lctx.scheduler_lock_map(), (sched_ptr, shard), TypedLockMode::Write),
+            KernelObjId::CpuOfflineFlag(flags_ptr, cell) => cell == target && typed_lock_map_contains_mode(lctx.cpu_offline_flag_lock_map(), (flags_ptr, cell), TypedLockMode::Write),
+            _ => false,
+        },
+    ensures
+        final(cpu_op).view() == old(cpu_op).view(),
+        final(cpu_op).store_buffers() == old(cpu_op).store_buffers(),
+        final(cpu_op).irq() == old(cpu_op).irq().update(target as int, CpuIrqState { pending: old(cpu_op).irq()[target as int].pending.insert(IrqVector::Wake), ..old(cpu_op).irq()[target as int] }),
+{
+    unsafe { veriflat_send_ipi(target); }
+    proof { cpu_op.wake_raised(target); }
+}
+
 /// Halt cpu `cpu_id` until an interrupt arrives: `sti; hlt` (`veriflat_sti_hlt`), which enables interrupts and halts as one
 /// event, the environment event `kernel_k_sti_hlt`: the cpu halts when no vector is pending at that instant, and a vector
 /// pending then is delivered at once instead. It returns after the delivery that ends the halt (`kernel_k_interrupt_taken`,

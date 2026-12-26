@@ -193,6 +193,8 @@ pub(super) fn ipc_schedule_peer_on_shard(
         old(lctx).allocator_global_pool_1g_lock_map().dom().is_empty(),
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
+        cpu_id == old(lctx).cpu_id(),
     ensures
         ipc_schedule_waiting_peer_eof_transition_framing(*old(krnl), *final(krnl), current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, result, old(lctx).thread_id()),
         final(krnl).inv(),
@@ -228,7 +230,8 @@ pub(super) fn ipc_schedule_peer_on_shard(
         ret.view().state() is WriteLock,
         ret.view().thread_id() == old(lctx).thread_id(),
         ret.view().token() == final(krnl).sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu_id).view().locking_thread()->Write_lock_id,
-        *final(krnl) == (KernelK { thrd_mp: final(krnl).thrd_mp, edp_mp: final(krnl).edp_mp, sched_mp: final(krnl).sched_mp, ..*old(krnl) }),
+        *final(krnl) == (KernelK { thrd_mp: final(krnl).thrd_mp, edp_mp: final(krnl).edp_mp, sched_mp: final(krnl).sched_mp, cpu_op: final(krnl).cpu_op, ..*old(krnl) }),
+        cpu_op_same_or_woke(old(krnl).cpu_op.view(), final(krnl).cpu_op.view(), wake_cpu_id),
         final(krnl).thrd_mp.dom() == old(krnl).thrd_mp.dom(),
         final(krnl).edp_mp.dom() == old(krnl).edp_mp.dom(),
         final(krnl).sched_mp.dom() == old(krnl).sched_mp.dom(),
@@ -244,6 +247,17 @@ pub(super) fn ipc_schedule_peer_on_shard(
         final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().reserved_pcid == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().reserved_pcid,
 {
     let Tracked(peer_scheduler_lock_perm) = krnl.wlock_scheduler_shard(peer_sched_ptr, wake_cpu_id, Tracked(&mut *lctx));
+    // The peer goes onto another cpu's shard, and that cpu may be halted: the wake-up vector, sent while this cpu holds the
+    // shard, makes it look at the shard after this section.
+    if wake_cpu_id != cpu_id {
+        let ghost pre_send = *krnl;
+        ipi_raise_wake(wake_cpu_id, Ghost(KernelObjId::SchedulerShard(peer_sched_ptr, wake_cpu_id)), Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
+        proof {
+            cpu_op_wake_raised_implies_inv_preserved(pre_send, *krnl, wake_cpu_id);
+            assert(krnl.cpu_op.view().irq()[wake_cpu_id as int].pending.contains(IrqVector::Wake));
+        }
+    }
+    let ghost sent = *krnl;
     proof { thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, peer_sched_ptr, wake_cpu_id, peer_thrd_ptr); }
     let ghost old_peer_thread_lock_id = krnl.thrd_mp.lock_id_by_key(peer_thrd_ptr);
     assert(krnl.sched_mp.spec_index(peer_sched_ptr).shard(wake_cpu_id).queue.length != usize::MAX) by { scheduler_queue_len_bounded(&*krnl, peer_sched_ptr, wake_cpu_id); };

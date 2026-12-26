@@ -48,6 +48,7 @@ pub fn create_thread_from_staged_page_merged(
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write),
         old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
+        old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),

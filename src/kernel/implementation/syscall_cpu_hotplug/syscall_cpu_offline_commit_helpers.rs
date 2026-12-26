@@ -81,6 +81,7 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
             ==> before_k.pcid_needflush.spec_index(c, p).view() == entry_k.pcid_needflush.spec_index(c, p).view(),
         cpu_went_off_eof_transition_framing(before_k, *old(krnl), cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr),
         before_k.inv(),
+        before_k.cpu_op.view().view()[cpu_id as int] is InStep,
         current_thread is Some ==> {
             let queue_before = before_k.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue;
             &&& !queue_before.view().contains(current_thread.unwrap())

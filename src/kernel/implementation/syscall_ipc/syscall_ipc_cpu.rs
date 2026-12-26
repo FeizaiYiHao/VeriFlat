@@ -659,7 +659,9 @@ verus! {
             typed_lock_map_contains_mode(final(lctx).cpu_set_lock_map(), target_cpu_set, TypedLockMode::Write),
             final(lctx).scheduler_lock_map().dom() =~= set![(peer_sched_ptr, wake_cpu_id)],
             typed_lock_map_contains_mode(final(lctx).scheduler_lock_map(), (peer_sched_ptr, wake_cpu_id), TypedLockMode::Write),
-            *final(krnl) == (KernelK { cpu_arr: final(krnl).cpu_arr, cpu_set_mp: final(krnl).cpu_set_mp, sched_mp: final(krnl).sched_mp, ..*old(krnl) }),
+            *final(krnl) == (KernelK { cpu_arr: final(krnl).cpu_arr, cpu_set_mp: final(krnl).cpu_set_mp, sched_mp: final(krnl).sched_mp, cpu_op: final(krnl).cpu_op, ..*old(krnl) }),
+            cpu_op_same_or_woke(old(krnl).cpu_op.view(), final(krnl).cpu_op.view(), wake_cpu_id),
+            wake_cpu_id != cpu_id ==> !cpu_may_halt_unwoken(final(krnl).cpu_op.view(), wake_cpu_id),
             ({
                 let transfer_cpu = old(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view();
                 &&& ret.0 == if transfer_cpu.owning_ctn != source_container { RetValueType::ErrorIpcCpuOwnerMismatch }
@@ -765,6 +767,13 @@ verus! {
         let second_perm = krnl.wlock_cpu_set(second_cpu_set, Tracked(&mut *lctx));
         let (Tracked(source_cpu_set_lock_perm), Tracked(target_cpu_set_lock_perm)) = if source_cpu_set < target_cpu_set { (first_perm, second_perm) } else { (second_perm, first_perm) };
         let Tracked(peer_scheduler_lock_perm) = krnl.wlock_scheduler_shard(peer_sched_ptr, wake_cpu_id, Tracked(&mut *lctx));
+        // The peer goes onto its last cpu's shard, and that cpu may be halted: the wake-up vector, sent while this cpu holds
+        // the shard, makes it look at the shard after this section.
+        if wake_cpu_id != cpu_id {
+            let ghost pre_send = *krnl;
+            ipi_raise_wake(wake_cpu_id, Ghost(KernelObjId::SchedulerShard(peer_sched_ptr, wake_cpu_id)), Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
+            proof { cpu_op_wake_raised_implies_inv_preserved(pre_send, *krnl, wake_cpu_id); }
+        }
         let source_set = krnl.cpu_set_mp.borrow_typed(source_cpu_set, Ghost(lctx.cpu_set_lock_map()), Tracked(&*lctx), Tracked(&source_cpu_set_lock_perm));
         let result = if !source_set.owned_cpus.contains(transfer_cpu_id) {
             RetValueType::ErrorIpcCpuOwnerMismatch

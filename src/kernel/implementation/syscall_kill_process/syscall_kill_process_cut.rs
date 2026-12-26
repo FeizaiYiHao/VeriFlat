@@ -433,6 +433,7 @@ pub(crate) fn kill_cut_waiting_victim(
     let ghost cut_k = *krnl;
     let ghost cut_lctx = *lctx;
     proof {
+        assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
         thread_caller_callee_wf_at(krnl.thrd_mp, victim_ptr); thread_objects_wf_at(krnl.thrd_mp, caller_ptr);
         assert(lctx.thread_lock_map().dom() =~= entry_lctx.thread_lock_map().dom().insert(victim_ptr));
     }
@@ -642,6 +643,7 @@ fn kill_cut_victim_live_caller(
         caller_perm.state() is WriteLock,
         caller_perm.thread_id() == old(lctx).thread_id(),
         caller_perm.token() == old(krnl).thrd_mp.spec_index(caller_ptr).locking_thread()->Write_lock_id,
+        old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
     ensures
         kill_steps_added_outside_tables(old(steps).view(), final(steps).view(), start, cpu_id, 2),
         kill_container_thread_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) + 1
@@ -1154,6 +1156,7 @@ pub(crate) fn kill_cut_victim_caller(
         old(krnl).thrd_mp.spec_index(caller_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(caller_ptr).view().exited.view(),
         !old(krnl).thrd_mp.spec_index(caller_ptr).being_killed(),
+        old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),

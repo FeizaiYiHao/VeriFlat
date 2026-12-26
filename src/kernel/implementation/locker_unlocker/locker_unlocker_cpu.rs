@@ -355,6 +355,7 @@ impl KernelK {
             cpu_id == old(lctx).cpu_id(),
             old(self).cpu_op.view().view()[cpu_id as int] is InStep || old(self).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None,
             !(old(self).cpu_arr.spec_index(cpu_id).view().view().view().state is Running),
+            old(self).cpu_arr.spec_index(cpu_id).view().view().view().state is Idle ==> cpu_has_no_own_work(old(self).cpu_arr, old(self).sched_mp, old(self).cpu_offline_mp, cpu_id),
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),

@@ -52,6 +52,7 @@ pub fn wake_waiting_reply_caller(
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
         forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)]
             old(lctx).cpu_lock_map().dom().contains(held_cpu_id) ==> !(old(krnl).cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off),
+        old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),

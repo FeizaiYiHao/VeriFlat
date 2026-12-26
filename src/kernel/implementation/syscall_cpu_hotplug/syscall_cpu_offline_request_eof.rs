@@ -41,10 +41,12 @@ pub(super) proof fn cpu_offline_request_eof(pre: KernelK, post: KernelK, flags_p
         !(pre.cpu_arr.spec_index(target_cpu_id).view().view().view().state is Off),
         post.cpu_offline_mp.perms_wf(),
         post.cpu_offline_mp.spec_index(flags_ptr).inv(),
+        !cpu_may_halt_unwoken(pre.cpu_op.view(), target_cpu_id),
     ensures post.inv(),
 {
     reveal(cpu_offline_request_eof_transition_framing);
     assert(cpu_offline_flags_wf(post.cpu_offline_mp, post.cpu_arr)) by { reveal(cpu_offline_flags_wf); };
     assert(container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp)) by { reveal(container_cpu_offline_flags_wf); };
+    cpu_halt_work_wf_preserved_request_cell(pre, post, flags_ptr, target_cpu_id);
 }
 } // verus!

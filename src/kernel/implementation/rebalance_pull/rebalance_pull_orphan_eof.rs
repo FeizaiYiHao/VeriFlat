@@ -77,6 +77,7 @@ pub(super) proof fn rebalance_orphan_pull_eof(pre: KernelK, post: KernelK, cpu_i
         post.thrd_mp.perms_wf(),
         post.thrd_mp.spec_index(thrd_ptr).view().inv(),
         scheduler_objects_wf(post.sched_mp),
+        pre.cpu_op.view().view()[cpu_id as int] is InStep,
     ensures
         post.inv(),
         ({
@@ -107,5 +108,6 @@ pub(super) proof fn rebalance_orphan_pull_eof(pre: KernelK, post: KernelK, cpu_i
         container_allocator_quota_sum_1g_wf_preserved_for_thread_1g_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_1g_mp);
     };
     rebalance_orphan_pull_eof_process_management_inv(pre, post, cpu_id, sched_ptr, victim_cpu_id, thrd_ptr);
+    cpu_halt_work_wf_preserved_changed_shards(pre, post, sched_ptr, victim_cpu_id, cpu_id);
 }
 }

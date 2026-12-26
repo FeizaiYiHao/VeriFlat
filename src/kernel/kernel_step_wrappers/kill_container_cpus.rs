@@ -43,7 +43,8 @@ pub proof fn kernel_cpu_moved_to_container_implies_u_step(before: &KernelK, afte
     requires
         container_cpu_set_wf(before.ctn_mp, before.cpu_set_mp),
         container_cpu_offline_flags_wf(before.ctn_mp, before.cpu_offline_mp),
-        *after == (KernelK { cpu_arr: after.cpu_arr, cpu_set_mp: after.cpu_set_mp, cpu_offline_mp: after.cpu_offline_mp, ..*before }),
+        *after == (KernelK { cpu_arr: after.cpu_arr, cpu_set_mp: after.cpu_set_mp, cpu_offline_mp: after.cpu_offline_mp, cpu_op: after.cpu_op, ..*before }),
+        after.cpu_op.view().view() == before.cpu_op.view().view(),
         index_valid(NUM_CPUS, cpu_id),
         before.ctn_mp.dom().contains(source),
         source != target,

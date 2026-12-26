@@ -51,6 +51,8 @@ pub(super) proof fn flush_remote_pcid_and_clear_eof(pre: KernelK, post: KernelK,
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
+    cpus_that_may_halt_did_when_unchanged(pre.cpu_op.view(), post.cpu_op.view());
+    cpu_halt_work_wf_preserved_frame(pre, post);
 }
 
 /// Flushes the calling cpu's current TLB for `pcid`, which keeps at most what the cpu may cache in `pre`, and clears its
@@ -131,6 +133,8 @@ pub(super) proof fn flush_local_pcid_and_clear_eof(pre: KernelK, post: KernelK, 
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
         reveal(cpu_structure_cache_wf); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
     };
+    cpus_that_may_halt_did_when_unchanged(pre.cpu_op.view(), post.cpu_op.view());
+    cpu_halt_work_wf_preserved_frame(pre, post);
 }
 
 /// Flushes the `len` pages from `start_va`, 4K or 2M apart by `stride_2m`, under `pcid` on the calling cpu, which runs `pcid`,
@@ -236,6 +240,8 @@ pub(super) proof fn flush_remote_va_range_and_restore_needflush_eof(pre: KernelK
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
+    cpus_that_may_halt_did_when_unchanged(pre.cpu_op.view(), post.cpu_op.view());
+    cpu_halt_work_wf_preserved_frame(pre, post);
 }
 
 /// EOF closure of `flush_local_va_range_and_clear` and `flush_remote_va_range_and_restore_needflush` for the TLB invariant:

@@ -121,7 +121,7 @@ pub(super) open spec fn ipc_schedule_waiting_peer_eof_transition_framing(
     &&& post.allc_2m_mp == pre.allc_2m_mp
     &&& post.allc_1g_mp == pre.allc_1g_mp
     &&& post.cpu_offline_mp == pre.cpu_offline_mp
-    &&& post.cpu_op == pre.cpu_op
+    &&& cpu_op_same_or_woke(pre.cpu_op.view(), post.cpu_op.view(), wake_cpu_id)
     &&& post.cpu_regs == pre.cpu_regs
     &&& post.cpu_trap_frame == pre.cpu_trap_frame
     &&& post.cpu_fp == pre.cpu_fp
