@@ -707,14 +707,14 @@ pub proof fn kill_process_waiting_descriptor_dropped_step_iso(old_u: KernelU, ne
     ensures isolated(new_u, a, b),
 {
     let h = kill_process_waiting_victim_held(old_u, cpu_id);
-    reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_endpoint_ownership_wf);
+    reveal(kernel_u_killed_thread_descriptor_dropped);
     let changed = h.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != h.thrd_mp[t]);
     assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies isolated(new_u, a, b) by {
         let thread = h.thrd_mp[t];
         let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
-        assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies memory_iso(new_u, a, b) by {
-            process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
-            memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+        assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies isolated(new_u, a, b) by {
+            assert(new_u.thrd_mp.dom() =~= old_u.thrd_mp.dom() && new_u.ctn_mp.dom() =~= old_u.ctn_mp.dom() && new_u.prc_mp.dom() =~= old_u.prc_mp.dom());
+            thread_exit_holders_shrunk_implies_isolated_preserved(old_u, new_u, a, b);
         };
         if !isolated(new_u, a, b) { assert(dropped =~= Set::<int>::empty()); }
     };
@@ -755,14 +755,14 @@ pub proof fn kill_process_waiting_endpoint_released_step_iso(old_u: KernelU, new
     ensures isolated(new_u, a, b),
 {
     let h = kill_process_waiting_victim_held(old_u, cpu_id);
-    reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released); reveal(kernel_u_object_page_owner_wf); reveal(kernel_u_endpoint_ownership_wf);
+    reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released);
     let changed = h.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != h.thrd_mp[t]);
     assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies isolated(new_u, a, b) by {
         let thread = h.thrd_mp[t];
         let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
-        assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies memory_iso(new_u, a, b) by {
-            process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
-            memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+        assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies isolated(new_u, a, b) by {
+            assert(new_u.thrd_mp.dom() =~= old_u.thrd_mp.dom() && new_u.ctn_mp.dom() =~= old_u.ctn_mp.dom() && new_u.prc_mp.dom() =~= old_u.prc_mp.dom());
+            thread_exit_holders_shrunk_implies_isolated_preserved(old_u, new_u, a, b);
         };
         if !isolated(new_u, a, b) { assert(dropped =~= Set::<int>::empty()); }
     };

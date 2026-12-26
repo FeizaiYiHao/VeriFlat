@@ -3,6 +3,7 @@ use crate::*;
 use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_caller_pcid_spec::*, syscall_ipc_page_fault_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_spec::*};
 use crate::ni_thread_exit::endpoint_gains_threads_of_holder_domain_implies_endpoint_iso_preserved;
 
+use crate::ni_thread_exit::endpoint_holders_kept_and_queues_dequeued_implies_endpoint_iso_preserved;
 verus! {
 /// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
 pub open spec fn ipc_step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {
@@ -433,6 +434,7 @@ pub proof fn ipc_call_handoff_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: C
     reveal(kernel_u_ipc_call_handoff_changed); reveal(kernel_u_endpoint_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+    endpoint_holders_kept_and_queues_dequeued_implies_endpoint_iso_preserved(old_u, new_u, a, b);
 }
 
 /// Accepting a call on a running thread of `a` touches only itself, the endpoint it holds, and the calling
@@ -503,6 +505,7 @@ pub proof fn ipc_accept_call_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: Cp
     reveal(kernel_u_ipc_accept_call_changed); reveal(kernel_u_endpoint_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+    endpoint_holders_kept_and_queues_dequeued_implies_endpoint_iso_preserved(old_u, new_u, a, b);
 }
 
 /// A reply handoff from a running thread of `a` touches only its cpu, itself, the endpoint it holds, and its
@@ -1151,6 +1154,7 @@ pub proof fn ipc_pages_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: Cp
     reveal(ipc_pages_enter_step_pre); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry); reveal(ipc_pages_enter_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+    endpoint_holders_kept_and_queues_dequeued_implies_endpoint_iso_preserved(old_u, new_u, a, b);
 }
 
 /// Locking the page tables of a pages rendezvous on a cpu of `a` locks tables of `a` and of its peer outside `b`.

@@ -357,6 +357,96 @@ pub proof fn endpoint_holders_kept_implies_endpoint_iso_preserved(old_u: KernelU
     };
 }
 
+/// `endpoint_holders_kept_implies_endpoint_iso_preserved` for a step after which the queue of an endpoint may also have lost its
+/// first entry.
+pub proof fn endpoint_holders_kept_and_queues_dequeued_implies_endpoint_iso_preserved(old_u: KernelU, new_u: KernelU, a: RwLockContainerPtr,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u), endpoint_iso(old_u, a, b),
+        new_u.ctn_mp[a].subtree_set == old_u.ctn_mp[a].subtree_set, new_u.ctn_mp[b].subtree_set == old_u.ctn_mp[b].subtree_set,
+        forall|t: RwLockThreadPtr| #![trigger new_u.thrd_mp[t]] old_u.thrd_mp.dom().contains(t) ==> new_u.thrd_mp[t].owning_ctn == old_u.thrd_mp[t].owning_ctn,
+        forall|e: RwLockEndpointPtr| #![trigger new_u.edp_mp[e]] new_u.edp_mp.dom().contains(e) ==> {
+            &&& old_u.edp_mp.dom().contains(e) && new_u.edp_mp[e].owning_ctn == old_u.edp_mp[e].owning_ctn
+            &&& new_u.edp_mp[e].queue == old_u.edp_mp[e].queue || (old_u.edp_mp[e].queue.len() > 0 && new_u.edp_mp[e].queue == old_u.edp_mp[e].queue.skip(1))
+            &&& new_u.edp_mp[e].owning_thrds.subset_of(old_u.edp_mp[e].owning_thrds)
+        },
+    ensures endpoint_iso(new_u, a, b),
+{
+    reveal(kernel_u_endpoint_ownership_wf);
+    assert forall|e: RwLockEndpointPtr, t1: RwLockThreadPtr, i1: EndpointIdx, t2: RwLockThreadPtr, i2: EndpointIdx|
+        #![trigger new_u.edp_mp[e].owning_thrds.contains((t1, i1)), new_u.edp_mp[e].owning_thrds.contains((t2, i2))]
+        new_u.edp_mp.dom().contains(e) && new_u.edp_mp[e].owning_thrds.contains((t1, i1)) && new_u.edp_mp[e].owning_thrds.contains((t2, i2))
+        && in_domain(new_u, a, new_u.thrd_mp[t1].owning_ctn) implies !in_domain(new_u, b, new_u.thrd_mp[t2].owning_ctn) by {
+        assert(old_u.edp_mp[e].owning_thrds.contains((t1, i1)) && old_u.edp_mp[e].owning_thrds.contains((t2, i2)));
+    };
+    assert forall|e: RwLockEndpointPtr, t: RwLockThreadPtr, i: EndpointIdx| #![trigger new_u.edp_mp[e].owning_thrds.contains((t, i))]
+        new_u.edp_mp.dom().contains(e) && new_u.edp_mp[e].owning_thrds.contains((t, i)) implies {
+            &&& in_domain(new_u, a, new_u.thrd_mp[t].owning_ctn) ==> !in_domain(new_u, b, new_u.edp_mp[e].owning_ctn)
+            &&& in_domain(new_u, b, new_u.thrd_mp[t].owning_ctn) ==> !in_domain(new_u, a, new_u.edp_mp[e].owning_ctn)
+        } by { assert(old_u.edp_mp[e].owning_thrds.contains((t, i))); };
+    assert forall|e: RwLockEndpointPtr, t: RwLockThreadPtr, i: EndpointIdx, j: int|
+        #![trigger new_u.edp_mp[e].owning_thrds.contains((t, i)), new_u.edp_mp[e].queue[j]]
+        new_u.edp_mp.dom().contains(e) && new_u.edp_mp[e].owning_thrds.contains((t, i)) && 0 <= j < new_u.edp_mp[e].queue.len() implies {
+            &&& in_domain(new_u, a, new_u.thrd_mp[t].owning_ctn) ==> !in_domain(new_u, b, new_u.thrd_mp[new_u.edp_mp[e].queue[j]].owning_ctn)
+            &&& in_domain(new_u, b, new_u.thrd_mp[t].owning_ctn) ==> !in_domain(new_u, a, new_u.thrd_mp[new_u.edp_mp[e].queue[j]].owning_ctn)
+        } by {
+        assert(old_u.edp_mp[e].owning_thrds.contains((t, i)));
+        if new_u.edp_mp[e].queue == old_u.edp_mp[e].queue { assert(old_u.edp_mp[e].queue.contains(old_u.edp_mp[e].queue[j])); }
+        else {
+            assert(new_u.edp_mp[e].queue[j] == old_u.edp_mp[e].queue[j + 1]);
+            assert(old_u.edp_mp[e].queue.contains(old_u.edp_mp[e].queue[j + 1]));
+        }
+    };
+}
+
+/// A step that meets the requirements of `endpoint_holders_kept_implies_endpoint_iso_preserved` for every endpoint but `ep`, which
+/// it creates with an empty queue, an owner in `a`, and only holders that are threads of `a`, preserves `endpoint_iso`.
+pub proof fn new_endpoint_of_domain_implies_endpoint_iso_preserved(old_u: KernelU, new_u: KernelU, a: RwLockContainerPtr, b: RwLockContainerPtr,
+    ep: RwLockEndpointPtr)
+    requires
+        kernel_u_ownership_wf(old_u), endpoint_iso(old_u, a, b), domains_disjoint(old_u, a, b),
+        new_u.ctn_mp[a].subtree_set == old_u.ctn_mp[a].subtree_set, new_u.ctn_mp[b].subtree_set == old_u.ctn_mp[b].subtree_set,
+        forall|t: RwLockThreadPtr| #![trigger new_u.thrd_mp[t]] old_u.thrd_mp.dom().contains(t) ==> new_u.thrd_mp[t].owning_ctn == old_u.thrd_mp[t].owning_ctn,
+        forall|e: RwLockEndpointPtr| #![trigger new_u.edp_mp[e]] new_u.edp_mp.dom().contains(e) && e != ep ==> {
+            &&& old_u.edp_mp.dom().contains(e)
+            &&& new_u.edp_mp[e].owning_ctn == old_u.edp_mp[e].owning_ctn && new_u.edp_mp[e].queue == old_u.edp_mp[e].queue
+            &&& new_u.edp_mp[e].owning_thrds.subset_of(old_u.edp_mp[e].owning_thrds)
+        },
+        in_domain(old_u, a, new_u.edp_mp[ep].owning_ctn), new_u.edp_mp[ep].queue.len() == 0,
+        forall|t: RwLockThreadPtr, i: EndpointIdx| #![trigger new_u.edp_mp[ep].owning_thrds.contains((t, i))]
+            new_u.edp_mp[ep].owning_thrds.contains((t, i)) ==> in_domain(old_u, a, new_u.thrd_mp[t].owning_ctn),
+    ensures endpoint_iso(new_u, a, b),
+{
+    reveal(kernel_u_endpoint_ownership_wf);
+    assert forall|c: RwLockContainerPtr| #![trigger in_domain(old_u, a, c)] in_domain(old_u, a, c) implies !in_domain(old_u, b, c) by {
+        assert(!(old_u.ctn_mp[a].subtree_set.contains(c) && old_u.ctn_mp[b].subtree_set.contains(c)));
+    };
+    assert forall|e: RwLockEndpointPtr, t1: RwLockThreadPtr, i1: EndpointIdx, t2: RwLockThreadPtr, i2: EndpointIdx|
+        #![trigger new_u.edp_mp[e].owning_thrds.contains((t1, i1)), new_u.edp_mp[e].owning_thrds.contains((t2, i2))]
+        new_u.edp_mp.dom().contains(e) && new_u.edp_mp[e].owning_thrds.contains((t1, i1)) && new_u.edp_mp[e].owning_thrds.contains((t2, i2))
+        && in_domain(new_u, a, new_u.thrd_mp[t1].owning_ctn) implies !in_domain(new_u, b, new_u.thrd_mp[t2].owning_ctn) by {
+        if e != ep { assert(old_u.edp_mp[e].owning_thrds.contains((t1, i1)) && old_u.edp_mp[e].owning_thrds.contains((t2, i2))); }
+        else { assert(in_domain(old_u, a, new_u.thrd_mp[t2].owning_ctn)); }
+    };
+    assert forall|e: RwLockEndpointPtr, t: RwLockThreadPtr, i: EndpointIdx| #![trigger new_u.edp_mp[e].owning_thrds.contains((t, i))]
+        new_u.edp_mp.dom().contains(e) && new_u.edp_mp[e].owning_thrds.contains((t, i)) implies {
+            &&& in_domain(new_u, a, new_u.thrd_mp[t].owning_ctn) ==> !in_domain(new_u, b, new_u.edp_mp[e].owning_ctn)
+            &&& in_domain(new_u, b, new_u.thrd_mp[t].owning_ctn) ==> !in_domain(new_u, a, new_u.edp_mp[e].owning_ctn)
+        } by {
+        if e != ep { assert(old_u.edp_mp[e].owning_thrds.contains((t, i))); }
+        else { assert(in_domain(old_u, a, new_u.thrd_mp[t].owning_ctn) && in_domain(old_u, a, new_u.edp_mp[ep].owning_ctn)); }
+    };
+    assert forall|e: RwLockEndpointPtr, t: RwLockThreadPtr, i: EndpointIdx, j: int|
+        #![trigger new_u.edp_mp[e].owning_thrds.contains((t, i)), new_u.edp_mp[e].queue[j]]
+        new_u.edp_mp.dom().contains(e) && new_u.edp_mp[e].owning_thrds.contains((t, i)) && 0 <= j < new_u.edp_mp[e].queue.len() implies {
+            &&& in_domain(new_u, a, new_u.thrd_mp[t].owning_ctn) ==> !in_domain(new_u, b, new_u.thrd_mp[new_u.edp_mp[e].queue[j]].owning_ctn)
+            &&& in_domain(new_u, b, new_u.thrd_mp[t].owning_ctn) ==> !in_domain(new_u, a, new_u.thrd_mp[new_u.edp_mp[e].queue[j]].owning_ctn)
+        } by {
+        assert(old_u.edp_mp[e].owning_thrds.contains((t, i)));
+        assert(old_u.edp_mp[e].queue.contains(old_u.edp_mp[e].queue[j]));
+    };
+}
+
 /// A step that meets the requirements of `endpoint_holders_kept_implies_endpoint_iso_preserved` for every endpoint but `ep`, which
 /// keeps its owner and gains holders or queue entries only from threads of `a`, preserves `endpoint_iso` when the thread `h` of
 /// `a` held `ep` at `hi` before the step.
