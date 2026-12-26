@@ -197,6 +197,9 @@ proof fn publish_staged_container_root_eof_object_pages_pcid_allocator_allocator
             ==> page_ptr_valid(pa) && (post.pg_arr.spec_index(page_ptr2page_index(pa)).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator }),
 {
     hide(Seq::contains);
+    assert(page_ptr_valid(pcid_allocator_page)) by {
+        reveal(publish_staged_container_root_eof_preconditions); thread_staged_2m_pages_wf_at(pre.thrd_mp, pre.pg_arr, current_thrd_ptr, pcid_allocator_page);
+    };
     reveal(publish_staged_container_root_eof_transition_framing);
     broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; page_ptr_2m_valid_implies_page_index_2m_valid(pcid_allocator_page);
     page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); page_index_roundtrip(); reveal(pcid_allocator_pages_wf);

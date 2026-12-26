@@ -73,7 +73,8 @@ impl WholePageTable {
         reveal(PageTableHigher::wf_l4);
     }
 
-    /// EOF closure of `hide_1g_leaf`: the big-lock invariant.
+    /// EOF closure of `hide_1g_leaf`: the big-lock invariant. Revealing `user_only` with `wf_l4` gives `wf_l4`'s nested trigger the pre-state L4 entries in
+    /// every solver order.
     proof fn hide_1g_leaf_eof_higher_inv(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr)
         requires
             pre.wf(),
@@ -92,7 +93,7 @@ impl WholePageTable {
         assert(post.higher.va_addr_valid()) by { pre.higher.wf_mapping_1g_at(target_l4i, target_l3i); };
         assert(post.higher.wf_l4()) by {
             Self::hide_1g_leaf_eof_wf_l4_root(pre, post, target_l4i, target_l3i, target_l3_p);
-            Self::hide_1g_leaf_eof_wf_l4_entries(pre, post, target_l4i, target_l3i, target_l3_p); reveal(PageTableHigher::wf_l4);
+            Self::hide_1g_leaf_eof_wf_l4_entries(pre, post, target_l4i, target_l3i, target_l3_p); reveal(PageTableHigher::wf_l4); reveal(PageTableHigher::user_only);
         };
         assert(post.higher.wf_l3()) by { reveal(PageTableHigher::wf_l3); };
         assert(post.higher.disjoint_l4()) by { reveal(PageTableHigher::disjoint_l4); };
@@ -451,7 +452,8 @@ impl WholePageTable {
         reveal(PageTableHigher::wf_l4); reveal(PageTableHigher::disjoint_l4);
     }
 
-    /// EOF closure of `clear_nonempty_1g_leaf`: the non-empty 2M leaves are unchanged.
+    /// EOF closure of `clear_nonempty_1g_leaf`: the non-empty 2M leaves are unchanged. Revealing `user_only` with `wf_l4` gives `wf_l4`'s nested trigger the
+    /// pre-state L4 entries in every solver order.
     pub(super) proof fn clear_nonempty_1g_leaf_eof_nonempty_2m(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr)
         requires
             pre.wf(),
@@ -466,7 +468,7 @@ impl WholePageTable {
                 pre.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) ==> post.spec_nonempty_2m_l2(l4i, l3i, l2i) == pre.spec_nonempty_2m_l2(l4i, l3i, l2i),
     {
         reveal(WholePageTable::clear_nonempty_1g_leaf_eof_transition_framing);
-        reveal(PageTableHigher::wf_l4); reveal(PageTableHigher::disjoint_l4);
+        reveal(PageTableHigher::wf_l4); reveal(PageTableHigher::disjoint_l4); reveal(PageTableHigher::user_only);
     }
 
     /// EOF closure of `clear_nonempty_1g_leaf`: the non-empty chain through the changed entry and every unchanged non-empty entry.

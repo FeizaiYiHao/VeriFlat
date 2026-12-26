@@ -46,7 +46,8 @@ impl WholePageTable {
         Self::map_1g_page_eof_mappings(pre, post, target_l4i, target_l3i, target_l3_p, target_entry);
     }
 
-    /// EOF closure of `map_1g_page`: the big-lock invariant; the new leaf is huge, so no L3 link changes.
+    /// EOF closure of `map_1g_page`: the big-lock invariant; the new leaf is huge, so no L3 link changes. Revealing `user_only` with `wf_l4` gives `wf_l4`'s
+    /// nested trigger the pre-state L4 entries in every solver order.
     proof fn map_1g_page_eof_higher_inv(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, target_entry: MapEntry)
         requires
             pre.wf(),
@@ -70,7 +71,7 @@ impl WholePageTable {
         };
         reveal(WholePageTable::map_1g_page_eof_transition_framing);
         assert(post.higher.va_addr_valid()) by { spec_index2va_injective(); };
-        assert(post.higher.wf_l4()) by { reveal(PageTableHigher::wf_l4); };
+        assert(post.higher.wf_l4()) by { reveal(PageTableHigher::wf_l4); reveal(PageTableHigher::user_only); };
         assert(post.higher.wf_l3()) by { reveal(PageTableHigher::wf_l3); };
         assert(post.higher.disjoint_l4()) by { reveal(PageTableHigher::disjoint_l4); };
         assert(post.higher.disjoint_l3()) by { reveal(PageTableHigher::disjoint_l3); };

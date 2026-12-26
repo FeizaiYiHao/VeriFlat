@@ -2,6 +2,18 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
+/// A PCID-allocator lock or unlock keeps every allocator's reservations.
+proof fn pcid_allocator_lock_op_eof_reservations_kept(pre: KernelK, post: KernelK, allc_ptr: RwLockPcidAllocatorPtr)
+    requires
+        post.pcid_allc_mp.unchanged_except(&pre.pcid_allc_mp, allc_ptr),
+        post.pcid_allc_mp.spec_index(allc_ptr).view_ghost() == pre.pcid_allc_mp.spec_index(allc_ptr).view_ghost(),
+    ensures
+        forall|pa: RwLockPcidAllocatorPtr, p: Pcid| #![trigger post.pcid_allc_mp.spec_index(pa).view_ghost().reserved.dom().contains(p)]
+            pre.pcid_allc_mp.dom().contains(pa)
+                ==> post.pcid_allc_mp.spec_index(pa).view_ghost().reserved.dom().contains(p) == pre.pcid_allc_mp.spec_index(pa).view_ghost().reserved.dom().contains(p),
+{
+}
+
 /// Closes `inv()` after a PCID-allocator write lock or unlock: only the target entry's lock state moved.
 pub(super) proof fn pcid_allocator_lock_op_eof(pre: KernelK, post: KernelK, allc_ptr: RwLockPcidAllocatorPtr)
     requires
@@ -25,7 +37,9 @@ pub(super) proof fn pcid_allocator_lock_op_eof(pre: KernelK, post: KernelK, allc
     assert(post.memory_management_inv()) by { pcid_allocator_pages_wf_preserved_for_page_state_eq(pre.pcid_allc_mp, post.pcid_allc_mp, pre.pg_arr, post.pg_arr); };
     assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
     assert(pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_free_stack_wf); reveal(pcid_allocator_pcid_counters_wf); };
-    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
+    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by {
+        pcid_allocator_lock_op_eof_reservations_kept(pre, post, allc_ptr); reveal(thread_pcid_counter_reservation_wf);
+    };
     assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
 }
 
