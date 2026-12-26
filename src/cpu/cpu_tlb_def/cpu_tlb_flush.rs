@@ -16,6 +16,8 @@ verus! {
 impl CpuTLB {
     /// The remote cpu may refill the TLB and paging-structure cache of `(cpu_id, pcid)` at once with what it may cache in `k`,
     /// the kernel state whose TLB this is. The remote cpu takes the flush in its NMI handler, which drains its store buffer.
+    /// The NMI is raised and taken within this call, so it leaves the target's interrupt state as it was; an NMI that ends
+    /// the target's `hlt` is recorded when the target next enters a kernel step (`CpuOpArray::enter_step`).
     // TCB: the remote INVPCID single-context flush, run in the target cpu's NMI handler.
     #[verifier::external_body]
     pub fn flush_remote_pcid(&mut self, cpu_id: CpuId, pcid: Pcid, Ghost(k): Ghost<KernelK>, Tracked(cpu_op): Tracked<&mut CpuOpArray>, Tracked(lctx): Tracked<&LocalContext>)
@@ -38,6 +40,7 @@ impl CpuTLB {
                     ==> final(self).spec_index((c, p)) == old(self).spec_index((c, p)) && final(self).structure_cache((c, p)) == old(self).structure_cache((c, p)),
             final(cpu_op).view() == old(cpu_op).view(),
             final(cpu_op).store_buffers() == old(cpu_op).store_buffers().insert(cpu_id, Set::<PendingStore>::empty()),
+            final(cpu_op).irq() == old(cpu_op).irq(),
     {
         unsafe { veriflat_remote_flush_pcid(cpu_id, pcid); }
         self.cpu_tlbs = Ghost(self.cpu_tlbs.view().insert((cpu_id, pcid), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }));
@@ -109,6 +112,7 @@ impl CpuTLB {
                     ==> final(self).spec_index((c, p)) == old(self).spec_index((c, p)) && final(self).structure_cache((c, p)) == old(self).structure_cache((c, p)),
             final(cpu_op).view() == old(cpu_op).view(),
             final(cpu_op).store_buffers() == old(cpu_op).store_buffers().insert(cpu_id, Set::<PendingStore>::empty()),
+            final(cpu_op).irq() == old(cpu_op).irq(),
     {
         unsafe { veriflat_remote_flush_va_range(cpu_id, pcid, start_va, len, stride_2m); }
         let ghost old_tlb = self.cpu_tlbs.view().index((cpu_id, pcid));
