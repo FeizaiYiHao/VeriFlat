@@ -893,42 +893,80 @@ pub proof fn ipc_endpoint_finish_step_implies_domain_view_is_post_view(u: Kernel
 {
     let w = domain_view(n, b);
     let p = ipc_endpoint_finish_post_view(domain_view(u, b), cpu_id, ipc_endpoint_finish_post_view_inputs(u, n, cpu_id, b));
-    assert(w.containers =~= p.containers) by {
-        reveal(ipc_endpoint_finish_post_view); reveal(ipc_endpoint_exit_step_pre); reveal(ipc_endpoint_exit_step);
-        reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_container_tree_wf); reveal(kernel_u_thread_ownership_wf);
-    };
-    assert(w.threads =~= p.threads) by {
-        reveal(ipc_endpoint_finish_post_view); reveal(ipc_endpoint_exit_step_pre); reveal(ipc_endpoint_exit_step);
-        reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_container_tree_wf); reveal(kernel_u_thread_ownership_wf);
-    };
-    assert(w.endpoints =~= p.endpoints) by {
-        reveal(ipc_endpoint_finish_post_view); reveal(ipc_endpoint_exit_step_pre); reveal(ipc_endpoint_exit_step);
-        reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_container_tree_wf); reveal(kernel_u_thread_ownership_wf);
-    };
-    assert(w.held_endpoints =~~= p.held_endpoints) by {
-        reveal(ipc_endpoint_finish_post_view); reveal(ipc_endpoint_exit_step_pre); reveal(ipc_endpoint_exit_step);
-        reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_container_tree_wf); reveal(kernel_u_thread_ownership_wf);
-        let thrd_ptr = u.cpu_arr[cpu_id as int].current_thrd->Some_0;
-        let progress = u.thrd_mp[thrd_ptr].syscall_progress->Some_0;
-        let peer_ptr = progress->IpcEndpoint_peer;
-        let sends = progress->IpcEndpoint_caller_sends;
-        let peer_index = u.thrd_mp[peer_ptr].ipc_payload->Endpoint_edp_idx;
-        let receiver = if sends { peer_ptr } else { thrd_ptr };
-        let target_index = if sends { peer_index } else { progress->IpcEndpoint_payload_edp_idx };
-        let payload = u.thrd_mp[if sends { thrd_ptr } else { peer_ptr }].edp_descriptors[(if sends { progress->IpcEndpoint_payload_edp_idx } else { peer_index }) as int]->Some_0;
-        let success = ipc_endpoint_finish_result(u, cpu_id) is Success;
-        let rd = u.thrd_mp[receiver].edp_descriptors;
-        assert(!(0 <= target_index < rd.len()) ==> rd.update(target_index as int, Some(payload)) =~= rd);
-    };
-    assert(w.cpus =~= p.cpus) by {
-        reveal(ipc_endpoint_finish_post_view); reveal(ipc_endpoint_exit_step_pre); reveal(ipc_endpoint_exit_step);
-        reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_container_tree_wf); reveal(kernel_u_thread_ownership_wf);
-    };
-    assert(w.processes =~= p.processes && w.pci_attached =~~= p.pci_attached && w.kernel_l4_end == p.kernel_l4_end && w.pci_bars == p.pci_bars) by {
-        reveal(ipc_endpoint_finish_post_view); reveal(ipc_endpoint_exit_step_pre); reveal(ipc_endpoint_exit_step);
-        reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_container_tree_wf); reveal(kernel_u_thread_ownership_wf);
-    };
+    ipc_endpoint_finish_step_implies_view_threads_are_post_view(u, n, cpu_id, b);
+    ipc_endpoint_finish_step_implies_view_endpoints_are_post_view(u, n, cpu_id, b);
+    ipc_endpoint_finish_step_implies_view_held_endpoints_are_post_view(u, n, cpu_id, b);
+    ipc_endpoint_finish_step_implies_view_other_fields_are_post_view(u, n, cpu_id, b);
     assert(w =~~= p);
+}
+
+/// The threads of the view of `b` after an IPC endpoint finish on a cpu of `b` are those of its post view (one part of `ipc_endpoint_finish_step_implies_domain_view_is_post_view`).
+proof fn ipc_endpoint_finish_step_implies_view_threads_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_endpoint_exit_step_pre(u, cpu_id), ipc_endpoint_exit_step(u, n, cpu_id),
+    ensures domain_view(n, b).threads =~= ipc_endpoint_finish_post_view(domain_view(u, b), cpu_id, ipc_endpoint_finish_post_view_inputs(u, n, cpu_id, b)).threads,
+{
+    reveal(ipc_endpoint_finish_post_view); reveal(ipc_endpoint_exit_step_pre); reveal(ipc_endpoint_exit_step);
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_container_tree_wf); reveal(kernel_u_thread_ownership_wf);
+}
+
+/// The endpoints of the view of `b` after an IPC endpoint finish on a cpu of `b` are those of its post view (one part of `ipc_endpoint_finish_step_implies_domain_view_is_post_view`).
+proof fn ipc_endpoint_finish_step_implies_view_endpoints_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_endpoint_exit_step_pre(u, cpu_id), ipc_endpoint_exit_step(u, n, cpu_id),
+        domain_view(n, b).threads =~= ipc_endpoint_finish_post_view(domain_view(u, b), cpu_id, ipc_endpoint_finish_post_view_inputs(u, n, cpu_id, b)).threads,
+    ensures domain_view(n, b).endpoints =~= ipc_endpoint_finish_post_view(domain_view(u, b), cpu_id, ipc_endpoint_finish_post_view_inputs(u, n, cpu_id, b)).endpoints,
+{
+    reveal(ipc_endpoint_finish_post_view); reveal(ipc_endpoint_exit_step_pre); reveal(ipc_endpoint_exit_step);
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_container_tree_wf); reveal(kernel_u_thread_ownership_wf);
+}
+
+/// The held endpoints of the view of `b` after an IPC endpoint finish on a cpu of `b` are those of its post view (one part of `ipc_endpoint_finish_step_implies_domain_view_is_post_view`).
+proof fn ipc_endpoint_finish_step_implies_view_held_endpoints_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_endpoint_exit_step_pre(u, cpu_id), ipc_endpoint_exit_step(u, n, cpu_id),
+        domain_view(n, b).threads =~= ipc_endpoint_finish_post_view(domain_view(u, b), cpu_id, ipc_endpoint_finish_post_view_inputs(u, n, cpu_id, b)).threads,
+        domain_view(n, b).endpoints =~= ipc_endpoint_finish_post_view(domain_view(u, b), cpu_id, ipc_endpoint_finish_post_view_inputs(u, n, cpu_id, b)).endpoints,
+    ensures domain_view(n, b).held_endpoints =~~= ipc_endpoint_finish_post_view(domain_view(u, b), cpu_id, ipc_endpoint_finish_post_view_inputs(u, n, cpu_id, b)).held_endpoints,
+{
+    reveal(ipc_endpoint_finish_post_view); reveal(ipc_endpoint_exit_step_pre); reveal(ipc_endpoint_exit_step);
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_container_tree_wf); reveal(kernel_u_thread_ownership_wf);
+    let thrd_ptr = u.cpu_arr[cpu_id as int].current_thrd->Some_0;
+    let progress = u.thrd_mp[thrd_ptr].syscall_progress->Some_0;
+    let peer_ptr = progress->IpcEndpoint_peer;
+    let sends = progress->IpcEndpoint_caller_sends;
+    let peer_index = u.thrd_mp[peer_ptr].ipc_payload->Endpoint_edp_idx;
+    let receiver = if sends { peer_ptr } else { thrd_ptr };
+    let target_index = if sends { peer_index } else { progress->IpcEndpoint_payload_edp_idx };
+    let payload = u.thrd_mp[if sends { thrd_ptr } else { peer_ptr }].edp_descriptors[(if sends { progress->IpcEndpoint_payload_edp_idx } else { peer_index }) as int]->Some_0;
+    let success = ipc_endpoint_finish_result(u, cpu_id) is Success;
+    let rd = u.thrd_mp[receiver].edp_descriptors;
+    assert(!(0 <= target_index < rd.len()) ==> rd.update(target_index as int, Some(payload)) =~= rd);
+}
+
+/// The containers, cpus, processes, attached PCI functions, kernel L4 end, and BAR table of the view of `b` after an IPC endpoint finish on a cpu of `b` are those of its post view (one part of `ipc_endpoint_finish_step_implies_domain_view_is_post_view`).
+proof fn ipc_endpoint_finish_step_implies_view_other_fields_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_endpoint_exit_step_pre(u, cpu_id), ipc_endpoint_exit_step(u, n, cpu_id),
+        domain_view(n, b).threads =~= ipc_endpoint_finish_post_view(domain_view(u, b), cpu_id, ipc_endpoint_finish_post_view_inputs(u, n, cpu_id, b)).threads,
+        domain_view(n, b).endpoints =~= ipc_endpoint_finish_post_view(domain_view(u, b), cpu_id, ipc_endpoint_finish_post_view_inputs(u, n, cpu_id, b)).endpoints,
+        domain_view(n, b).held_endpoints =~~= ipc_endpoint_finish_post_view(domain_view(u, b), cpu_id, ipc_endpoint_finish_post_view_inputs(u, n, cpu_id, b)).held_endpoints,
+    ensures ({
+        let (w, p) = (domain_view(n, b), ipc_endpoint_finish_post_view(domain_view(u, b), cpu_id, ipc_endpoint_finish_post_view_inputs(u, n, cpu_id, b)));
+        w.containers =~= p.containers && w.cpus =~= p.cpus && w.processes =~= p.processes && w.pci_attached =~~= p.pci_attached
+            && w.kernel_l4_end == p.kernel_l4_end && w.pci_bars == p.pci_bars
+    }),
+{
+    reveal(ipc_endpoint_finish_post_view); reveal(ipc_endpoint_exit_step_pre); reveal(ipc_endpoint_exit_step);
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_container_tree_wf); reveal(kernel_u_thread_ownership_wf);
 }
 
 /// Equal views of `b` and an endpoint transfer finished by a cpu of `b` in both states with the same peer and, as the payload's
