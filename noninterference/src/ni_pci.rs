@@ -55,10 +55,48 @@ pub proof fn pci_attach_dma_step_implies_domain_view_is_post_view(u: KernelU, n:
         pci_attach_dma_step_pre(u, cpu_id, bus, device, function), pci_attach_dma_step(u, n, cpu_id, bus, device, function),
     ensures domain_view(n, b) == pci_attach_dma_post_view(domain_view(u, b), cpu_id, bus, device, function),
 {
-    assert(domain_view(n, b) =~~= pci_attach_dma_post_view(domain_view(u, b), cpu_id, bus, device, function)) by {
-        reveal(pci_attach_dma_post_view); reveal(kernel_u_pci_attach_dma_changed); reveal(kernel_u_cpu_ownership_wf);
-        reveal(kernel_u_pci_ownership_wf);
-    };
+    pci_attach_dma_step_implies_view_processes_are_post_view(u, n, cpu_id, bus, device, function, b);
+    pci_attach_dma_step_implies_view_other_fields_are_post_view(u, n, cpu_id, bus, device, function, b);
+    assert(domain_view(n, b) =~~= pci_attach_dma_post_view(domain_view(u, b), cpu_id, bus, device, function));
+}
+
+/// The processes and attached PCI functions of the view of `b` after the step are those of its post view (one part of
+/// `pci_attach_dma_step_implies_domain_view_is_post_view`).
+proof fn pci_attach_dma_step_implies_view_processes_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, bus: usize, device: usize,
+    function: usize, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        pci_attach_dma_step_pre(u, cpu_id, bus, device, function), pci_attach_dma_step(u, n, cpu_id, bus, device, function),
+    ensures ({
+        let w = domain_view(n, b);
+        let v = pci_attach_dma_post_view(domain_view(u, b), cpu_id, bus, device, function);
+        w.processes =~= v.processes && w.pci_attached =~~= v.pci_attached
+    }),
+{
+    reveal(pci_attach_dma_post_view); reveal(kernel_u_pci_attach_dma_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_pci_ownership_wf);
+}
+
+/// The containers, threads, endpoints, held endpoints, cpus, kernel L4 end, and BAR table of the view of `b` after the step are those of its post view (one part of
+/// `pci_attach_dma_step_implies_domain_view_is_post_view`).
+proof fn pci_attach_dma_step_implies_view_other_fields_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, bus: usize, device: usize,
+    function: usize, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        pci_attach_dma_step_pre(u, cpu_id, bus, device, function), pci_attach_dma_step(u, n, cpu_id, bus, device, function),
+        ({
+            let w = domain_view(n, b);
+            let v = pci_attach_dma_post_view(domain_view(u, b), cpu_id, bus, device, function);
+            w.processes =~= v.processes && w.pci_attached =~~= v.pci_attached
+        }),
+    ensures ({
+        let w = domain_view(n, b);
+        let v = pci_attach_dma_post_view(domain_view(u, b), cpu_id, bus, device, function);
+        w.containers =~= v.containers && w.threads =~= v.threads && w.endpoints =~= v.endpoints && w.held_endpoints =~~= v.held_endpoints && w.cpus =~= v.cpus && w.kernel_l4_end == v.kernel_l4_end && w.pci_bars == v.pci_bars
+    }),
+{
+    reveal(pci_attach_dma_post_view); reveal(kernel_u_pci_attach_dma_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_pci_ownership_wf);
 }
 
 /// Equal views of `b` and the same attach, taken by a cpu of `b` in both states, give equal views of `b` afterwards: the new DID
