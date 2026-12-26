@@ -5,8 +5,8 @@
 //! `two_aligned_acquirers_with_ordered_wants_implies_no_wait_cycle` (two cpus),
 //! `aligned_acquirers_with_ordered_wants_implies_no_wait_cycle` (a ring of any length, every edge a holder edge) and
 //! `aligned_acquirers_with_holder_or_same_want_edges_implies_no_wait_cycle` (a ring whose edges are holder edges or
-//! same-want edges, at least one a holder edge) state that cpus whose contexts are aligned with one kernel state cannot
-//! wait on each other in a cycle. Their `requires` clauses and how each is discharged:
+//! same-want edges, `holder_or_same_want_edge`, at least one a holder edge) state that cpus whose contexts are aligned
+//! with one kernel state cannot wait on each other in a cycle. Their `requires` clauses and how each is discharged:
 //! - `krnl.inv()`: **Verified**, every locker requires `old(self).inv()` and `kernel_step_boundary_raw` re-establishes it.
 //! - `typed_lock_maps_aligned(krnl, lctx_i)` for every cpu: **Verified** per cpu by every locker, unlocker and
 //!   `kernel_step_boundary_raw`; that all cpus align with the same `KernelK` at one instant is **TCB** (a).
