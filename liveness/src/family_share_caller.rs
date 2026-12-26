@@ -324,27 +324,32 @@ pub proof fn share_caller_step_implies_kill_frame(u: KernelU, u2: KernelU, l: St
     }
 }
 
-/// A pager family step keeps what the status of every other cpu reads beyond its own entry.
+/// A kill frame of a step of `d` that keeps the container map's domain keeps what the status of every other cpu reads beyond
+/// its own entry: `thread_kept` keeps every thread another cpu write-holds, `containers_kept` every kept container's root
+/// process.
+pub proof fn kill_frame_and_containers_dom_same_implies_holder_refs_kept(u: KernelU, u2: KernelU, d: CpuId)
+    requires kill_frame(u, u2, d), u2.ctn_mp.dom() == u.ctn_mp.dom(),
+    ensures holder_refs_kept(u, u2, d),
+{
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && u.thrd_mp[t].lock_state is WriteLocked
+        && u.thrd_mp[t].lock_state->WriteLocked_writer != d && !(u.thrd_mp[t].state is RUNNING)
+        implies u2.thrd_mp.dom().contains(t) && u2.thrd_mp[t].lock_state == u.thrd_mp[t].lock_state && u2.thrd_mp[t].owning_prc == u.thrd_mp[t].owning_prc
+            && u2.thrd_mp[t].state == u.thrd_mp[t].state && u2.thrd_mp[t].quota_4k == u.thrd_mp[t].quota_4k by {
+        assert(u2.thrd_mp.dom().contains(t) && thread_kept(u, u2, d, t));
+    };
+}
+
+/// A pager family step keeps what the status of every other cpu reads beyond its own entry: its kill frame keeps every
+/// thread another cpu write-holds, and it keeps every container.
 pub proof fn share_caller_step_implies_holder_refs_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d),
         labeled_step(l, u, u2, d),
     ensures holder_refs_kept(u, u2, d),
 {
-    reveal(kernel_u_cpu_ownership_wf);
     share_caller_step_implies_frame(u, u2, l, d);
-    share_caller_step_implies_caller_known(u, u2, l, d);
-    match l {
-        StepLabel::ShareCaller4kHold { source_range, target_range } => { reveal(share_caller_4k_hold_step_pre); reveal(share_caller_4k_hold_step); },
-        StepLabel::ShareCaller4kEnter { source_range, target_range, phase } => { reveal(share_caller_4k_enter_step_pre); reveal(share_caller_4k_enter_step); },
-        StepLabel::ShareCaller4kDowngrade => { reveal(share_caller_4k_downgrade_step_pre); reveal(share_caller_4k_downgrade_step); },
-        StepLabel::ShareCaller4kExit => { reveal(share_caller_4k_exit_step_pre); reveal(share_caller_4k_exit_step); },
-        StepLabel::ShareCaller4kRelease => { reveal(share_caller_4k_release_step_pre); reveal(share_caller_4k_release_step); },
-        StepLabel::Share4kDirectory => { reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at); },
-        StepLabel::Share4kLeaf => { reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at); },
-        _ => {},
-    }
-    if pager_sharer(u, d) { assert(sharer_holds_tables(u, d)); }
+    share_caller_step_implies_kill_frame(u, u2, l, d);
+    kill_frame_and_containers_dom_same_implies_holder_refs_kept(u, u2, d);
 }
 
 /// A step with a pager label touches no run queue and no cpu's running thread; it changes only locks of threads, and page
