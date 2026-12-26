@@ -53,6 +53,15 @@ proof fn kill_container_pages_eof_memory(pre: KernelK, post: KernelK, ctn_ptr: R
     };
 }
 
+/// Setting `retire_ready` keeps every container's owned threads.
+proof fn kill_container_pages_eof_owned_thrds_kept(pre: KernelK, post: KernelK, ctn_ptr: RwLockContainerPtr)
+    requires kill_container_pages_eof_transition_framing(pre, post, ctn_ptr),
+    ensures
+        forall|c: RwLockContainerPtr, t: RwLockThreadPtr| #![trigger post.ctn_mp.spec_index(c).view_ghost().owned_thrds.view().contains(t)]
+            pre.ctn_mp.dom().contains(c) ==> post.ctn_mp.spec_index(c).view_ghost().owned_thrds.view().contains(t) == pre.ctn_mp.spec_index(c).view_ghost().owned_thrds.view().contains(t),
+{
+}
+
 /// The process invariants hold after the killer sets `retire_ready` on the container `ctn_ptr`.
 proof fn kill_container_pages_eof_process(pre: KernelK, post: KernelK, ctn_ptr: RwLockContainerPtr)
     requires
@@ -82,7 +91,7 @@ proof fn kill_container_pages_eof_process(pre: KernelK, post: KernelK, ctn_ptr: 
     assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by {
         thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp);
     };
-    assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { reveal(container_thread_wf); };
+    assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { kill_container_pages_eof_owned_thrds_kept(pre, post, ctn_ptr); reveal(container_thread_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
     assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
     cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);

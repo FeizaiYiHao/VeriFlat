@@ -177,23 +177,23 @@ verus! {
                 &&& pre.thrd_mp.spec_index(peer_thrd_ptr).view().owning_prc == peer_proc
                 &&& pre.thrd_mp.spec_index(peer_thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state
                 &&& pre.thrd_mp.spec_index(peer_thrd_ptr).view().ipc_payload == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().ipc_payload
-                &&& pre.prc_mp.dom().contains(sender_proc)
-                &&& pre.prc_mp.dom().contains(receiver_proc)
-                &&& !pre.prc_mp.spec_index(sender_proc).view().zombie
-                &&& !pre.prc_mp.spec_index(receiver_proc).view().zombie
-                &&& pre.prc_mp.spec_index(sender_proc).view().pt_ptr == old(krnl).prc_mp.spec_index(sender_proc).view().pt_ptr
-                &&& pre.prc_mp.spec_index(receiver_proc).view().pt_ptr == old(krnl).prc_mp.spec_index(receiver_proc).view().pt_ptr
-                &&& pre.pt_mp.dom().contains(old(krnl).prc_mp.spec_index(sender_proc).view().pt_ptr)
-                &&& pre.pt_mp.dom().contains(old(krnl).prc_mp.spec_index(receiver_proc).view().pt_ptr)
-                &&& whole_pagetable(pre.pt_mp, pre.pt_lower.view(), old(krnl).prc_mp.spec_index(sender_proc).view().pt_ptr).higher.pci.mapping_counts()
-                    == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), old(krnl).prc_mp.spec_index(sender_proc).view().pt_ptr).higher.pci.mapping_counts()
-                &&& whole_pagetable(pre.pt_mp, pre.pt_lower.view(), old(krnl).prc_mp.spec_index(receiver_proc).view().pt_ptr).higher.pci.mapping_counts()
-                    == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), old(krnl).prc_mp.spec_index(receiver_proc).view().pt_ptr).higher.pci.mapping_counts()
+                &&& pre.prc_mp.dom().contains(prc_ptr)
+                &&& pre.prc_mp.dom().contains(peer_proc)
+                &&& !pre.prc_mp.spec_index(prc_ptr).view().zombie
+                &&& !pre.prc_mp.spec_index(peer_proc).view().zombie
+                &&& pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == old(krnl).prc_mp.spec_index(prc_ptr).view().pt_ptr
+                &&& pre.prc_mp.spec_index(peer_proc).view().pt_ptr == old(krnl).prc_mp.spec_index(peer_proc).view().pt_ptr
+                &&& pre.pt_mp.dom().contains(old(krnl).prc_mp.spec_index(prc_ptr).view().pt_ptr)
+                &&& pre.pt_mp.dom().contains(old(krnl).prc_mp.spec_index(peer_proc).view().pt_ptr)
+                &&& whole_pagetable(pre.pt_mp, pre.pt_lower.view(), old(krnl).prc_mp.spec_index(prc_ptr).view().pt_ptr).higher.pci.mapping_counts()
+                    == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), old(krnl).prc_mp.spec_index(prc_ptr).view().pt_ptr).higher.pci.mapping_counts()
+                &&& whole_pagetable(pre.pt_mp, pre.pt_lower.view(), old(krnl).prc_mp.spec_index(peer_proc).view().pt_ptr).higher.pci.mapping_counts()
+                    == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), old(krnl).prc_mp.spec_index(peer_proc).view().pt_ptr).higher.pci.mapping_counts()
             }) by {
                 reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
                 reveal(kernel_thread_nonlock_fields_unchanged); reveal(kernel_endpoint_nonlock_fields_unchanged); reveal(kernel_process_nonlock_fields_unchanged);
-                reveal(kernel_pagetable_nonlock_fields_unchanged); process_pagetable_wf_process_at(old(krnl).prc_mp, old(krnl).pt_mp, sender_proc);
-                process_pagetable_wf_process_at(old(krnl).prc_mp, old(krnl).pt_mp, receiver_proc);
+                reveal(kernel_pagetable_nonlock_fields_unchanged); process_pagetable_wf_process_at(old(krnl).prc_mp, old(krnl).pt_mp, prc_ptr);
+                process_pagetable_wf_process_at(old(krnl).prc_mp, old(krnl).pt_mp, peer_proc);
             };
         }
         if sender_proc == receiver_proc {
@@ -209,9 +209,9 @@ verus! {
         let peer_sched_ptr = krnl.ctn_mp.borrow_rodata(peer_container).borrow().sched_ptr;
         proof {
             container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, peer_container);
-            process_objects_wf_at(krnl.prc_mp, sender_proc); process_objects_wf_at(krnl.prc_mp, receiver_proc);
-            process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, sender_proc); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, receiver_proc);
-            process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, receiver_proc, current_thrd_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, receiver_proc, peer_thrd_ptr);
+            process_objects_wf_at(krnl.prc_mp, prc_ptr); process_objects_wf_at(krnl.prc_mp, peer_proc);
+            process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, peer_proc);
+            process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, current_thrd_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, peer_proc, peer_thrd_ptr);
         }
         let sender_pt = krnl.prc_mp.borrow_rodata(sender_proc).borrow().pt_ptr;
         let receiver_pt = krnl.prc_mp.borrow_rodata(receiver_proc).borrow().pt_ptr;

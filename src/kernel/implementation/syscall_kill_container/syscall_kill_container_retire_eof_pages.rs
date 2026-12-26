@@ -178,7 +178,6 @@ pub(crate) proof fn kill_container_retire_eof_page_objects_threads(
         thread_staged_pages_wf(post.thrd_mp, post.pg_arr),
 {
     kill_container_retire_eof_page_moves(pre, post, ctn_ptr, parent_ptr, owner_ptr); kill_container_retire_eof_object_pages(pre, ctn_ptr, parent_ptr, owner_ptr);
-    page_ptr_roundtrip(); page_index_roundtrip(); page_index_valid_implies_page_ptr_valid(); page_ptr_valid_implies_page_index_valid();
     assert(thread_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_pages_wf); };
     assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { reveal(endpoint_pages_wf); };
     assert(thread_staged_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_staged_4k_pages_wf); reveal(thread_staged_2m_pages_wf); reveal(thread_staged_1g_pages_wf); };
@@ -197,7 +196,6 @@ pub(crate) proof fn kill_container_retire_eof_hugepages(
         hugepage_1g_wf(post.pg_arr),
 {
     kill_container_retire_eof_page_moves(pre, post, ctn_ptr, parent_ptr, owner_ptr); kill_container_retire_eof_object_pages(pre, ctn_ptr, parent_ptr, owner_ptr);
-    page_ptr_roundtrip(); page_index_roundtrip(); page_index_valid_implies_page_ptr_valid(); page_ptr_valid_implies_page_index_valid();
     assert(hugepage_2m_wf(post.pg_arr)) by { reveal(hugepage_2m_wf); };
     assert(hugepage_1g_wf(post.pg_arr)) by { reveal(hugepage_1g_wf); };
 }
@@ -213,7 +211,6 @@ pub(crate) proof fn kill_container_retire_eof_mappings_pagetable(
     ensures page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
 {
     kill_container_retire_eof_page_moves(pre, post, ctn_ptr, parent_ptr, owner_ptr);
-    page_ptr_roundtrip(); page_index_roundtrip(); page_index_valid_implies_page_ptr_valid(); page_ptr_valid_implies_page_index_valid();
     assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_4k_page_pagetable_wf); reveal(pagetable_objects_wf); reveal(pagetable_lower_wf); };
     assert(mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_2m_page_pagetable_wf); reveal(pagetable_objects_wf); reveal(pagetable_lower_wf); };
     assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_objects_wf); };
@@ -255,7 +252,6 @@ pub(crate) proof fn kill_container_retire_eof_page_owners(
 {
     reveal(kill_container_retire_eof_transition_framing);
     kill_container_retire_eof_page_moves(pre, post, ctn_ptr, parent_ptr, owner_ptr);
-    page_ptr_roundtrip(); page_index_roundtrip(); page_index_valid_implies_page_ptr_valid(); page_ptr_valid_implies_page_index_valid();
     assert(container_owned_pages_wf(post.ctn_mp, post.pg_arr)) by { reveal(container_objects_wf); reveal(container_owned_pages_wf); };
     assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by {
         reveal(page_array_wf); reveal(page_object_owner_wf); reveal(container_owned_pages_wf); broadcast use kill_container_retire_eof_no_endpoint;

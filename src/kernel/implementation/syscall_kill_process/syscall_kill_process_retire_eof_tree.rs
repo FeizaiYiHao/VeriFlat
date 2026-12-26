@@ -168,7 +168,9 @@ proof fn kill_retire_eof_target_descendant_child(pre: KernelK, root_process: RwL
                 let uppers = pre.prc_mp.spec_index(p_ptr).view().uppertree_seq.view();
                 let child_depth = pre.prc_mp.spec_index(target).view_rodata().view().depth;
                 let succ_ptr = uppers.spec_index(child_depth + 1);
+                &&& child_depth + 1 < uppers.len() ==> pre.prc_mp.spec_index(succ_ptr).view_rodata().view().parent == Some(target)
                 &&& child_depth + 1 < uppers.len() ==> pre.prc_mp.spec_index(target).view().children.view().contains(succ_ptr)
+                &&& child_depth + 1 == uppers.len() ==> pre.prc_mp.spec_index(p_ptr).view_rodata().view().parent == Some(target)
                 &&& child_depth + 1 == uppers.len() ==> pre.prc_mp.spec_index(target).view().children.view().contains(p_ptr)
             },
 {

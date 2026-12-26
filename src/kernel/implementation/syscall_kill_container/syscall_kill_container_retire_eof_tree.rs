@@ -91,7 +91,37 @@ pub(crate) proof fn kill_container_retire_eof_pcid_counters(
     pcid_allocator_pcid_counters_wf_at(pre.pcid_allc_mp, pre.pcid_counters_mp, retired_allocator);
     assert(pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_free_stack_wf); reveal(pcid_allocator_pcid_counters_wf); };
     assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by { reveal(process_pcid_counter_wf); reveal(container_process_wf); reveal(container_pcid_allocator_wf); reveal(pcid_allocator_pcid_counters_wf); };
-    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); reveal(container_thread_wf); reveal(pcid_allocator_pcid_counters_wf); };
+    kill_container_retire_eof_thread_pcid_reservations(pre, post, ctn_ptr, parent_ptr, owner_ptr);
+}
+
+/// Retiring the container keeps the reservations of every remaining PCID allocator.
+proof fn kill_container_retire_eof_reservations_kept(pre: KernelK, post: KernelK, ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockContainerPtr, owner_ptr: RwLockContainerPtr)
+    requires kill_container_retire_eof_transition_framing(pre, post, ctn_ptr, parent_ptr, owner_ptr),
+    ensures
+        forall|pa: RwLockPcidAllocatorPtr, p: Pcid| #![trigger post.pcid_allc_mp.spec_index(pa).view_ghost().reserved.dom().contains(p)]
+            post.pcid_allc_mp.dom().contains(pa)
+                ==> post.pcid_allc_mp.spec_index(pa).view_ghost().reserved.dom().contains(p) == pre.pcid_allc_mp.spec_index(pa).view_ghost().reserved.dom().contains(p),
+{
+    reveal(kill_container_retire_eof_transition_framing);
+}
+
+/// Retiring the container, which owns no thread, together with its PCID allocator and counter table keeps the thread
+/// reservations well formed.
+proof fn kill_container_retire_eof_thread_pcid_reservations(
+    pre: KernelK, post: KernelK, ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockContainerPtr, owner_ptr: RwLockContainerPtr,
+)
+    requires
+        pre.inv(),
+        kill_container_retire_eof_transition_framing(pre, post, ctn_ptr, parent_ptr, owner_ptr),
+        kill_container_retire_eof_target_empty(pre, ctn_ptr, parent_ptr, owner_ptr),
+    ensures thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp),
+{
+    reveal(kill_container_retire_eof_transition_framing);
+    container_pcid_allocator_wf_container_at(pre.ctn_mp, pre.pcid_allc_mp, ctn_ptr);
+    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by {
+        kill_container_retire_eof_reservations_kept(pre, post, ctn_ptr, parent_ptr, owner_ptr);
+        reveal(thread_pcid_counter_reservation_wf); reveal(container_thread_wf); reveal(pcid_allocator_pcid_counters_wf);
+    };
 }
 
 /// Retiring the container, which owns no thread, endpoint, or indirect thread, keeps the thread and endpoint links to

@@ -59,7 +59,8 @@ impl WholePageTable {
                 perm: PageEntryPerm { is_io: false, present: false, ps: false, write: false, execute_disable: false, user: false, kernel_present: true } }),
     { reveal(WholePageTable::hide_l4_entry_eof_transition_framing); }
 
-    /// EOF closure of `hide_l4_entry`: the big-lock invariant; the placeholder still links the same L3 page.
+    /// EOF closure of `hide_l4_entry`: the big-lock invariant; the placeholder still links the same L3 page. Revealing `user_only` with `wf_l4` gives
+    /// `wf_l4`'s nested trigger the pre-state L4 entries in every solver order.
     proof fn hide_l4_entry_eof_higher_inv(pre: Self, post: Self, target_l4i: L4Index)
         requires
             pre.wf(),
@@ -72,7 +73,7 @@ impl WholePageTable {
         Self::hide_l4_entry_eof_wf_mapping_1g(pre, post, target_l4i);
         Self::hide_l4_entry_eof_l4_entries(pre, post, target_l4i);
         reveal(WholePageTable::hide_l4_entry_eof_transition_framing);
-        assert(post.higher.wf_l4()) by { reveal(PageTableHigher::wf_l4); reveal(PageMap::spec_index); };
+        assert(post.higher.wf_l4()) by { reveal(PageTableHigher::wf_l4); reveal(PageMap::spec_index); reveal(PageTableHigher::user_only); };
         assert(post.higher.wf_l3()) by { reveal(PageTableHigher::wf_l3); };
         assert(post.higher.disjoint_l4()) by { reveal(PageTableHigher::disjoint_l4); };
         assert(post.higher.disjoint_l3()) by { reveal(PageTableHigher::disjoint_l3); };
@@ -150,6 +151,7 @@ impl WholePageTable {
                         && post.lower.mapping_4k.spec_index(spec_index2va((l4i, l3i, l2i, l1i))).present == post.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.present
                 },
     {
+        Self::hide_l4_entry_eof_resolve(pre, post, target_l4i);
         reveal(WholePageTable::hide_l4_entry_eof_transition_framing);
         reveal(WholePageTable::wf_mapping_4k);
         spec_index2va_injective();
@@ -177,6 +179,7 @@ impl WholePageTable {
                         && post.lower.mapping_2m.spec_index(spec_index2va((l4i, l3i, l2i, 0))).present == post.spec_resolve_mapping_2m_l2(l4i, l3i, l2i)->0.perm.present
                 },
     {
+        Self::hide_l4_entry_eof_resolve(pre, post, target_l4i);
         reveal(WholePageTable::hide_l4_entry_eof_transition_framing);
         reveal(WholePageTable::wf_mapping_2m);
         spec_index2va_injective();

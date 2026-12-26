@@ -472,7 +472,8 @@ impl WholePageTable {
         assert(pre.lower.hidden_l1_tables_in_locked_windows() ==> post.lower.hidden_l1_tables_in_locked_windows()) by { reveal(WholePageTable::create_entry_l3_eof_transition_framing); };
     }
 
-    /// EOF closure of `create_entry_l3`: the big-lock invariant.
+    /// EOF closure of `create_entry_l3`: the big-lock invariant. Revealing `user_only` with `wf_l4` gives `wf_l4`'s nested trigger the pre-state L4 entries
+    /// in every solver order.
     proof fn create_entry_l3_eof_higher_inv(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, page_map_ptr: PageMapPtr, lo: L2Index, hi: L2Index, thread_id: LockThreadId)
         requires
             pre.wf(),
@@ -493,7 +494,7 @@ impl WholePageTable {
         assert(post.higher.wf_l3()) by { reveal(WholePageTable::create_entry_l3_eof_transition_framing); reveal(PageTableHigher::wf_l3); };
         Self::create_entry_l3_eof_wf_l4_entries(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
         reveal(WholePageTable::create_entry_l3_eof_transition_framing);
-        assert(post.higher.wf_l4()) by { reveal(PageTableHigher::wf_l4); };
+        assert(post.higher.wf_l4()) by { reveal(PageTableHigher::wf_l4); reveal(PageTableHigher::user_only); };
         assert(post.higher.disjoint_l4()) by { reveal(PageTableHigher::disjoint_l4); };
         Self::create_entry_l3_eof_higher_entry_leaves(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr, lo, hi, thread_id);
     }

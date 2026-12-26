@@ -94,6 +94,8 @@ pub(crate) open spec fn kill_reclaim_nonempty_1g_page_scoped_eof_transition_fram
     &&& new_allocator.global_pool.locking_thread() == old_allocator.global_pool.locking_thread()
     &&& new_allocator.cpu_caches == old_allocator.cpu_caches
     &&& new_allocator.owning_ctn == old_allocator.owning_ctn
+    &&& forall|a: RwLockPageAllocatorPtr, c: CpuId| #![trigger post.allc_1g_mp.spec_index(a).cpu_caches.spec_index(c)]
+        post.allc_1g_mp.dom().contains(a) ==> pre.allc_1g_mp.dom().contains(a) && post.allc_1g_mp.spec_index(a).cpu_caches.spec_index(c) == pre.allc_1g_mp.spec_index(a).cpu_caches.spec_index(c)
 }
 
 /// The 4K mapping relation closes after the last mapping of the 1G page `pg_ptr`, the non-empty 1G leaf `va`, is dropped and cleared.
@@ -266,7 +268,6 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_free_1g_pages(
     ensures
         container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp),
         allocator_free_page_ptrs_wf(post.allc_1g_mp),
-        allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr),
         allocator_1g_cpu_caches_empty_wf(post.allc_1g_mp),
 {
     reveal(kill_reclaim_nonempty_1g_page_scoped_eof_transition_framing);
@@ -275,6 +276,32 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_free_1g_pages(
     assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_allocator_wf); };
     assert(allocator_free_page_ptrs_wf(post.allc_1g_mp)) by { reveal(allocator_free_page_ptrs_wf); };
     assert(allocator_1g_cpu_caches_empty_wf(post.allc_1g_mp)) by { reveal(allocator_1g_cpu_caches_empty_wf); };
+}
+
+/// The 1G free lists close after `pg_ptr` enters the head of the owner allocator's global pool.
+proof fn kill_reclaim_nonempty_1g_page_scoped_eof_free_1g_lists(
+    pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr, allc_ptr: RwLockPageAllocatorPtr, node_addr: usize, owner: RwLockContainerPtr,
+)
+    requires
+        pre.inv(),
+        kill_reclaim_nonempty_1g_page_scoped_eof_transition_framing(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr),
+        ({
+            let old_page = pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view();
+            &&& page_ptr_valid(pg_ptr)
+            &&& old_page.state is Mapped1g
+            &&& old_page.owning_ctn == owner
+            &&& old_page.free_list_node_storage.addr() == node_addr
+            &&& pre.allc_1g_mp.dom().contains(allc_ptr)
+            &&& !pre.allc_1g_mp.spec_index(allc_ptr).global_pool.view().map().dom().contains(node_addr)
+            &&& pre.ctn_mp.dom().contains(owner)
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_1g == allc_ptr
+        }),
+        post.subsystems_inv(),
+    ensures allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr),
+{
+    reveal(kill_reclaim_nonempty_1g_page_scoped_eof_transition_framing);
+    let pg_idx = page_ptr2page_index(pg_ptr);
+    assert(index_valid(NUM_PAGES, pg_idx)) by { page_ptr_valid_implies_page_index_valid(); };
     assert(allocator_cpu_cache_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_1g_free_lists_wf); reveal(allocator_cpu_cache_1g_pages_wf); };
     kill_reclaim_nonempty_1g_page_scoped_eof_global_pool_1g_pages(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr, owner);
     reveal(allocator_1g_free_lists_wf);
@@ -451,6 +478,7 @@ pub(crate) proof fn kill_reclaim_nonempty_1g_page_scoped_eof(
     };
     kill_reclaim_nonempty_1g_page_scoped_eof_page_relations(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr);
     kill_reclaim_nonempty_1g_page_scoped_eof_free_1g_pages(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr, owner);
+    kill_reclaim_nonempty_1g_page_scoped_eof_free_1g_lists(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr, owner);
     kill_reclaim_nonempty_1g_page_scoped_eof_page_owners(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr);
     kill_reclaim_nonempty_1g_page_scoped_eof_allocator_quota_wf(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr, owner);
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };

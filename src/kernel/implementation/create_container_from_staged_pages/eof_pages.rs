@@ -312,6 +312,10 @@ proof fn publish_staged_container_root_eof_page_outside_moved_2m_regions(
         !page_2m_all_ptrs(page_ptr2page_index(pcid_allocator_page)).contains(page_index2page_ptr(pg_idx)),
 {
     let pg_ptr = page_index2page_ptr(pg_idx);
+    assert(page_ptr_valid(container_page) && page_ptr_valid(pcid_allocator_page)) by {
+        reveal(publish_staged_container_root_eof_preconditions);
+        thread_staged_2m_pages_wf_at(pre.thrd_mp, pre.pg_arr, current_thrd_ptr, container_page); thread_staged_2m_pages_wf_at(pre.thrd_mp, pre.pg_arr, current_thrd_ptr, pcid_allocator_page);
+    };
     assert(!page_2m_all_ptrs(page_ptr2page_index(container_page)).contains(pg_ptr)) by {
         if page_2m_all_ptrs(page_ptr2page_index(container_page)).contains(pg_ptr) {
             page_2m_ptr_prefix_member_bounds(page_ptr2page_index(container_page), 512, pg_ptr); page_index_roundtrip();
