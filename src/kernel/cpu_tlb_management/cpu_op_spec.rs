@@ -60,7 +60,9 @@ pub proof fn cpu_op_wf_at(cpu_op: Seq<CpuOpState>, cpu_arr: CpuLockedArray, cpu_
 /// interrupt flag clear; outside a step the flag is clear only on an Idle or Off cpu that left its last step with it clear
 /// and has not yet executed `sti; hlt`; a halted cpu rests in its idle loop or its Off wait with the flag set.
 #[verifier::opaque]
-pub open spec fn cpu_interrupt_state_wf(ops: Seq<CpuOpState>, irq: Seq<CpuIrqState>) -> bool {
+pub open spec fn cpu_interrupt_state_wf(cpu_op: CpuOpArray) -> bool {
+    let ops = cpu_op.view();
+    let irq = cpu_op.irq();
     &&& irq.len() == NUM_CPUS
     &&& forall|cpu_id: CpuId| #![trigger irq[cpu_id as int]]
         index_valid(NUM_CPUS, cpu_id) ==> {
@@ -72,15 +74,15 @@ pub open spec fn cpu_interrupt_state_wf(ops: Seq<CpuOpState>, irq: Seq<CpuIrqSta
 }
 
 /// The interrupt-hardware facts of cpu `cpu_id`.
-pub proof fn cpu_interrupt_state_wf_at(ops: Seq<CpuOpState>, irq: Seq<CpuIrqState>, cpu_id: CpuId)
+pub proof fn cpu_interrupt_state_wf_at(cpu_op: CpuOpArray, cpu_id: CpuId)
     requires
-        cpu_interrupt_state_wf(ops, irq),
+        cpu_interrupt_state_wf(cpu_op),
         index_valid(NUM_CPUS, cpu_id),
     ensures
-        irq.len() == NUM_CPUS,
-        ops[cpu_id as int] is InStep ==> !irq[cpu_id as int].interrupts_on,
-        !irq[cpu_id as int].interrupts_on ==> ops[cpu_id as int] is InStep || ops[cpu_id as int] is Idle || ops[cpu_id as int] is Off,
-        irq[cpu_id as int].halted ==> irq[cpu_id as int].interrupts_on && (ops[cpu_id as int] is Idle || ops[cpu_id as int] is Off),
+        cpu_op.irq().len() == NUM_CPUS,
+        cpu_op.view()[cpu_id as int] is InStep ==> !cpu_op.irq()[cpu_id as int].interrupts_on,
+        !cpu_op.irq()[cpu_id as int].interrupts_on ==> cpu_op.view()[cpu_id as int] is InStep || cpu_op.view()[cpu_id as int] is Idle || cpu_op.view()[cpu_id as int] is Off,
+        cpu_op.irq()[cpu_id as int].halted ==> cpu_op.irq()[cpu_id as int].interrupts_on && (cpu_op.view()[cpu_id as int] is Idle || cpu_op.view()[cpu_id as int] is Off),
 { reveal(cpu_interrupt_state_wf); }
 
 /// A cpu inside a kernel step or Off has an empty store buffer: the LOCKed instruction that granted its own cpu lock drained

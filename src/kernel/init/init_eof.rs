@@ -582,7 +582,7 @@ pub(super) proof fn boot_kernel_inv_eof(
     assert(cpu_tlb_wf(krnl.cpu_tlb, krnl.pt_mp, krnl.pt_lower.view(), krnl.cpu_arr, krnl.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     assert(cpu_structure_cache_wf(krnl.cpu_tlb, krnl.pt_mp, krnl.pt_lower.view(), krnl.cpu_arr, krnl.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
     assert(store_buffers_empty_in_step_or_off(krnl.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
-    assert(cpu_interrupt_state_wf(krnl.cpu_op.view().view(), krnl.cpu_op.view().irq())) by { reveal(cpu_interrupt_state_wf); };
+    assert(cpu_interrupt_state_wf(krnl.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(krnl.cpu_op.view(), krnl.cpu_hw_cr3_pcid, krnl.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     assert(pending_dma_covered_by_iotlb(krnl.iommu_tlb)) by { reveal(pending_dma_covered_by_iotlb); };
 }
