@@ -150,6 +150,7 @@ impl WholePageTable {
                         && post.lower.mapping_4k.spec_index(spec_index2va((l4i, l3i, l2i, l1i))).present == post.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)->0.perm.present
                 },
     {
+        Self::hide_l4_entry_eof_resolve(pre, post, target_l4i);
         reveal(WholePageTable::hide_l4_entry_eof_transition_framing);
         reveal(WholePageTable::wf_mapping_4k);
         spec_index2va_injective();
@@ -177,6 +178,7 @@ impl WholePageTable {
                         && post.lower.mapping_2m.spec_index(spec_index2va((l4i, l3i, l2i, 0))).present == post.spec_resolve_mapping_2m_l2(l4i, l3i, l2i)->0.perm.present
                 },
     {
+        Self::hide_l4_entry_eof_resolve(pre, post, target_l4i);
         reveal(WholePageTable::hide_l4_entry_eof_transition_framing);
         reveal(WholePageTable::wf_mapping_2m);
         spec_index2va_injective();
