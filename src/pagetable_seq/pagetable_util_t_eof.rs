@@ -87,7 +87,8 @@ proof fn retype_page_to_pagetable_and_insert_eof_page_mappings(
         page_mappings_pagetable_wf(old_k.pt_mp, old_k.pt_lower.view(), old_k.pg_arr) ==> page_mappings_pagetable_wf(new_k.pt_mp, new_k.pt_lower.view(), new_k.pg_arr),
 {
     assert(page_mappings_pagetable_wf(old_k.pt_mp, old_k.pt_lower.view(), old_k.pg_arr) ==> page_mappings_pagetable_wf(new_k.pt_mp, new_k.pt_lower.view(), new_k.pg_arr)) by {
-        reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf); reveal(PageTableHigher::wf_l4);
+        broadcast use whole_pagetable_is_empty_implies_no_nonempty_4k, whole_pagetable_is_empty_implies_no_nonempty_2m, whole_pagetable_is_empty_implies_no_nonempty_1g;
+        reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf);
     };
 }
 
