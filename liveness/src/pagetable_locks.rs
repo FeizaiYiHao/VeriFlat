@@ -1434,10 +1434,9 @@ pub proof fn range_2m_page_implies_covering_window(r: VaRange2m, k: int)
     spec_va_2m_valid_index_roundtrip(r.view()[k]);
 }
 
-/// A leaf step of `d`, mapping (`map`) or clearing the next VA of its range, keeps the VA progress of every other cpu
-/// inside: another cpu reading the same table never has that VA in a range it maps, clears, or shares into, since both hold
-/// its 2M window, and no cpu writes a table `d` reads.
-proof fn table_leaf_implies_vas_kept(u: KernelU, u2: KernelU, d: CpuId, map: bool)
+/// The sharers' part of `table_leaf_implies_vas_kept`: no sharer from or into the table of `d` has the VA of the leaf in a
+/// range it still shares, since both hold its 2M window.
+proof fn table_leaf_implies_sharers_vas_kept(u: KernelU, u2: KernelU, d: CpuId, map: bool)
     requires
         pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d), others_unchanged(u, u2, d), table_op(u, d), !table_filling(u, d),
         table_progress(u, d) is Mmap4k || table_progress(u, d) is Unmap4k, table_index(u, d) < table_range(u, d).len, map == table_progress(u, d) is Mmap4k,
@@ -1453,7 +1452,7 @@ proof fn table_leaf_implies_vas_kept(u: KernelU, u2: KernelU, d: CpuId, map: boo
         forall|va: VAddr| #![trigger u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k[va]] va != table_range(u, d).view()[table_index(u, d) as int]
             ==> u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k[va] == u.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k[va],
         table_op(u2, d) ==> table_op_vas(u2, d), !table_sharer(u2, d),
-    ensures table_ops_vas(u2),
+    ensures forall|c: CpuId| #![trigger table_sharer(u2, c)] table_sharer(u2, c) ==> sharer_vas(u2, c),
 {
     assert(table_op_holds_locks(u, d) && table_op_shape(u, d));
     let p0 = table_proc(u, d);
@@ -1498,6 +1497,35 @@ proof fn table_leaf_implies_vas_kept(u: KernelU, u2: KernelU, d: CpuId, map: boo
             }
         }
     };
+}
+
+/// The table ops' part of `table_leaf_implies_vas_kept`: no other table op on the table of `d` has the VA of the leaf in a
+/// range it maps or clears, since both hold its 2M window.
+proof fn table_leaf_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, d: CpuId, map: bool)
+    requires
+        pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d), others_unchanged(u, u2, d), table_op(u, d), !table_filling(u, d),
+        table_progress(u, d) is Mmap4k || table_progress(u, d) is Unmap4k, table_index(u, d) < table_range(u, d).len, map == table_progress(u, d) is Mmap4k,
+        map ==> !table_mapping(u, d).dom().contains(table_range(u, d).view()[table_index(u, d) as int]),
+        forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != table_proc(u, d) ==> table_maps(u2, p) == table_maps(u, p),
+        u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_2m == u.prc_mp[table_proc(u, d)].pt->Some_0.mapping_2m,
+        u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_1g == u.prc_mp[table_proc(u, d)].pt->Some_0.mapping_1g,
+        u2.prc_mp[table_proc(u, d)].it == u.prc_mp[table_proc(u, d)].it,
+        map ==> u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k.dom()
+            == u.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k.dom().insert(table_range(u, d).view()[table_index(u, d) as int]),
+        !map ==> u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k.dom()
+            == u.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k.dom().remove(table_range(u, d).view()[table_index(u, d) as int]),
+        forall|va: VAddr| #![trigger u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k[va]] va != table_range(u, d).view()[table_index(u, d) as int]
+            ==> u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k[va] == u.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k[va],
+        table_op(u2, d) ==> table_op_vas(u2, d), !table_sharer(u2, d),
+    ensures forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) ==> table_op_vas(u2, c),
+{
+    assert(table_op_holds_locks(u, d) && table_op_shape(u, d));
+    let p0 = table_proc(u, d);
+    let rd = table_range(u, d);
+    let v = rd.view()[table_index(u, d) as int];
+    va_range_2m_windows_contains_window_of_first_n_pages(rd, rd.len as int);
+    assert(va_range_2m_windows(rd).contains(window_of(v)));
+    assert(table_lock(u, p0).read_held_by(d));
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) implies table_op_vas(u2, c) by {
         if c != d {
             assert(u2.cpu_arr[c as int] == u.cpu_arr[c as int]);
@@ -1539,6 +1567,31 @@ proof fn table_leaf_implies_vas_kept(u: KernelU, u2: KernelU, d: CpuId, map: boo
             }
         }
     };
+}
+
+/// A leaf step of `d`, mapping (`map`) or clearing the next VA of its range, keeps the VA progress of every other cpu
+/// inside: another cpu reading the same table never has that VA in a range it maps, clears, or shares into, since both hold
+/// its 2M window, and no cpu writes a table `d` reads.
+proof fn table_leaf_implies_vas_kept(u: KernelU, u2: KernelU, d: CpuId, map: bool)
+    requires
+        pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d), others_unchanged(u, u2, d), table_op(u, d), !table_filling(u, d),
+        table_progress(u, d) is Mmap4k || table_progress(u, d) is Unmap4k, table_index(u, d) < table_range(u, d).len, map == table_progress(u, d) is Mmap4k,
+        map ==> !table_mapping(u, d).dom().contains(table_range(u, d).view()[table_index(u, d) as int]),
+        forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != table_proc(u, d) ==> table_maps(u2, p) == table_maps(u, p),
+        u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_2m == u.prc_mp[table_proc(u, d)].pt->Some_0.mapping_2m,
+        u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_1g == u.prc_mp[table_proc(u, d)].pt->Some_0.mapping_1g,
+        u2.prc_mp[table_proc(u, d)].it == u.prc_mp[table_proc(u, d)].it,
+        map ==> u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k.dom()
+            == u.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k.dom().insert(table_range(u, d).view()[table_index(u, d) as int]),
+        !map ==> u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k.dom()
+            == u.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k.dom().remove(table_range(u, d).view()[table_index(u, d) as int]),
+        forall|va: VAddr| #![trigger u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k[va]] va != table_range(u, d).view()[table_index(u, d) as int]
+            ==> u2.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k[va] == u.prc_mp[table_proc(u, d)].pt->Some_0.mapping_4k[va],
+        table_op(u2, d) ==> table_op_vas(u2, d), !table_sharer(u2, d),
+    ensures table_ops_vas(u2),
+{
+    table_leaf_implies_sharers_vas_kept(u, u2, d, map);
+    table_leaf_implies_table_ops_vas_kept(u, u2, d, map);
 }
 
 /// A reading table op `c` on `p` keeps its VA progress across a step that keeps `c`'s entry and running thread and changes,
