@@ -120,17 +120,6 @@ pub(super) fn mmap_2m_precheck(krnl: &KernelK, range: &VaRange2m, cover: &VaRang
             assert(cover.view()[(512 * i) as int] == va);
             spec_va_4k_index_roundtrip_at(va, l4i, l3i, l2i, 0usize);
             spec_v2l4index_monotonic(range_start, va);
-            if 0 < i {
-                let prev_va = range.view()[i - 1];
-                assert((spec_v2l4index(va) == spec_v2l4index(prev_va) && spec_v2l3index(va) == spec_v2l3index(prev_va) && spec_v2l2index(va) == add(spec_v2l2index(prev_va), 1usize))
-                    || (spec_v2l4index(va) == spec_v2l4index(prev_va) && spec_v2l3index(va) == add(spec_v2l3index(prev_va), 1usize) && spec_v2l2index(va) == 0 && spec_v2l2index(prev_va) == 511)
-                    || (spec_v2l4index(va) == add(spec_v2l4index(prev_va), 1usize) && spec_v2l3index(va) == 0 && spec_v2l2index(va) == 0 && spec_v2l3index(prev_va) == 511
-                        && spec_v2l2index(prev_va) == 511)) by (bit_vector)
-                    requires
-                        spec_va_2m_valid(prev_va),
-                        spec_va_2m_valid(va),
-                        va == add(prev_va, 0x200000usize);
-            }
         }
         if let Some(l4_entry) = pagetable.higher.get_entry_l4(l4i) {
             if pagetable.higher.get_entry_1g_l3(l4i, l3i, &l4_entry).is_some() {
@@ -154,6 +143,20 @@ pub(super) fn mmap_2m_precheck(krnl: &KernelK, range: &VaRange2m, cover: &VaRang
         if !pagetable.higher.mapping_4k_va_range_empty(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), va, end_va) {
             let found = pagetable.higher.next_mapped_4k_from(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), Ghost(spec_va2index(end_va)), (l4i, l3i, l2i, 0));
             return (Mmap2mPrecheck::InUse, Ghost(found), Ghost(i as int));
+        }
+        proof {
+            broadcast use spec_va_2m_valid_index_roundtrip, spec_index2va_2m_valid;
+            if 0 < i {
+                let prev_va = range.view()[i - 1];
+                assert((spec_v2l4index(va) == spec_v2l4index(prev_va) && spec_v2l3index(va) == spec_v2l3index(prev_va) && spec_v2l2index(va) == add(spec_v2l2index(prev_va), 1usize))
+                    || (spec_v2l4index(va) == spec_v2l4index(prev_va) && spec_v2l3index(va) == add(spec_v2l3index(prev_va), 1usize) && spec_v2l2index(va) == 0 && spec_v2l2index(prev_va) == 511)
+                    || (spec_v2l4index(va) == add(spec_v2l4index(prev_va), 1usize) && spec_v2l3index(va) == 0 && spec_v2l2index(va) == 0 && spec_v2l3index(prev_va) == 511
+                        && spec_v2l2index(prev_va) == 511)) by (bit_vector)
+                    requires
+                        spec_va_2m_valid(prev_va),
+                        spec_va_2m_valid(va),
+                        va == add(prev_va, 0x200000usize);
+            }
         }
         i = i + 1;
     }
