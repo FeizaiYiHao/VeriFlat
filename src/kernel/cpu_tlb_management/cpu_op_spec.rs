@@ -56,7 +56,7 @@ pub proof fn cpu_op_wf_at(cpu_op: Seq<CpuOpState>, cpu_arr: CpuLockedArray, cpu_
         }),
 { reveal(cpu_op_wf); }
 
-/// The interrupt hardware `irq` of every cpu agrees with its running state `ops`: a cpu inside a kernel step runs with its
+/// The interrupt hardware of every cpu in `cpu_op` agrees with its running state: a cpu inside a kernel step runs with its
 /// interrupt flag clear; outside a step the flag is clear only on an Idle or Off cpu that left its last step with it clear
 /// and has not yet executed `sti; hlt`; a halted cpu rests in its idle loop or its Off wait with the flag set.
 #[verifier::opaque]
