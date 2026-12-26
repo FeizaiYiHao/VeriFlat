@@ -15,13 +15,20 @@
 //!
 //! TCB model of each cpu's interrupt hardware (`CpuIrqState`, field `irq`): the vectors its local APIC holds pending, its
 //! interrupt flag, and whether it is halted. The only writers are the primitives that execute `cli` / `sti` (the own-cpu
-//! enter and exits), the IPI senders (`ipi_wake`), the trusted halt (`halt_until_interrupt`) and the environment events of
-//! `kernel_env_step_spec.rs` (the timer raising its vector, a delivery). Abstracted, as hardware assumptions: the
-//! in-service register, priorities and EOI (TPR stays 0 and every handler acknowledges first, so they only order
-//! deliveries, and the model lets any pending vector be delivered); the short stretches of the trap layer outside kernel
-//! steps where the flag is clear (a delivery the model allows there happens at the next `sti` or `iretq`); the timer's
-//! count and period (the timer may raise its vector at any time); NMIs (used only by the remote flushes, which take them
-//! within the sender's step).
+//! enter and exits), the IPI senders (`ipi_wake`, `ipi_raise_wake`), the trusted halt (`halt_until_interrupt`) and the
+//! environment events of `kernel_env_step_spec.rs` (the timer raising its vector, a delivery). Abstracted, as hardware
+//! assumptions: the in-service register, priorities and EOI (TPR stays 0 and every handler acknowledges first, so they
+//! only order deliveries, and the model lets any pending vector be delivered); the short stretches of the trap layer
+//! outside kernel steps where the flag is clear (a delivery the model allows there happens at the next `sti` or `iretq`);
+//! the timer's count and period (the timer may raise its vector at any time).
+//!
+//! NMIs are outside this model. They are not maskable, so one can arrive at any instruction, also inside a kernel step;
+//! they are sent only by the remote flushes (`flush_remote_pcid`, `flush_remote_va_range`), whose contracts state their
+//! effect within the sender's step, and an NMI that ends a `hlt` is recorded at the cpu's next step entry
+//! (`CpuOpArray::enter_step`). This is sound only because the trap layer's NMI handler (`handle_nmi`) serves the flush
+//! requests posted to its cpu and returns with `iretq`, and does nothing else: it takes no lock, logs nothing, sends no
+//! interrupt, executes no `cli`, `sti` or EOI (so the interrupt flag, the pending vectors and the halt state are as the
+//! interrupted code left them), and touches no kernel object and no state of the interrupted code.
 use vstd::prelude::*;
 use crate::*;
 
