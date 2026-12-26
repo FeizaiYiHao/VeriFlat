@@ -41,29 +41,50 @@ pub proof fn kernel_inv_implies_page_owner_unique_at(k: KernelK, p_i: PageIndex,
         }),
 {
     let page = k.pg_arr.spec_index(p_i).view().view();
-    let pg_ptr = page_index2page_ptr(p_i);
     page_index_roundtrip(); page_object_owner_wf_at(k.ctn_mp, k.thrd_mp, k.pg_arr, p_i);
     if !page.is_merged() {
         container_owned_pages_wf_backward_at(k.ctn_mp, k.pg_arr, p_i);
-        assert(k.ctn_mp.dom().contains(c) && k.ctn_mp.spec_index(c).view().owned_pgs.view().contains(pg_ptr) ==> c == page.owning_ctn) by { reveal(container_owned_pages_wf); };
+        if k.ctn_mp.dom().contains(c) { container_owned_pages_wf_at(k.ctn_mp, k.pg_arr, c, p_i); }
     } else if page.state is Merged2m {
         let h = page_index_2m_head_of(p_i);
         assert(h <= p_i && p_i < h + 0x200) by (nonlinear_arith) requires h == (p_i / 512usize * 512usize) as usize, p_i < NUM_PAGES;
         assert(page_state_2m_head_or_tail(k.pg_arr.spec_index(h).view().view().state) && !k.pg_arr.spec_index(h).view().view().is_merged()) by { reveal(hugepage_2m_wf); };
         container_owned_pages_wf_backward_at(k.ctn_mp, k.pg_arr, h);
-        assert(page_index_is_2m_tail_of(h, p_i) && k.ctn_mp.spec_index(k.pg_arr.spec_index(h).view().view().owning_ctn).view().owned_pgs.view().contains(pg_ptr)
-            && (k.ctn_mp.dom().contains(c) && k.ctn_mp.spec_index(c).view().owned_pgs.view().contains(pg_ptr) ==> c == k.pg_arr.spec_index(h).view().view().owning_ctn))
-            by { reveal(container_owned_pages_wf); };
+        container_owned_pages_wf_implies_2m_tail_listed_with_head_at(k.ctn_mp, k.pg_arr, k.pg_arr.spec_index(h).view().view().owning_ctn, h, p_i);
+        if k.ctn_mp.dom().contains(c) {
+            container_owned_pages_wf_implies_2m_tail_listed_with_head_at(k.ctn_mp, k.pg_arr, c, h, p_i); container_owned_pages_wf_at(k.ctn_mp, k.pg_arr, c, h);
+        }
     } else {
         let h = page_index_1g_head_of(p_i);
         assert(h <= p_i && p_i < h + 0x40000) by (nonlinear_arith) requires h == (p_i / 512usize / 512usize * 512usize * 512usize) as usize, p_i < NUM_PAGES;
         assert(page_state_1g_head_or_tail(k.pg_arr.spec_index(h).view().view().state) && !k.pg_arr.spec_index(h).view().view().is_merged()) by { reveal(hugepage_1g_wf); };
         container_owned_pages_wf_backward_at(k.ctn_mp, k.pg_arr, h);
-        assert(page_index_is_1g_tail_of(h, p_i) && k.ctn_mp.spec_index(k.pg_arr.spec_index(h).view().view().owning_ctn).view().owned_pgs.view().contains(pg_ptr)
-            && (k.ctn_mp.dom().contains(c) && k.ctn_mp.spec_index(c).view().owned_pgs.view().contains(pg_ptr) ==> c == k.pg_arr.spec_index(h).view().view().owning_ctn))
-            by { reveal(container_owned_pages_wf); reveal(container_objects_wf); reveal(hugepage_1g_wf); };
+        container_owned_pages_wf_implies_1g_tail_listed_with_head_at(k.ctn_mp, k.pg_arr, k.pg_arr.spec_index(h).view().view().owning_ctn, h, p_i);
+        if k.ctn_mp.dom().contains(c) {
+            container_owned_pages_wf_implies_1g_tail_listed_with_head_at(k.ctn_mp, k.pg_arr, c, h, p_i); container_owned_pages_wf_at(k.ctn_mp, k.pg_arr, c, h);
+        }
     }
 }
+
+/// Container `c` lists the tail `p_j` of the 2M region headed by `p_i` exactly when it lists the head.
+proof fn container_owned_pages_wf_implies_2m_tail_listed_with_head_at(ctn_mp: ContainerLockedMap, pg_arr: PageLockedArray, c: RwLockContainerPtr, p_i: PageIndex,
+    p_j: PageIndex)
+    requires
+        container_owned_pages_wf(ctn_mp, pg_arr),
+        ctn_mp.dom().contains(c), index_valid(NUM_PAGES, p_i), index_valid(NUM_PAGES, p_j), page_index_is_2m_tail_of(p_i, p_j),
+        page_state_2m_head_or_tail(pg_arr.spec_index(p_i).view().view().state), !(pg_arr.spec_index(p_i).view().view().state is Merged2m),
+    ensures ctn_mp.spec_index(c).view().owned_pgs.view().contains(page_index2page_ptr(p_j)) == ctn_mp.spec_index(c).view().owned_pgs.view().contains(page_index2page_ptr(p_i)),
+{ reveal(container_owned_pages_wf); }
+
+/// Container `c` lists the tail `p_j` of the 1G region headed by `p_i` exactly when it lists the head.
+proof fn container_owned_pages_wf_implies_1g_tail_listed_with_head_at(ctn_mp: ContainerLockedMap, pg_arr: PageLockedArray, c: RwLockContainerPtr, p_i: PageIndex,
+    p_j: PageIndex)
+    requires
+        container_owned_pages_wf(ctn_mp, pg_arr),
+        ctn_mp.dom().contains(c), index_valid(NUM_PAGES, p_i), index_valid(NUM_PAGES, p_j), page_index_is_1g_tail_of(p_i, p_j),
+        page_state_1g_head_or_tail(pg_arr.spec_index(p_i).view().view().state), !(pg_arr.spec_index(p_i).view().view().state is Merged1g),
+    ensures ctn_mp.spec_index(c).view().owned_pgs.view().contains(page_index2page_ptr(p_j)) == ctn_mp.spec_index(c).view().owned_pgs.view().contains(page_index2page_ptr(p_i)),
+{ reveal(container_owned_pages_wf); }
 
 /// A free page `p_i` sits in exactly the global pool or CPU cache its state names, of the allocator its state names, which is its
 /// owner's allocator of that size. Conversely, any allocator list `(a, cpu_id)` of any size that holds `p_i` is the one its state names.
