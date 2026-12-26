@@ -2,8 +2,8 @@ use vstd::prelude::*;
 use crate::*;
 use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_caller_pcid_spec::*, syscall_ipc_page_fault_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_spec::*};
 use crate::ni_thread_exit::endpoint_gains_threads_of_holder_domain_implies_endpoint_iso_preserved;
-
 use crate::ni_thread_exit::endpoint_holders_kept_and_queues_dequeued_implies_endpoint_iso_preserved;
+
 verus! {
 /// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
 pub open spec fn ipc_step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {

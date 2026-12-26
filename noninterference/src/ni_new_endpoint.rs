@@ -1,8 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 use veriflat_syscall_new_thread::syscall_new_endpoint::syscall_new_endpoint_spec::*;
-
 use crate::ni_thread_exit::new_endpoint_of_domain_implies_endpoint_iso_preserved;
+
 verus! {
 /// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
 pub open spec fn new_endpoint_step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {
