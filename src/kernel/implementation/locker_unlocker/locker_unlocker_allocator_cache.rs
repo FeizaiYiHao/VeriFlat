@@ -54,8 +54,17 @@ impl KernelK {
         proof {
             assert(old(self).allc_4k_mp.perms_wf() && old(self).allc_4k_mp.spec_index(alloc_ptr_4k).inv()) by { allocator_objects_wf_implies_map_perms_wf(old(self).allc_4k_mp); allocator_objects_wf_at(old(self).allc_4k_mp, alloc_ptr_4k); };
             assert(old(lctx).lock_id_acyclic(old(self).allc_4k_mp.spec_index(alloc_ptr_4k).cpu_caches.lock_id_by_index(cache_cpu))) by {
-                reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned); reveal(UnLockedMap::typed_shard_lock_map_aligned);
-                reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned);
+                let lock_id = LockId { ctn_owner: LockOwnerId::None, prc_owner: LockOwnerId::None, major: ALLOCATOR_CACHE_4K_MAJOR, minor: old(self).allc_4k_mp.spec_index(alloc_ptr_4k).cpu_caches.lock_id_by_index(cache_cpu).minor };
+                assert(typed_lock_map_ids_lt(old(lctx).page_lock_map(), lock_id) && typed_lock_map_ids_lt(old(lctx).cpu_lock_map(), lock_id)) by { reveal(LockedArray::typed_lock_map_aligned); };
+                assert(typed_lock_map_ids_lt(old(lctx).container_lock_map(), lock_id) && typed_lock_map_ids_lt(old(lctx).process_lock_map(), lock_id)
+                    && typed_lock_map_ids_lt(old(lctx).thread_lock_map(), lock_id) && typed_lock_map_ids_lt(old(lctx).endpoint_lock_map(), lock_id) && typed_lock_map_ids_lt(old(lctx).cpu_set_lock_map(), lock_id)
+                    && typed_lock_map_ids_lt(old(lctx).pagetable_lock_map(), lock_id) && typed_lock_map_ids_lt(old(lctx).iommu_table_lock_map(), lock_id)) by { reveal(LockedMap::typed_lock_map_aligned); };
+                assert(typed_lock_map_2d_ids_lt(old(lctx).cpu_offline_flag_lock_map(), lock_id)) by { reveal(UnLockedMap::typed_flag_lock_map_aligned); };
+                assert(typed_lock_map_2d_ids_lt(old(lctx).scheduler_lock_map(), lock_id)) by { reveal(UnLockedMap::typed_shard_lock_map_aligned); };
+                assert(typed_lock_map_2d_ids_lt(old(lctx).pagetable_window_lock_map(), lock_id)) by { reveal(pagetable_window_typed_lock_map_aligned); };
+                assert(typed_lock_map_ids_lt(old(lctx).iommu_root_table_lock_map(), lock_id)) by { reveal(iommu_root_table_typed_lock_map_aligned); };
+                assert(typed_lock_map_2d_ids_lt(old(lctx).allocator_cache_4k_lock_map(), lock_id)) by { reveal(UnLockedMap::typed_cache_lock_map_aligned); };
+                reveal(LocalContext::lock_id_acyclic);
             };
             assert(!self.allc_4k_mp.spec_index(alloc_ptr_4k).cpu_caches.spec_index(cache_cpu).view().locked_by_thread(lctx.thread_id())
                 && wlock_requires(self.allc_4k_mp.spec_index(alloc_ptr_4k).cpu_caches.spec_index(cache_cpu).view(), &*lctx)) by {
@@ -64,10 +73,12 @@ impl KernelK {
         }
         let ret = self.allc_4k_mp.wlock_cache(alloc_ptr_4k, cache_cpu, Tracked(&mut *lctx), Ghost(PageSize::SZ4k));
         proof {
-            assert(allocator_invariant_fields_unchanged(old(self).allc_4k_mp, self.allc_4k_mp)) by { allocator_cache_lock_op_implies_allocator_invariant_fields_unchanged(old(self).allc_4k_mp, self.allc_4k_mp, alloc_ptr_4k, cache_cpu); };
-            assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned); };
+            assert(self.allc_4k_mp.typed_quota_lock_map_aligned(lctx.allocator_quota_4k_lock_map(), lctx.thread_id())) by { reveal(UnLockedMap::typed_quota_lock_map_aligned); };
+            assert(self.allc_4k_mp.typed_cache_lock_map_aligned(lctx.allocator_cache_4k_lock_map(), lctx.thread_id())) by { reveal(UnLockedMap::typed_cache_lock_map_aligned); };
+            assert(self.allc_4k_mp.typed_global_pool_lock_map_aligned(lctx.allocator_global_pool_4k_lock_map(), lctx.thread_id())) by { reveal(UnLockedMap::typed_global_pool_lock_map_aligned); };
             assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
+            assert(allocator_invariant_fields_unchanged(old(self).allc_4k_mp, self.allc_4k_mp)) by { allocator_cache_lock_op_implies_allocator_invariant_fields_unchanged(old(self).allc_4k_mp, self.allc_4k_mp, alloc_ptr_4k, cache_cpu); };
             allocator_4k_lock_op_eof(*old(self), *self, alloc_ptr_4k);
         }
         ret
