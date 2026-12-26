@@ -1,5 +1,5 @@
 #[cfg(verus_keep_ghost)]
-use super::locker_unlocker_allocator_eof::allocator_2m_lock_op_eof;
+use super::locker_unlocker_allocator_eof::{allocator_acquire_conditions_implies_lock_id_acyclic, allocator_2m_lock_op_eof};
 use vstd::prelude::*;
 use crate::*;
 
@@ -42,22 +42,7 @@ impl KernelK {
         proof {
             allocator_objects_wf_implies_map_perms_wf(old(self).allc_2m_mp);
             allocator_objects_wf_at(old(self).allc_2m_mp, alloc_ptr_2m);
-            assert(old(lctx).lock_id_acyclic(old(self).allc_2m_mp.spec_index(alloc_ptr_2m).quota.lock_id())) by {
-                let lock_id = LockId { ctn_owner: LockOwnerId::None, prc_owner: LockOwnerId::None, major: QUOTA_2M_MAJOR, minor: old(self).allc_2m_mp.spec_index(alloc_ptr_2m).quota.lock_id().minor };
-                assert(typed_lock_map_ids_lt(old(lctx).page_lock_map(), lock_id) && typed_lock_map_ids_lt(old(lctx).cpu_lock_map(), lock_id)) by { reveal(LockedArray::typed_lock_map_aligned); };
-                assert(typed_lock_map_ids_lt(old(lctx).container_lock_map(), lock_id) && typed_lock_map_ids_lt(old(lctx).process_lock_map(), lock_id)
-                    && typed_lock_map_ids_lt(old(lctx).thread_lock_map(), lock_id) && typed_lock_map_ids_lt(old(lctx).endpoint_lock_map(), lock_id) && typed_lock_map_ids_lt(old(lctx).cpu_set_lock_map(), lock_id)
-                    && typed_lock_map_ids_lt(old(lctx).pagetable_lock_map(), lock_id) && typed_lock_map_ids_lt(old(lctx).iommu_table_lock_map(), lock_id)) by { reveal(LockedMap::typed_lock_map_aligned); };
-                assert(typed_lock_map_2d_ids_lt(old(lctx).cpu_offline_flag_lock_map(), lock_id)) by { reveal(UnLockedMap::typed_flag_lock_map_aligned); };
-                assert(typed_lock_map_2d_ids_lt(old(lctx).scheduler_lock_map(), lock_id)) by { reveal(UnLockedMap::typed_shard_lock_map_aligned); };
-                assert(typed_lock_map_2d_ids_lt(old(lctx).pagetable_window_lock_map(), lock_id)) by { reveal(pagetable_window_typed_lock_map_aligned); };
-                assert(typed_lock_map_ids_lt(old(lctx).iommu_root_table_lock_map(), lock_id)) by { reveal(iommu_root_table_typed_lock_map_aligned); };
-                assert(typed_lock_map_2d_ids_lt(old(lctx).allocator_cache_4k_lock_map(), lock_id) && typed_lock_map_2d_ids_lt(old(lctx).allocator_cache_2m_lock_map(), lock_id)
-                    && typed_lock_map_2d_ids_lt(old(lctx).allocator_cache_1g_lock_map(), lock_id)) by { reveal(UnLockedMap::typed_cache_lock_map_aligned); };
-                assert(typed_lock_map_ids_lt(old(lctx).allocator_global_pool_4k_lock_map(), lock_id) && typed_lock_map_ids_lt(old(lctx).allocator_global_pool_2m_lock_map(), lock_id)
-                    && typed_lock_map_ids_lt(old(lctx).allocator_global_pool_1g_lock_map(), lock_id)) by { reveal(UnLockedMap::typed_global_pool_lock_map_aligned); };
-                reveal(LocalContext::lock_id_acyclic);
-            };
+            assert(old(lctx).lock_id_acyclic(old(self).allc_2m_mp.spec_index(alloc_ptr_2m).quota.lock_id())) by { allocator_acquire_conditions_implies_lock_id_acyclic(*old(self), *old(lctx), old(self).allc_2m_mp.spec_index(alloc_ptr_2m).quota.lock_id()); };
         }
         assert(!self.allc_2m_mp.spec_index(alloc_ptr_2m).quota.locked_by_thread(lctx.thread_id())) by { reveal(UnLockedMap::typed_quota_lock_map_aligned); };
         let ret = self.allc_2m_mp.wlock_quota(alloc_ptr_2m, Tracked(&mut *lctx), Ghost(PageSize::SZ2m));
