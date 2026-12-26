@@ -1,7 +1,5 @@
 use vstd::prelude::*;
 use crate::*;
-#[cfg(verus_keep_ghost)]
-use super::super::syscall_schedule::syscall_schedule::schedule_current_cpu_references_wf;
 
 verus! {
 pub enum HaltPrepareResult {
@@ -61,7 +59,8 @@ pub fn cpu_halt_prepare(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
     let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
     let ctn_ptr = cpu.owning_container();
     proof {
-        schedule_current_cpu_references_wf(&*krnl, cpu_id);
+        assert(krnl.ctn_mp.dom().contains(ctn_ptr)) by { container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id); };
+        assert(krnl.ctn_mp.view().spec_index(ctn_ptr).is_init() && krnl.ctn_mp.view().spec_index(ctn_ptr).addr() == ctn_ptr) by { container_objects_wf_at(krnl.ctn_mp, ctn_ptr); };
         assert({
             &&& krnl.cpu_offline_mp.dom().contains(cpu_offline_flags_ptr(ctn_ptr))
             &&& krnl.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(ctn_ptr)).ctn_depth.view() == krnl.cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth
