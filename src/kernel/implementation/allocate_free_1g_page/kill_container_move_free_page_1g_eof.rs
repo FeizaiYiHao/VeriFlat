@@ -181,7 +181,7 @@ proof fn kill_container_move_free_page_1g_eof_free_pages(
     assert(allocator_cpu_cache_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by {
         page_ptr_valid_implies_page_index_valid(); page_index_roundtrip(); reveal(allocator_1g_free_lists_wf); reveal(allocator_cpu_cache_1g_pages_wf);
     };
-    assert(allocator_global_pool_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_free_page_ptrs_wf); };
+    kill_container_move_free_page_1g_eof_global_pool_pages(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
     reveal(allocator_1g_free_lists_wf);
     assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by {
         reveal(allocator_4k_free_lists_wf); reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_free_page_ptrs_wf);
@@ -189,6 +189,37 @@ proof fn kill_container_move_free_page_1g_eof_free_pages(
     assert(allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr)) by {
         reveal(allocator_2m_free_lists_wf); reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_free_page_ptrs_wf);
     };
+}
+
+/// The moved 1G page heads the destination's global pool; every other global-pool 1G page keeps its pool and state.
+proof fn kill_container_move_free_page_1g_eof_global_pool_pages(
+    pre: KernelK, post: KernelK, src: RwLockContainerPtr, dst: RwLockContainerPtr, src_allocator: RwLockPageAllocatorPtr, dst_allocator: RwLockPageAllocatorPtr,
+    pg_ptr: PagePtr, node: usize,
+)
+    requires
+        pre.inv(),
+        src != dst,
+        src_allocator != dst_allocator,
+        page_ptr_valid(pg_ptr),
+        page_index_1g_valid(page_ptr2page_index(pg_ptr)),
+        pre.allc_1g_mp.dom().contains(src_allocator),
+        pre.allc_1g_mp.dom().contains(dst_allocator),
+        pre.allc_1g_mp.spec_index(src_allocator).owning_ctn == src,
+        pre.allc_1g_mp.spec_index(dst_allocator).owning_ctn == dst,
+        pre.allc_1g_mp.spec_index(src_allocator).global_pool.view().view().len() > 0,
+        pre.allc_1g_mp.spec_index(src_allocator).global_pool.view().view().spec_index(0) == pg_ptr,
+        pre.allc_1g_mp.spec_index(src_allocator).global_pool.view().view().no_duplicates(),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free1g { allc_ptr: Ghost(src_allocator), state: FreePageAllocatorState::GlobalList }),
+        !pre.allc_1g_mp.spec_index(dst_allocator).global_pool.view().view().contains(pg_ptr),
+        !pre.allc_1g_mp.spec_index(dst_allocator).global_pool.view().map().dom().contains(node),
+        node == pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().free_list_node_storage.addr(),
+        kill_container_move_free_page_1g_eof_transition_framing(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node),
+    ensures allocator_global_pool_1g_pages_wf(post.allc_1g_mp, post.pg_arr),
+{
+    reveal(kill_container_move_free_page_1g_eof_transition_framing);
+    page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
+    seq_skip_one_implies_contains_and_index_shift::<PagePtr>(); pre.allc_1g_mp.spec_index(dst_allocator).global_pool.view().view().insert_ensures(0, pg_ptr);
+    assert(allocator_global_pool_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_free_page_ptrs_wf); };
 }
 
 proof fn kill_container_move_free_page_1g_eof_container_page_owner(
