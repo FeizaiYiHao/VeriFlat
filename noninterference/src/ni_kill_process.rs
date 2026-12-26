@@ -2683,7 +2683,7 @@ pub proof fn kill_process_zombify_step_iso(old_u: KernelU, new_u: KernelU, cpu_i
 
 /// A step that keeps the memory view of `b` and after which every entry of the memory view of `a` is one it had before preserves
 /// `memory_iso`.
-proof fn memory_view_of_one_side_shrunk_implies_memory_iso_preserved(old_u: KernelU, new_u: KernelU, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn memory_view_of_one_side_shrunk_implies_memory_iso_preserved(old_u: KernelU, new_u: KernelU, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         memory_iso(old_u, a, b), memory_view(new_u, b) == memory_view(old_u, b),
         forall|x: (RwLockProcessPtr, VAddr)| #![trigger memory_view(new_u, a).pt_4k.dom().contains(x)]
