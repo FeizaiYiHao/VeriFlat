@@ -160,7 +160,7 @@ pub proof fn kernel_inv_implies_iotlb_translation_names_mapped_4k_page_at(k: Ker
     process_iommu_root_table_wf_function_at(k.irt.view(), k.prc_mp, k.it_mp, anchor.0, anchor.1, anchor.2);
     assert(k.it_mp.spec_index(it).view().mapping_4k().contains_key(iova) && k.it_mp.spec_index(it).view().mapping_4k().spec_index(iova).addr == k.iommu_tlb.spec_index(did).tlb_4k()[iova].addr)
         by { reveal(iommu_tlb_wf); };
-    page_mappings_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, iova);
+    page_mappings_iommu_table_wf_table_at(k.it_mp, k.pg_arr, it, iova);
     iommu_table_objects_wf_at(k.it_mp, it); page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
 }
 }
