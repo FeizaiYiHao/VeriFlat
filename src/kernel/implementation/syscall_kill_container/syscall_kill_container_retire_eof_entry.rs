@@ -107,7 +107,7 @@ pub(crate) broadcast proof fn kill_container_retire_eof_no_mapping(pre: KernelK,
         reveal(container_process_page_pagetable_wf); reveal(container_process_wf); broadcast use kill_container_retire_eof_subtree_empty;
     };
     assert(!pre.pg_arr.spec_index(i).view().view().iommu_mappings().contains((table, va))) by {
-        reveal(page_mappings_iommu_table_wf); reveal(container_process_wf); broadcast use kill_container_retire_eof_subtree_empty;
+        reveal(page_mappings_iommu_table_wf); reveal(container_process_page_iommu_table_wf); reveal(container_process_wf); broadcast use kill_container_retire_eof_subtree_empty;
     };
 }
 

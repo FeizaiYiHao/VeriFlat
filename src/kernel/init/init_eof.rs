@@ -337,7 +337,8 @@ proof fn boot_memory_management_inv_eof_mappings(
         hugepage_1g_wf(krnl.pg_arr),
         page_mappings_pagetable_wf(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr),
         container_process_page_pagetable_wf(krnl.ctn_mp, krnl.prc_mp, krnl.pt_mp, krnl.pg_arr),
-        page_mappings_iommu_table_wf(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr),
+        page_mappings_iommu_table_wf(krnl.it_mp, krnl.pg_arr),
+        container_process_page_iommu_table_wf(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr),
 {
     assert(hugepage_2m_wf(krnl.pg_arr)) by { reveal(boot_page_array_ready); };
     assert(hugepage_1g_wf(krnl.pg_arr)) by { reveal(boot_page_array_ready); };
@@ -348,7 +349,7 @@ proof fn boot_memory_management_inv_eof_mappings(
             WholePageTable::spec_resolve_mapping_2m_l2_some_implies_spec_nonempty_2m_l2_eq, PageTableHigher::spec_nonempty_l4_resolves_implies_spec_nonempty_1g_l3_eq_resolve;
     };
     assert(container_process_page_pagetable_wf(krnl.ctn_mp, krnl.prc_mp, krnl.pt_mp, krnl.pg_arr)) by { reveal(container_process_page_pagetable_wf); reveal(boot_page_array_ready); };
-    assert(page_mappings_iommu_table_wf(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(boot_page_array_ready); };
+    assert(page_mappings_iommu_table_wf(krnl.it_mp, krnl.pg_arr) && container_process_page_iommu_table_wf(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(container_process_page_iommu_table_wf); reveal(boot_page_array_ready); };
 }
 
 /// EOF closure of `finish_init_from_boot` for the IO leaves: the boot 4K manifest is the dom0 table's only mapping.
