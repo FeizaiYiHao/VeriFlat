@@ -292,11 +292,39 @@ proof fn kill_container_move_free_page_4k_eof_free_pages(
 {
     kill_container_move_free_page_4k_eof_free_page_ptrs(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
     kill_container_move_free_page_4k_eof_global_free_pages(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
+    kill_container_move_free_page_4k_eof_cpu_cache_pages(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
+    reveal(allocator_4k_free_lists_wf);
+}
+
+/// Moving the global-list page changes no cpu cache: every cached 4K page keeps its state.
+proof fn kill_container_move_free_page_4k_eof_cpu_cache_pages(
+    pre: KernelK, post: KernelK, src: RwLockContainerPtr, dst: RwLockContainerPtr, src_allocator: RwLockPageAllocatorPtr, dst_allocator: RwLockPageAllocatorPtr,
+    pg_ptr: PagePtr, node: usize,
+)
+    requires
+        allocator_4k_free_lists_wf(pre.allc_4k_mp, pre.pg_arr),
+        allocator_free_page_ptrs_wf(pre.allc_4k_mp),
+        src != dst,
+        src_allocator != dst_allocator,
+        page_ptr_valid(pg_ptr),
+        index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr)),
+        pre.allc_4k_mp.dom().contains(src_allocator),
+        pre.allc_4k_mp.dom().contains(dst_allocator),
+        pre.allc_4k_mp.spec_index(src_allocator).owning_ctn == src,
+        pre.allc_4k_mp.spec_index(dst_allocator).owning_ctn == dst,
+        pre.allc_4k_mp.spec_index(src_allocator).global_pool.view().view().len() > 0,
+        pre.allc_4k_mp.spec_index(src_allocator).global_pool.view().view().spec_index(0) == pg_ptr,
+        pre.allc_4k_mp.spec_index(src_allocator).global_pool.view().view().no_duplicates(),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free4k { allc_ptr: Ghost(src_allocator), state: FreePageAllocatorState::GlobalList }),
+        !pre.allc_4k_mp.spec_index(dst_allocator).global_pool.view().view().contains(pg_ptr),
+        node == pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().free_list_node_storage.addr(),
+        kill_container_move_free_page_4k_eof_transition_framing(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node),
+    ensures allocator_cpu_cache_4k_pages_wf(post.allc_4k_mp, post.pg_arr),
+{
     assert(allocator_cpu_cache_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by {
         reveal(kill_container_move_free_page_4k_eof_transition_framing); reveal(allocator_4k_free_lists_wf); reveal(allocator_cpu_cache_4k_pages_wf);
         reveal(allocator_free_page_ptrs_wf);
     };
-    reveal(allocator_4k_free_lists_wf);
 }
 
 proof fn kill_container_move_free_page_4k_eof_pages_wf(
