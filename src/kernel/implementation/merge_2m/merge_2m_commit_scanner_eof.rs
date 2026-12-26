@@ -58,7 +58,7 @@ pub broadcast proof fn merge_2m_commit_eof_implies_cursor_wf_and_suffix_unchange
                 scanner.scanner_wf_at(before_allocator, scanner.candidate.head, (spec_page_ptr2page_index(cursor.pg_ptr) - scanner.candidate.head) as usize);
             }
         };
-        before.wf_map_at(node); after.wf_map_at(node); after.wf_perms_at(node);
+        after.wf_map_at(node); after.wf_perms_at(node);
         after.addr_list.view().index_of_first_ensures(node);
         after.wf_value_list_at(after.addr_list.view().index_of(node));
         assert_sets_equal!(merge_2m_cursor_suffix(after_allocator, cursor), merge_2m_cursor_suffix(before_allocator, cursor), pointer => {
@@ -166,7 +166,6 @@ proof fn merge_2m_commit_eof_implies_cursor_suffix_member_not_added(pre: KernelK
     sequence_union_fold_implies_entry_subset(before_sets, i);
     assert(before_sets.fold_left(Set::<PagePtr>::empty(), |pages: Set<PagePtr>, added: Set<PagePtr>| pages.union(added))
         == scanner.unscanned_pages(before_allocator)) by { reveal(Merge2mScanner::unscanned_pages); };
-    page_ptr_roundtrip(); page_index_roundtrip();
     let cursor = cursors.spec_index(i);
     let before = before_allocator.merge_2m_source_list(cursor.source);
     let after = after_allocator.merge_2m_source_list(cursor.source);
