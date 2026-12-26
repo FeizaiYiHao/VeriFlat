@@ -323,11 +323,11 @@ pub proof fn kernel_inv_implies_mapped_page_iommu_mappings_are_table_leaves_at(k
     page_array_wf_at(k.pg_arr, p_i);
     if page.iommu_mappings().contains((it, iova)) {
         assert(page.is_mapped()) by { if !page.is_mapped() { page.iommu_mappings().lemma_len0_is_empty(); } };
-        page_mappings_iommu_table_wf_page_owner_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, p_i, it, iova);
+        container_process_page_iommu_table_wf_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, p_i, it, iova);
         assert(page.state is Mapped4k && k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().mapping_4k().contains_key(iova)
             && k.it_mp.spec_index(it).view().mapping_4k().spec_index(iova).addr == page_index2page_ptr(p_i)) by { reveal(page_mappings_iommu_table_wf); };
     }
-    if k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().mapping_4k().contains_key(iova) { page_mappings_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, iova); }
+    if k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().mapping_4k().contains_key(iova) { page_mappings_iommu_table_wf_table_at(k.it_mp, k.pg_arr, it, iova); }
 }
 
 /// Page `p_i` in an `Allocated` state holds exactly the live object or table node its state names, and belongs to that object's
