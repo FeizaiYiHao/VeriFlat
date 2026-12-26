@@ -50,7 +50,7 @@ pub fn cpu_halt_prepare(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         return HaltPrepareResult::Refused;
     }
     let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
-    proof { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); cpu_interrupt_state_wf_at(krnl.cpu_op.view().view(), krnl.cpu_op.view().irq(), cpu_id); }
+    proof { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); cpu_interrupt_state_wf_at(krnl.cpu_op.view(), cpu_id); }
     release_cpu_and_finish_syscall_interrupts_off(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Tracked(cpu_lock_perm));
     proof {
         assert(kernel_k_to_kernel_u(*krnl) == kernel_k_to_kernel_u(*old(krnl))) by {

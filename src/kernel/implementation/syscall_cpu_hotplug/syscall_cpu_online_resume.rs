@@ -54,7 +54,7 @@ pub fn cpu_online_resume(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCo
     let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
     let state = cpu.state();
     if let CpuState::Off = state {
-        proof { cpu_interrupt_state_wf_at(krnl.cpu_op.view().view(), krnl.cpu_op.view().irq(), cpu_id); }
+        proof { cpu_interrupt_state_wf_at(krnl.cpu_op.view(), cpu_id); }
         release_cpu_and_finish_syscall_interrupts_off(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Tracked(cpu_lock_perm));
         proof {
             assert(kernel_k_to_kernel_u(*krnl) == kernel_k_to_kernel_u(*old(krnl))) by {
