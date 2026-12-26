@@ -449,6 +449,7 @@ verus! {
             cpu_id == old(lctx).cpu_id(),
             old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
             !(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running),
+            old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Idle ==> cpu_has_no_own_work(old(krnl).cpu_arr, old(krnl).sched_mp, old(krnl).cpu_offline_mp, cpu_id),
         ensures
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), final(krnl)),

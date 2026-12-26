@@ -595,6 +595,7 @@ pub(super) proof fn create_thread_from_staged_page_eof_inv(
         scheduler_objects_wf(post.sched_mp),
         process_thread_wf(post.prc_mp, post.thrd_mp),
         thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp),
+        pre.cpu_op.view().view()[cpu_id as int] is InStep,
     ensures
         post.inv(),
 {
@@ -607,6 +608,7 @@ pub(super) proof fn create_thread_from_staged_page_eof_inv(
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match); reveal(container_cpu_wf);
     };
+    assert(idle_cpus_that_may_halt_have_empty_shards(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && cpus_that_may_halt_have_no_offline_request(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(create_thread_from_staged_page_eof_transition_framing); cpu_halt_work_wf_preserved_changed_shard(pre, post, sched_ptr, cpu_id); };
 }
 
 /// The create-thread summary yields the new-thread step fields; container scheduler injectivity comes from `pre`.

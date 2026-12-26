@@ -85,6 +85,74 @@ pub proof fn cpu_interrupt_state_wf_at(cpu_op: CpuOpArray, cpu_id: CpuId)
         cpu_op.irq()[cpu_id as int].halted ==> cpu_op.irq()[cpu_id as int].interrupts_on && (cpu_op.view()[cpu_id as int] is Idle || cpu_op.view()[cpu_id as int] is Off),
 { reveal(cpu_interrupt_state_wf); }
 
+/// Cpu `cpu_id` may halt with nothing to end its halt: outside a kernel step, it is halted or it left its last step with
+/// its interrupt flag clear (`exit_step_wunlock_own_cpu_interrupts_off`; the trap layer's next action is `sti; hlt`),
+/// and no vector is pending for it. A vector pending makes `sti; hlt` deliver at once, and a cpu with its flag set takes
+/// a kernel step (which clears it) before it can halt.
+pub open spec fn cpu_may_halt_unwoken(cpu_op: CpuOpArray, cpu_id: CpuId) -> bool {
+    let irq = cpu_op.irq()[cpu_id as int];
+    &&& !(cpu_op.view()[cpu_id as int] is InStep)
+    &&& irq.pending.is_empty()
+    &&& irq.halted || !irq.interrupts_on
+}
+
+/// A cpu that has scheduling work is not halted, or has a vector pending: every Idle cpu that may halt unwoken has an
+/// empty run queue in the scheduler of the container that owns it. Work on other shards (stealable, or orphaned) is not
+/// covered: the rebalance and orphan pulls find it on ticks.
+#[verifier::opaque]
+pub open spec fn idle_cpus_that_may_halt_have_empty_shards(cpu_op: CpuOpArray, cpu_arr: CpuLockedArray, sched_mp: SchedulerUnLockedMap) -> bool {
+    forall|sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId|
+        #![trigger sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id), cpu_op.irq()[cpu_id as int]]
+        sched_mp.dom().contains(sched_ptr) && index_valid(NUM_CPUS, cpu_id)
+            && sched_mp.spec_index(sched_ptr).owning_ctn == cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn
+            && cpu_op.view()[cpu_id as int] is Idle && cpu_may_halt_unwoken(cpu_op, cpu_id)
+            ==> sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().len() == 0
+}
+
+/// Idle cpu `cpu_id`, which may halt unwoken, has an empty run queue in scheduler `sched_ptr` of its container.
+pub proof fn idle_cpus_that_may_halt_have_empty_shards_at(cpu_op: CpuOpArray, cpu_arr: CpuLockedArray, sched_mp: SchedulerUnLockedMap, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId)
+    requires
+        idle_cpus_that_may_halt_have_empty_shards(cpu_op, cpu_arr, sched_mp),
+        sched_mp.dom().contains(sched_ptr),
+        index_valid(NUM_CPUS, cpu_id),
+        sched_mp.spec_index(sched_ptr).owning_ctn == cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn,
+        cpu_op.view()[cpu_id as int] is Idle,
+        cpu_may_halt_unwoken(cpu_op, cpu_id),
+    ensures sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().len() == 0,
+{ reveal(idle_cpus_that_may_halt_have_empty_shards); }
+
+/// Cpu `cpu_id` has no work of its own: shard `cpu_id` of the scheduler of the container that owns it is empty, and no
+/// offline request table has its bit set. What `cpu_halt_prepare` checks before the cpu leaves its step with its
+/// interrupt flag clear.
+pub open spec fn cpu_has_no_own_work(cpu_arr: CpuLockedArray, sched_mp: SchedulerUnLockedMap, cpu_offline_mp: CpuOfflineFlagsUnLockedMap, cpu_id: CpuId) -> bool {
+    &&& forall|sched_ptr: RwLockSchedulerPtr| #![trigger sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id)]
+        sched_mp.dom().contains(sched_ptr) && sched_mp.spec_index(sched_ptr).owning_ctn == cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn
+            ==> sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().len() == 0
+    &&& forall|flags_ptr: RwLockCpuOfflineFlagsPtr| #![trigger cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id)]
+        cpu_offline_mp.dom().contains(flags_ptr) ==> !cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().view().requested
+}
+
+/// A cpu that has an offline request is not halted, or has a vector pending: no cpu that may halt unwoken has its request
+/// bit set in any offline request table (a set bit lies in the table of the container that owns the cpu,
+/// `cpu_offline_flags_wf`).
+#[verifier::opaque]
+pub open spec fn cpus_that_may_halt_have_no_offline_request(cpu_op: CpuOpArray, cpu_offline_mp: CpuOfflineFlagsUnLockedMap) -> bool {
+    forall|flags_ptr: RwLockCpuOfflineFlagsPtr, cpu_id: CpuId|
+        #![trigger cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id), cpu_op.irq()[cpu_id as int]]
+        cpu_offline_mp.dom().contains(flags_ptr) && index_valid(NUM_CPUS, cpu_id) && cpu_may_halt_unwoken(cpu_op, cpu_id)
+            ==> !cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().view().requested
+}
+
+/// Cpu `cpu_id`, which may halt unwoken, has its request bit clear in table `flags_ptr`.
+pub proof fn cpus_that_may_halt_have_no_offline_request_at(cpu_op: CpuOpArray, cpu_offline_mp: CpuOfflineFlagsUnLockedMap, flags_ptr: RwLockCpuOfflineFlagsPtr, cpu_id: CpuId)
+    requires
+        cpus_that_may_halt_have_no_offline_request(cpu_op, cpu_offline_mp),
+        cpu_offline_mp.dom().contains(flags_ptr),
+        index_valid(NUM_CPUS, cpu_id),
+        cpu_may_halt_unwoken(cpu_op, cpu_id),
+    ensures !cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().view().requested,
+{ reveal(cpus_that_may_halt_have_no_offline_request); }
+
 /// A cpu inside a kernel step or Off has an empty store buffer: the LOCKed instruction that granted its own cpu lock drained
 /// it, and it issues no user store until it leaves the step.
 #[verifier::opaque]

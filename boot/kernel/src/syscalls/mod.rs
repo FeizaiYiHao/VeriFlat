@@ -1229,9 +1229,12 @@ fn run_idle() {
             }
             RebalanceResult::Nothing => {}
         }
-        // Every step looked and found nothing: end one more step with interrupts off, then `sti; hlt` at once.
+        // Every step looked and found nothing: one more step checks the own shard and the offline request and, finding
+        // neither, ends with interrupts off; then `sti; hlt` at once. Work given to this CPU after that check comes with a
+        // wake-up IPI, which stays pending until the `sti; hlt` and ends it.
         match cpu_halt_prepare(k, Tracked::assume_new(), Tracked::assume_new(), cpu_id) {
             HaltPrepareResult::Ready => halt_until_interrupt(cpu_id, Tracked::assume_new()),
+            HaltPrepareResult::LookAgain => {}
             HaltPrepareResult::Refused => core::hint::spin_loop(),
         }
     }

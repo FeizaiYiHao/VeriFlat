@@ -192,5 +192,6 @@ pub(super) proof fn publish_staged_container_root_eof_inv(
         allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
         allocator_quota_4k, process_quota_4k,
     );
+    assert(idle_cpus_that_may_halt_have_empty_shards(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && cpus_that_may_halt_have_no_offline_request(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(publish_staged_container_root_eof_transition_framing); cpus_that_may_halt_did_when_unchanged(pre.cpu_op.view(), post.cpu_op.view()); cpu_halt_work_wf_preserved(pre, post); };
 }
 }

@@ -748,7 +748,8 @@ fn kill_container_move_cpu_commit(
         final(lctx).allocator_4k_lock_maps() == old(lctx).allocator_4k_lock_maps(),
         final(lctx).allocator_2m_lock_maps() == old(lctx).allocator_2m_lock_maps(),
         final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
-        *final(krnl) == (KernelK { cpu_arr: final(krnl).cpu_arr, cpu_set_mp: final(krnl).cpu_set_mp, cpu_offline_mp: final(krnl).cpu_offline_mp, ..base }),
+        *final(krnl) == (KernelK { cpu_arr: final(krnl).cpu_arr, cpu_set_mp: final(krnl).cpu_set_mp, cpu_offline_mp: final(krnl).cpu_offline_mp, cpu_op: final(krnl).cpu_op, ..base }),
+        cpu_op_same_or_woke(base.cpu_op.view(), final(krnl).cpu_op.view(), cpu_i),
         forall|j: CpuId| #![trigger final(krnl).cpu_arr.spec_index(j)] index_valid(NUM_CPUS, j) && j != cpu_i ==> final(krnl).cpu_arr.spec_index(j) == base.cpu_arr.spec_index(j),
         final(krnl).cpu_arr.spec_index(cpu_i).view().view().view() == (CpuView { owning_ctn: owner_ptr, ctn_depth: depth, ..base.cpu_arr.spec_index(cpu_i).view().view().view() }),
         final(krnl).cpu_arr.spec_index(cpu_i).view().lock_state_u() == base.cpu_arr.spec_index(cpu_i).view().lock_state_u(),
@@ -773,6 +774,11 @@ fn kill_container_move_cpu_commit(
         assert(krnl.cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_i).view().wlocked_by(&*lctx)) by { reveal(UnLockedMap::typed_flag_lock_map_aligned); };
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
     }
+    // The moved cpu now serves the takeover container, whose run queue on its shard may hold threads, and it may be
+    // halted: the wake-up vector, sent while this cpu holds its request cell, makes it look again.
+    let ghost pre_send = *krnl;
+    ipi_raise_wake(cpu_i, Ghost(KernelObjId::CpuOfflineFlag(flags_ptr, cpu_i)), Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
+    proof { cpu_op_wake_raised_implies_inv_preserved(pre_send, *krnl, cpu_i); }
     let ghost locked = *krnl;
     let ghost locked_lctx = *lctx;
     {

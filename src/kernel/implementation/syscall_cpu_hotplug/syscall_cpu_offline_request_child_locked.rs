@@ -172,6 +172,13 @@ pub(super) fn cpu_offline_request_child_locked(
         }
         return result;
     }
+    // The target, a cpu of the child container, may be halted: the wake-up vector, sent before the request bit turns on
+    // and while this cpu holds the request cell, makes it run its offline check, which waits for the cell.
+    if target_cpu_id != cpu_id {
+        let ghost pre_send = *krnl;
+        ipi_raise_wake(target_cpu_id, Ghost(KernelObjId::CpuOfflineFlag(flags_ptr, target_cpu_id)), Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
+        proof { cpu_op_wake_raised_implies_inv_preserved(pre_send, *krnl, target_cpu_id); }
+    }
     let ghost request_pre = *krnl;
     krnl.cpu_offline_mp.set_flag(flags_ptr, target_cpu_id, true, Tracked(&*lctx), Tracked(&flag_lock_perm));
     proof {
@@ -182,12 +189,6 @@ pub(super) fn cpu_offline_request_child_locked(
     krnl.wunlock_container(caller_ptr, Tracked(&mut *lctx), Tracked(container_lock_perm));
     krnl.wunlock_cpu_set(cpu_set_ptr, Tracked(lctx), Tracked(cpu_set_lock_perm));
     krnl.wunlock_cpu_offline_flag(flags_ptr, target_cpu_id, Tracked(lctx), Tracked(flag_lock_perm));
-    // The target, a cpu of the child container, may be halted: the wake-up vector makes it run its offline check.
-    if target_cpu_id != cpu_id {
-        let ghost pre_send = *krnl;
-        ipi_raise_wake(target_cpu_id, Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
-        proof { cpu_op_wake_raised_implies_inv_preserved(pre_send, *krnl, target_cpu_id); }
-    }
     krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));
     proof {
         assert(kernel_cpu_offline_request_changed(&steps.snapshot_k(), &*krnl, cpu_id, child_ptr, target_cpu_id, true)) by { reveal(kernel_cpu_offline_request_changed); };

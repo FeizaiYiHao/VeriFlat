@@ -91,5 +91,6 @@ pub(crate) proof fn kill_retire_eof(
     assert(cpu_own_container_write_owner_wf(post.ctn_mp, post.cpu_arr)) by {
         reveal(kill_retire_eof_transition_framing); cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
     };
+    assert(idle_cpus_that_may_halt_have_empty_shards(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && cpus_that_may_halt_have_no_offline_request(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(kill_retire_eof_transition_framing); };
 }
 } // verus!

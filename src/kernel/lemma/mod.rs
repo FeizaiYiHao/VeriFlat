@@ -32,8 +32,10 @@ pub mod kernel_view_release_lock_op;
 pub mod container_without_processes;
 pub mod cached_translation_target;
 pub mod pending_writes_target;
+pub mod cpu_halt_work_eq;
 
 pub use kernel_fold_lemmas::*;
+pub use cpu_halt_work_eq::*;
 pub use kernel_cardinality_lemmas::*;
 pub use set_fold_int_sum::*;
 pub use allocator_quota_fold::*;

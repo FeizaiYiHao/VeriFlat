@@ -360,6 +360,7 @@ pub(super) proof fn cpu_went_off_eof(pre: KernelK, post: KernelK, cpu_id: CpuId,
         post.cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.wf(),
         post.cpu_offline_mp.perms_wf(),
         post.cpu_offline_mp.spec_index(flags_ptr).inv(),
+        pre.cpu_op.view().view()[cpu_id as int] is InStep,
     ensures
         post.inv(),
         post.cpu_arr.spec_index(cpu_id).view().view().view().state is Off,
@@ -371,6 +372,7 @@ pub(super) proof fn cpu_went_off_eof(pre: KernelK, post: KernelK, cpu_id: CpuId,
     cpu_went_off_eof_memory_management_inv(pre, post, cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr);
     cpu_went_off_eof_process_management_inv(pre, post, cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr);
     cpu_went_off_eof_tlb(pre, post, cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr);
+    assert(idle_cpus_that_may_halt_have_empty_shards(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && cpus_that_may_halt_have_no_offline_request(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(cpu_went_off_eof_transition_framing); cpus_that_may_halt_did_when_unchanged(pre.cpu_op.view(), post.cpu_op.view()); shards_nonempty_only_if_was_except_one(pre.sched_mp, post.sched_mp, sched_ptr, cpu_id); offline_requests_set_only_if_was_except_one(pre.cpu_offline_mp, post.cpu_offline_mp, flags_ptr, cpu_id); cpu_halt_work_wf_preserved_local(pre, post, cpu_id); };
 }
 
 /// The committed offline, between the lock acquisitions that follow the check's start `snapshot` and the releases and the

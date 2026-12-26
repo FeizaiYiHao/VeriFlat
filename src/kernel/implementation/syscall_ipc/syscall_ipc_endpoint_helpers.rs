@@ -127,6 +127,16 @@ pub(super) fn ipc_endpoint_copy_and_finish_transit(
     let peer_sched_ptr = krnl.ctn_mp.borrow_rodata(peer_ctn_ptr).borrow().sched_ptr;
     proof { container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, peer_ctn_ptr); }
     let Tracked(peer_scheduler_lock_perm) = krnl.wlock_scheduler_shard(peer_sched_ptr, wake_cpu_id, Tracked(&mut *lctx));
+    // The peer goes onto another cpu's shard, and that cpu may be halted: the wake-up vector, sent while this cpu holds the
+    // shard, makes it look at the shard after this section.
+    if wake_cpu_id != cpu_id {
+        let ghost pre_send = *krnl;
+        ipi_raise_wake(wake_cpu_id, Ghost(KernelObjId::SchedulerShard(peer_sched_ptr, wake_cpu_id)), Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
+        proof {
+            cpu_op_wake_raised_implies_inv_preserved(pre_send, *krnl, wake_cpu_id);
+            assert(krnl.cpu_op.view().irq()[wake_cpu_id as int].pending.contains(IrqVector::Wake));
+        }
+    }
     proof { thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, peer_sched_ptr, wake_cpu_id, peer_thrd_ptr); }
     ipc_finish_endpoint_transit(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, payload_edp_ptr, peer_thrd_ptr, peer_sched_ptr,

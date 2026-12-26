@@ -605,6 +605,7 @@ pub(super) proof fn thread_exit_destroy_eof(
         reveal(pending_stores_covered_by_tlb); store_buffers_empty_in_step_or_off_at(pre.cpu_op.view(), cpu_id);
     };
     cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
+    assert(idle_cpus_that_may_halt_have_empty_shards(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && cpus_that_may_halt_have_no_offline_request(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(thread_exit_destroy_eof_transition_framing); cpus_that_may_halt_did_when_unchanged(pre.cpu_op.view(), post.cpu_op.view()); cpu_halt_work_wf_preserved_frame(pre, post); };
 }
 
 /// The destroy step, between the lock acquisitions that follow the step's start `start` and the releases that end the

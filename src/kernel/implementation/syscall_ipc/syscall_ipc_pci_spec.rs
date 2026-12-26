@@ -102,7 +102,8 @@ pub(super) open spec fn ipc_pci_rendezvous_eof_transition_framing(
     bdf: PciBdf, transferred: bool, peer_result: RetValueType, thread_id: LockThreadId, iommu_table: Option<RwLockPageTableRoot>, did_bdf: Option<PciBdf>,
 ) -> bool {
     &&& ipc_pci_rendezvous_eof_pci_handoff(pre, mid, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, thread_id, iommu_table, did_bdf)
-    &&& post == (KernelK { thrd_mp: post.thrd_mp, edp_mp: post.edp_mp, sched_mp: post.sched_mp, ..mid })
+    &&& post == (KernelK { thrd_mp: post.thrd_mp, edp_mp: post.edp_mp, sched_mp: post.sched_mp, cpu_op: post.cpu_op, ..mid })
+    &&& cpu_op_same_or_woke(mid.cpu_op.view(), post.cpu_op.view(), wake_cpu_id)
     &&& post.thrd_mp.dom() == mid.thrd_mp.dom()
     &&& forall|key: RwLockThreadPtr| #![trigger mid.thrd_mp.spec_index(key)] #![trigger post.thrd_mp.spec_index(key)]
         #![trigger mid.thrd_mp.spec_index(key).view().temp_allc_cache_2m] #![trigger post.thrd_mp.spec_index(key).view().temp_allc_cache_2m]

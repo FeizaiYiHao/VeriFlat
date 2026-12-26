@@ -444,5 +444,7 @@ pub(super) proof fn scheduler_context_switch_eof(pre: KernelK, post: KernelK, cp
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by {
         reveal(pending_stores_covered_by_tlb); store_buffers_empty_in_step_or_off_at(pre.cpu_op.view(), cpu_id);
     };
+    assert(post.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().len() <= pre.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().len());
+    cpu_halt_work_wf_preserved_changed_shard(pre, post, sched_ptr, cpu_id);
 }
 }

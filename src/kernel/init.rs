@@ -645,6 +645,7 @@ pub open spec fn boot_kernel_state(
     &&& forall|cpu_id: CpuId| #![trigger krnl.cpu_op.view().store_buffer(cpu_id)] krnl.cpu_op.view().store_buffer(cpu_id) == Set::<PendingStore>::empty()
     &&& krnl.cpu_op.view().irq().len() == NUM_CPUS
     &&& forall|cpu_id: CpuId| #![trigger krnl.cpu_op.view().irq()[cpu_id as int]] index_valid(NUM_CPUS, cpu_id) ==> !krnl.cpu_op.view().irq()[cpu_id as int].halted
+    &&& krnl.cpu_op.view().irq()[0].interrupts_on
     &&& krnl.cpu_regs.view().view().len() == NUM_CPUS
     &&& krnl.cpu_trap_frame.view().view() == Map::<CpuId, TrapFramePerm>::empty()
     &&& krnl.cpu_fp.view().view() == Seq::new(NUM_CPUS as nat, |i: int| fp_init_state())
@@ -1067,6 +1068,9 @@ pub fn finish_init_from_boot(
         forall|cpu_id: CpuId| #![trigger cpu_op.store_buffer(cpu_id)] cpu_op.store_buffer(cpu_id) == Set::<PendingStore>::empty(),
         cpu_op.irq().len() == NUM_CPUS,
         forall|cpu_id: CpuId| #![trigger cpu_op.irq()[cpu_id as int]] index_valid(NUM_CPUS, cpu_id) ==> cpu_op.irq()[cpu_id as int].pending.is_empty() && !cpu_op.irq()[cpu_id as int].halted,
+        // The boot cpu's interrupt flag counts as set: the trap layer sets it (`enter_first_thread`) before the cpu's first
+        // kernel step and runs only its own code in between.
+        cpu_op.irq()[0].interrupts_on,
         cpu_regs.view() == Seq::new(NUM_CPUS as nat, |i: int| *initial_regs),
         cpu_fp.view() == Seq::new(NUM_CPUS as nat, |i: int| fp_init_state()),
         fp_components() == set![0nat, 1, 2] || fp_components() == set![0nat, 1, 2, 5, 6, 7],

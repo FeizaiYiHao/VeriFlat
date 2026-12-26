@@ -1,18 +1,25 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use super::super::syscall_schedule::syscall_schedule::schedule_current_cpu_references_wf;
 
 verus! {
 pub enum HaltPrepareResult {
-    /// The Idle cpu left its kernel step with its interrupt flag clear; the trap layer halts it next
-    /// (`halt_until_interrupt`).
+    /// The Idle cpu found no work of its own and left its kernel step with its interrupt flag clear; the trap layer halts it
+    /// next (`halt_until_interrupt`).
     Ready,
+    /// The cpu's own shard holds a thread or its offline request bit is set: it left its step with its interrupt flag set,
+    /// and its idle loop looks again.
+    LookAgain,
     /// The attempt could not take the own cpu lock: the cpu carries a killer's mark.
     Refused,
 }
 
-/// The last kernel step of an idle-loop iteration in which every other step looked and found nothing: under its own lock
-/// the Idle cpu leaves its kernel step with its interrupt flag still clear, so that the trap layer's `sti; hlt` follows with
-/// interrupts off since this step, and no interrupt can be taken and consumed in between. `Refused` when a killer marked the
+/// The last kernel step of an idle-loop iteration in which every other step looked and found nothing: under its own lock,
+/// its offline request cell and its own shard, the Idle cpu checks that it has no work of its own (an empty own shard and
+/// a clear request bit, `cpu_has_no_own_work`); then it leaves its kernel step with its interrupt flag still clear, so
+/// that the trap layer's `sti; hlt` follows with interrupts off since this step, and a wake-up sent by a later section
+/// that gives it work stays pending and ends the halt. `LookAgain` when it found work, `Refused` when a killer marked the
 /// cpu, without taking the lock. No outcome changes a kernel object or is a U step.
 pub fn cpu_halt_prepare(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId) -> (ret: HaltPrepareResult)
     requires
@@ -51,12 +58,56 @@ pub fn cpu_halt_prepare(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
     }
     let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
     proof { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); cpu_interrupt_state_wf_at(krnl.cpu_op.view(), cpu_id); }
-    release_cpu_and_finish_syscall_interrupts_off(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Tracked(cpu_lock_perm));
+    let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
+    let ctn_ptr = cpu.owning_container();
     proof {
-        assert(kernel_k_to_kernel_u(*krnl) == kernel_k_to_kernel_u(*old(krnl))) by {
-            assert(krnl.cpu_op.view().view() =~= old(krnl).cpu_op.view().view()); kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(old(krnl), &*krnl);
-        };
+        schedule_current_cpu_references_wf(&*krnl, cpu_id);
+        assert({
+            &&& krnl.cpu_offline_mp.dom().contains(cpu_offline_flags_ptr(ctn_ptr))
+            &&& krnl.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(ctn_ptr)).ctn_depth.view() == krnl.cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth
+        }) by { container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id); container_cpu_offline_flags_wf_container_at(krnl.ctn_mp, krnl.cpu_offline_mp, ctn_ptr); };
+        assert(page_ptr_2m_valid(ctn_ptr)) by { container_pages_wf_container_at(krnl.ctn_mp, krnl.pg_arr, ctn_ptr); };
     }
-    HaltPrepareResult::Ready
+    let flags_ptr = ctn_ptr + 4096;
+    let Tracked(flag_lock_perm) = krnl.wlock_cpu_offline_flag(flags_ptr, cpu_id, Tracked(&mut *lctx));
+    let requested = krnl.cpu_offline_mp.read_flag(flags_ptr, cpu_id, Tracked(&flag_lock_perm));
+    let sched_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().sched_ptr;
+    proof { container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, ctn_ptr); }
+    let Tracked(shard_lock_perm) = krnl.wlock_scheduler_shard(sched_ptr, cpu_id, Tracked(&mut *lctx));
+    proof {
+        scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_objects_wf_at(krnl.sched_mp, sched_ptr);
+        krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf_implies_view_len_eq_len();
+    }
+    let empty = krnl.sched_mp.borrow_shard_typed(sched_ptr, cpu_id, Ghost(lctx.scheduler_lock_map()), Tracked(&*lctx), Tracked(&shard_lock_perm)).queue.len() == 0;
+    proof {
+        scheduler_shards_of_implies_shard_queue_at(krnl.sched_mp.spec_index(sched_ptr), cpu_id);
+        assert(requested == cpu_offline_requests_of(krnl.cpu_offline_mp.spec_index(flags_ptr))[cpu_id as int]) by { reveal(cpu_offline_requests_of); };
+    }
+    krnl.wunlock_scheduler_shard(sched_ptr, cpu_id, Tracked(&mut *lctx), Tracked(shard_lock_perm));
+    krnl.wunlock_cpu_offline_flag(flags_ptr, cpu_id, Tracked(&mut *lctx), Tracked(flag_lock_perm));
+    proof {
+        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+        assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+        if !requested && empty {
+            cpu_has_no_own_work_from_own_cells(*krnl, cpu_id, ctn_ptr);
+        }
+    }
+    if !requested && empty {
+        release_cpu_and_finish_syscall_interrupts_off(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Tracked(cpu_lock_perm));
+        proof {
+            assert(kernel_k_to_kernel_u(*krnl) == kernel_k_to_kernel_u(*old(krnl))) by {
+                assert(krnl.cpu_op.view().view() =~= old(krnl).cpu_op.view().view()); kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(old(krnl), &*krnl);
+            };
+        }
+        HaltPrepareResult::Ready
+    } else {
+        release_cpu_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Tracked(cpu_lock_perm));
+        proof {
+            assert(kernel_k_to_kernel_u(*krnl) == kernel_k_to_kernel_u(*old(krnl))) by {
+                assert(krnl.cpu_op.view().view() =~= old(krnl).cpu_op.view().view()); kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(old(krnl), &*krnl);
+            };
+        }
+        HaltPrepareResult::LookAgain
+    }
 }
 }

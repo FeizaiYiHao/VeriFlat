@@ -569,7 +569,7 @@ verus! {
     /// dequeues the waiting peer, schedules it with `result` and closes every invariant; ends in the release view.
     #[inline(always)]
     fn ipc_pci_schedule_peer_and_close(
-        krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Ghost(cpu_id): Ghost<CpuId>, current_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
+        krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, current_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
         peer_thrd_ptr: RwLockThreadPtr, peer_sched_ptr: RwLockSchedulerPtr, wake_cpu_id: CpuId, result: RetValueType, Tracked(endpoint_lock_perm): Tracked<&LockPerm>,
         Tracked(peer_thread_lock_perm): Tracked<&LockPerm>, Ghost(pre): Ghost<KernelK>, Ghost(sender_proc): Ghost<RwLockProcessPtr>, Ghost(receiver_proc): Ghost<RwLockProcessPtr>,
         Ghost(sender_pt): Ghost<RwLockPageTableRoot>, Ghost(receiver_pt): Ghost<RwLockPageTableRoot>, Ghost(bdf): Ghost<PciBdf>, Ghost(transferred): Ghost<bool>,
@@ -613,6 +613,7 @@ verus! {
             old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
             old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
             ipc_pci_rendezvous_eof_pci_handoff(pre, *old(krnl), sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, old(lctx).thread_id(), iommu_table, did_bdf),
+            old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
@@ -643,7 +644,8 @@ verus! {
             typed_lock_map_contains_mode(final(lctx).scheduler_lock_map(), (peer_sched_ptr, wake_cpu_id), TypedLockMode::Write),
             ipc_pci_rendezvous_eof_transition_framing(pre, *old(krnl), *final(krnl), peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, sender_proc, receiver_proc, sender_pt,
                 receiver_pt, bdf, transferred, result, old(lctx).thread_id(), iommu_table, did_bdf),
-            *final(krnl) == (KernelK { thrd_mp: final(krnl).thrd_mp, edp_mp: final(krnl).edp_mp, sched_mp: final(krnl).sched_mp, ..*old(krnl) }),
+            *final(krnl) == (KernelK { thrd_mp: final(krnl).thrd_mp, edp_mp: final(krnl).edp_mp, sched_mp: final(krnl).sched_mp, cpu_op: final(krnl).cpu_op, ..*old(krnl) }),
+            cpu_op_same_or_woke(old(krnl).cpu_op.view(), final(krnl).cpu_op.view(), wake_cpu_id),
             final(krnl).sched_mp.dom() == old(krnl).sched_mp.dom(),
             final(krnl).sched_mp.spec_index(peer_sched_ptr).shards.inv(),
             final(krnl).sched_mp.spec_index(peer_sched_ptr).shard(wake_cpu_id).queue.wf(),
@@ -661,6 +663,14 @@ verus! {
             ret.view().token() == final(krnl).sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu_id).view().locking_thread()->Write_lock_id,
     {
         let Tracked(peer_scheduler_lock_perm) = krnl.wlock_scheduler_shard(peer_sched_ptr, wake_cpu_id, Tracked(&mut *lctx));
+        // The peer goes onto another cpu's shard, and that cpu may be halted: the wake-up vector, sent while this cpu holds the
+        // shard, makes it look at the shard after this section.
+        if wake_cpu_id != cpu_id {
+            let ghost pre_send = *krnl;
+            ipi_raise_wake(wake_cpu_id, Ghost(KernelObjId::SchedulerShard(peer_sched_ptr, wake_cpu_id)), Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
+            proof { cpu_op_wake_raised_implies_inv_preserved(pre_send, *krnl, wake_cpu_id); }
+        }
+        let ghost sent = *krnl;
         proof { thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, peer_sched_ptr, wake_cpu_id, peer_thrd_ptr); }
         let ghost old_peer_thread_lock_id = krnl.thrd_mp.lock_id_by_key(peer_thrd_ptr);
         assert(krnl.sched_mp.spec_index(peer_sched_ptr).shard(wake_cpu_id).queue.length != usize::MAX) by { scheduler_queue_len_bounded(&*krnl, peer_sched_ptr, wake_cpu_id); };
@@ -773,6 +783,7 @@ verus! {
             old(lctx).allocator_global_pool_1g_lock_map().dom().is_empty(),
             old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+            old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
@@ -827,7 +838,8 @@ verus! {
                 receiver_proc, sender_pt, receiver_pt, (bus as usize, dev as usize, fun as usize), ret.0 is Success, ret.0, old(lctx).thread_id(), ret.1, ret.2.view()),
             *final(krnl) == (KernelK { pt_mp: final(krnl).pt_mp, ..ret.3.view().1 }),
             *final(krnl) == (KernelK { pt_mp: final(krnl).pt_mp, thrd_mp: final(krnl).thrd_mp, edp_mp: final(krnl).edp_mp, sched_mp: final(krnl).sched_mp, irt: final(krnl).irt,
-                iommu_tlb: final(krnl).iommu_tlb, it_mp: final(krnl).it_mp, ..*old(krnl) }),
+                iommu_tlb: final(krnl).iommu_tlb, it_mp: final(krnl).it_mp, cpu_op: final(krnl).cpu_op, ..*old(krnl) }),
+            cpu_op_same_or_woke(old(krnl).cpu_op.view(), final(krnl).cpu_op.view(), wake_cpu_id),
             old(krnl).pt_mp.spec_index(sender_pt).locking_thread() is None,
             old(krnl).pt_mp.spec_index(receiver_pt).locking_thread() is None,
             final(krnl).sched_mp.dom() == old(krnl).sched_mp.dom(),
@@ -899,7 +911,7 @@ verus! {
             (None, Ghost(None), Tracked(None), Tracked(None))
         };
         let ghost mid = *krnl;
-        let Tracked(peer_scheduler_lock_perm) = ipc_pci_schedule_peer_and_close(krnl, Tracked(&mut *lctx), Ghost(cpu_id), current_thrd_ptr, edp_ptr, peer_thrd_ptr,
+        let Tracked(peer_scheduler_lock_perm) = ipc_pci_schedule_peer_and_close(krnl, Tracked(&mut *lctx), cpu_id, current_thrd_ptr, edp_ptr, peer_thrd_ptr,
             peer_sched_ptr, wake_cpu_id, result, Tracked(endpoint_lock_perm), Tracked(peer_thread_lock_perm), Ghost(*old(krnl)), Ghost(sender_proc), Ghost(receiver_proc),
             Ghost(sender_pt), Ghost(receiver_pt), Ghost(bdf), Ghost(transferred), Ghost(iommu_table), Ghost(did_bdf));
         let ghost scheduled = *krnl;
