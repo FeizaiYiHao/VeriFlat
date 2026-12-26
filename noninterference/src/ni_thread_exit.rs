@@ -1417,21 +1417,40 @@ pub proof fn thread_exit_finish_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: 
         thread_exit_exit_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
-    reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_object_page_owner_wf);
-    let cpu = old_u.cpu_arr[cpu_id as int];
-    if old_u.prc_mp[cpu.current_prc->Some_0].depth == 0 {
-        reveal(container_release_step_pre);
-        let e = cpu_and_container_unlocked(new_u, cpu_id);
-        assert(domain_view(e, b) =~~= domain_view(old_u, b));
-        assert(e.cpu_arr[cpu_id as int].owning_ctn == cpu.owning_ctn);
-        assert(new_u.cpu_arr[cpu_id as int].owning_ctn == cpu.owning_ctn);
-        assert(in_domain(old_u, a, cpu.owning_ctn));
-        assert(!in_domain(old_u, b, cpu.owning_ctn));
-        assert(e.ctn_mp[b].subtree_set == old_u.ctn_mp[b].subtree_set || b == cpu.owning_ctn);
-        assert(!in_domain(new_u, b, cpu.owning_ctn));
-        cpu_and_container_unlocked_keeps_other_view(new_u, cpu_id, b);
-    }
+    if old_u.prc_mp[old_u.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0 { thread_exit_finish_root_step_implies_other_view_unchanged(old_u, new_u, cpu_id, a, b); }
+    else { thread_exit_finish_nonroot_step_implies_other_view_unchanged(old_u, new_u, cpu_id, a, b); }
 }
+
+/// `thread_exit_finish_step_lr` for a thread of its container's root process, whose exit also releases the cpu and the container.
+proof fn thread_exit_finish_root_step_implies_other_view_unchanged(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u), isolated(old_u, a, b), steps_in_domain(old_u, cpu_id, a),
+        thread_exit_exit_step_pre(old_u, cpu_id), thread_exit_exit_step(old_u, new_u, cpu_id),
+        old_u.prc_mp[old_u.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0,
+    ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
+{
+    reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_object_page_owner_wf);
+    reveal(container_release_step_pre);
+    let cpu = old_u.cpu_arr[cpu_id as int];
+    let e = cpu_and_container_unlocked(new_u, cpu_id);
+    assert(domain_view(e, b) =~~= domain_view(old_u, b));
+    assert(e.cpu_arr[cpu_id as int].owning_ctn == cpu.owning_ctn);
+    assert(new_u.cpu_arr[cpu_id as int].owning_ctn == cpu.owning_ctn);
+    assert(in_domain(old_u, a, cpu.owning_ctn));
+    assert(!in_domain(old_u, b, cpu.owning_ctn));
+    assert(e.ctn_mp[b].subtree_set == old_u.ctn_mp[b].subtree_set || b == cpu.owning_ctn);
+    assert(!in_domain(new_u, b, cpu.owning_ctn));
+    cpu_and_container_unlocked_keeps_other_view(new_u, cpu_id, b);
+}
+
+/// `thread_exit_finish_step_lr` for a thread of a non-root process.
+proof fn thread_exit_finish_nonroot_step_implies_other_view_unchanged(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u), isolated(old_u, a, b), steps_in_domain(old_u, cpu_id, a),
+        thread_exit_exit_step_pre(old_u, cpu_id), thread_exit_exit_step(old_u, new_u, cpu_id),
+        old_u.prc_mp[old_u.cpu_arr[cpu_id as int].current_prc->Some_0].depth != 0,
+    ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
+{ reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_object_page_owner_wf); }
 
 /// A state whose cpu `cpu_id` and container of that cpu `cpu_and_container_unlocked` releases keeps the view of a domain that holds
 /// neither.
