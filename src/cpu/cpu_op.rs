@@ -143,6 +143,18 @@ impl CpuOpArray {
             final(self).irq() == old(self).irq(),
     { unimplemented!() }
 
+    /// TCB: a wake-up IPI sent by `ipi_raise_wake` to cpu `cpu_id`: the wake-up vector joins its pending vectors; called only
+    /// there.
+    #[verifier::external_body]
+    pub(crate) proof fn wake_raised(tracked &mut self, cpu_id: CpuId)
+        requires
+            index_valid(NUM_CPUS, cpu_id),
+        ensures
+            final(self).view() == old(self).view(),
+            final(self).store_buffers() == old(self).store_buffers(),
+            final(self).irq() == old(self).irq().update(cpu_id as int, CpuIrqState { pending: old(self).irq()[cpu_id as int].pending.insert(IrqVector::Wake), ..old(self).irq()[cpu_id as int] }),
+    { unimplemented!() }
+
     /// TCB: the wake-up IPI of `ipi_wake` releases remote cpu `cpu_id` from `wait_until_online` into its idle loop;
     /// called only there. The wake-up vector joins the target's pending vectors.
     #[verifier::external_body]

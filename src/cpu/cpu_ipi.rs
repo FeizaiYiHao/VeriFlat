@@ -28,6 +28,25 @@ pub fn ipi_wake(target: CpuId, Tracked(cpu_op): Tracked<&mut CpuOpArray>, perm: 
     proof { cpu_op.mark_idle_after_wake(target); }
 }
 
+/// Wake-up IPI to cpu `target`, which this thread does not hold: an ICR write (`veriflat_send_ipi`) whose effect is that the
+/// wake-up vector joins the target's pending vectors; nothing else changes. Requires the Release phase: the vector belongs to
+/// the sender's committed section (a delivery acts on it).
+// TCB: the platform wake-up IPI sent through the boot glue; the model raises the wake-up vector on the target.
+#[verifier::external_body]
+pub fn ipi_raise_wake(target: CpuId, Tracked(cpu_op): Tracked<&mut CpuOpArray>, Tracked(lctx): Tracked<&LocalContext>)
+    requires
+        index_valid(NUM_CPUS, target),
+        target != lctx.cpu_id(),
+        lctx.lock_phase() is Release,
+    ensures
+        final(cpu_op).view() == old(cpu_op).view(),
+        final(cpu_op).store_buffers() == old(cpu_op).store_buffers(),
+        final(cpu_op).irq() == old(cpu_op).irq().update(target as int, CpuIrqState { pending: old(cpu_op).irq()[target as int].pending.insert(IrqVector::Wake), ..old(cpu_op).irq()[target as int] }),
+{
+    unsafe { veriflat_send_ipi(target); }
+    proof { cpu_op.wake_raised(target); }
+}
+
 /// Halt cpu `cpu_id` until an interrupt arrives: `sti; hlt` (`veriflat_sti_hlt`), which enables interrupts and halts as one
 /// event, the environment event `kernel_k_sti_hlt`: the cpu halts when no vector is pending at that instant, and a vector
 /// pending then is delivered at once instead. It returns after the delivery that ends the halt (`kernel_k_interrupt_taken`,

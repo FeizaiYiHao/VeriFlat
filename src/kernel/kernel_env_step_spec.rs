@@ -641,6 +641,25 @@ pub proof fn kernel_k_timer_raised_implies_inv_preserved(pre: KernelK, post: Ker
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
 }
 
+/// A wake-up vector raised on cpu `cpu_id` by a sender's step (`ipi_raise_wake`) keeps `inv()`: only the target's pending
+/// vectors change.
+pub proof fn cpu_op_wake_raised_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId)
+    requires
+        pre.inv(),
+        index_valid(NUM_CPUS, cpu_id),
+        post == (KernelK { cpu_op: post.cpu_op, ..pre }),
+        post.cpu_op.view().view() == pre.cpu_op.view().view(),
+        post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers(),
+        post.cpu_op.view().irq() == pre.cpu_op.view().irq().update(cpu_id as int, CpuIrqState {
+            pending: pre.cpu_op.view().irq()[cpu_id as int].pending.insert(IrqVector::Wake), ..pre.cpu_op.view().irq()[cpu_id as int]
+        }),
+    ensures post.inv(),
+{
+    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
+    assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
+    assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
+}
+
 pub proof fn kernel_k_interrupt_taken_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId, vector: IrqVector)
     requires
         pre.inv(),
