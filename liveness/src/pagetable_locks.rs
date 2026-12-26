@@ -1316,7 +1316,245 @@ pub proof fn table_op_vas_kept_off_page(u: KernelU, u2: KernelU, c: CpuId, p: Rw
     }
 }
 
-/// Every traced step keeps the VA progress of every cpu inside.
+/// `traced_step_implies_table_ops_vas_kept` for the label `ContainerLock`, which changes no mapping.
+proof fn container_lock_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is ContainerLock,
+    ensures table_ops_vas(u2),
+{
+    held_label_step_implies_thread_idle(u, u2, l, d);
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(container_lock_step_pre); reveal(container_lock_step);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `ContainerRelease`, which changes no mapping.
+proof fn container_release_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is ContainerRelease,
+    ensures table_ops_vas(u2),
+{
+    held_label_step_implies_thread_idle(u, u2, l, d);
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(container_release_step_pre); reveal(container_release_step);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `NewEndpointEnter`, which changes no mapping.
+proof fn new_endpoint_enter_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is NewEndpointEnter,
+    ensures table_ops_vas(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `NewEndpointFinish`, which changes no mapping.
+proof fn new_endpoint_finish_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is NewEndpointFinish,
+    ensures table_ops_vas(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `AllocQuota4k`, which changes no mapping.
+proof fn alloc_quota_4k_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is AllocQuota4k,
+    ensures table_ops_vas(u2),
+{
+    held_label_step_implies_thread_idle(u, u2, l, d);
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `Mmap4kHold`, which changes no mapping.
+proof fn mmap_4k_hold_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is Mmap4kHold,
+    ensures table_ops_vas(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(mmap_4k_hold_step_pre); reveal(mmap_hold_step);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `Mmap4kRelease`, which changes no mapping.
+proof fn mmap_4k_release_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is Mmap4kRelease,
+    ensures table_ops_vas(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(mmap_release_step_pre); reveal(mmap_release_step);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `Mmap4kEnter`, which changes no mapping.
+proof fn mmap_4k_enter_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is Mmap4kEnter,
+    ensures table_ops_vas(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(mmap_4k_enter_step_pre); reveal(mmap_4k_enter_step);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `Unmap4kEnter`, which changes no mapping.
+proof fn unmap_4k_enter_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is Unmap4kEnter,
+    ensures table_ops_vas(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(unmap_4k_enter_step_pre); reveal(unmap_4k_enter_step);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `Map4kDirectory`, which changes no mapping.
+proof fn map_4k_directory_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is Map4kDirectory,
+    ensures table_ops_vas(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(mmap_4k_directory_step_pre); reveal(mmap_4k_directory_step);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `Mmap4kDowngrade`, which changes no mapping.
+proof fn mmap_4k_downgrade_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is Mmap4kDowngrade,
+    ensures table_ops_vas(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(mmap_4k_downgrade_step_pre); reveal(mmap_4k_downgrade_step);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `Mmap4kExit`, which changes no mapping.
+proof fn mmap_4k_exit_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is Mmap4kExit,
+    ensures table_ops_vas(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(mmap_4k_exit_step_pre); reveal(mmap_4k_exit_step);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `Unmap4kTlbFlush`, which changes no mapping.
+proof fn unmap_4k_tlb_flush_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is Unmap4kTlbFlush,
+    ensures table_ops_vas(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `Unmap4kTlbVaFlush`, which changes no mapping.
+proof fn unmap_4k_tlb_va_flush_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is Unmap4kTlbVaFlush,
+    ensures table_ops_vas(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_va_flush_step);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `Unmap4kFlushed`, which changes no mapping.
+proof fn unmap_4k_flushed_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is Unmap4kFlushed,
+    ensures table_ops_vas(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_record_flush_step);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `Unmap4kRefund`, which changes no mapping.
+proof fn unmap_4k_refund_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is Unmap4kRefund,
+    ensures table_ops_vas(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `Unmap4kExit`, which changes no mapping.
+proof fn unmap_4k_exit_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is Unmap4kExit,
+    ensures table_ops_vas(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_exit_step);
+    table_mappings_same_implies_vas_kept(u, u2, d);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `Mmap4kLeaf`.
+proof fn mmap_4k_leaf_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is Mmap4kLeaf,
+    ensures table_ops_vas(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(mmap_4k_leaf_step_pre); reveal(mmap_4k_leaf_step);
+    let rd = table_range(u, d);
+    let m = table_index(u, d) as int;
+    assert forall|k: int| #![trigger rd.view()[k]] m + 1 <= k < rd.len implies !table_mapping(u2, d).dom().contains(rd.view()[k]) by { assert(rd.view()[k] != rd.view()[m]); };
+    table_leaf_implies_vas_kept(u, u2, d, true);
+}
+
+/// `traced_step_implies_table_ops_vas_kept` for the label `Unmap4kLeaf`.
+proof fn unmap_4k_leaf_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u), others_slices_same(u, u2, d),
+        others_unchanged(u, u2, d), table_op(u, d) ==> table_op_vas(u, d) && table_op_shape(u, d), l is Unmap4kLeaf,
+    ensures table_ops_vas(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(unmap_4k_leaf_step_pre); reveal(unmap_4k_leaf_step);
+    let rd = table_range(u, d);
+    let m = table_index(u, d) as int;
+    assert forall|k: int| #![trigger rd.view()[k]] m + 1 <= k < rd.len
+        implies table_mapping(u2, d).dom().contains(rd.view()[k]) && !table_mapping(u2, d)[rd.view()[k]].is_io by { assert(rd.view()[k] != rd.view()[m]); };
+    table_leaf_implies_vas_kept(u, u2, d, false);
+}
+
+/// Every traced step keeps the VA progress of every cpu inside, one label at a time.
 pub proof fn traced_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), table_ops_vas(u),
     ensures table_ops_vas(u2),
@@ -1332,50 +1570,25 @@ pub proof fn traced_step_implies_table_ops_vas_kept(u: KernelU, u2: KernelU, l: 
         if index_valid(NUM_CPUS, x) { cpu_and_refs_kept_implies_other_cpu_unchanged(u, u2, d, x); }
     };
     if table_op(u, d) { assert(table_op_vas(u, d) && table_op_shape(u, d)); }
-    match l {
-        StepLabel::ContainerLock => { reveal(container_lock_step_pre); reveal(container_lock_step); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::ContainerRelease => { reveal(container_release_step_pre); reveal(container_release_step); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::NewEndpointFinish => {
-            reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed);
-            table_mappings_same_implies_vas_kept(u, u2, d);
-        },
-        StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_hold_step); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::Mmap4kRelease => { reveal(mmap_release_step_pre); reveal(mmap_release_step); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::Mmap4kEnter { range, phase } => { reveal(mmap_4k_enter_step_pre); reveal(mmap_4k_enter_step); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::Unmap4kEnter { range } => { reveal(unmap_4k_enter_step_pre); reveal(unmap_4k_enter_step); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::Map4kDirectory => { reveal(mmap_4k_directory_step_pre); reveal(mmap_4k_directory_step); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::Mmap4kDowngrade => { reveal(mmap_4k_downgrade_step_pre); reveal(mmap_4k_downgrade_step); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::Mmap4kExit => { reveal(mmap_4k_exit_step_pre); reveal(mmap_4k_exit_step); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::Unmap4kTlbFlush => {
-            reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
-            table_mappings_same_implies_vas_kept(u, u2, d);
-        },
-        StepLabel::Unmap4kTlbVaFlush => { reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_va_flush_step); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::Unmap4kFlushed => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_record_flush_step); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::Unmap4kRefund => {
-            reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
-            table_mappings_same_implies_vas_kept(u, u2, d);
-        },
-        StepLabel::Unmap4kExit => { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_exit_step); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::Mmap4kLeaf => {
-            reveal(mmap_4k_leaf_step_pre); reveal(mmap_4k_leaf_step);
-            let rd = table_range(u, d);
-            let m = table_index(u, d) as int;
-            assert forall|k: int| #![trigger rd.view()[k]] m + 1 <= k < rd.len implies !table_mapping(u2, d).dom().contains(rd.view()[k]) by { assert(rd.view()[k] != rd.view()[m]); };
-            table_leaf_implies_vas_kept(u, u2, d, true);
-        },
-        StepLabel::Unmap4kLeaf => {
-            reveal(unmap_4k_leaf_step_pre); reveal(unmap_4k_leaf_step);
-            let rd = table_range(u, d);
-            let m = table_index(u, d) as int;
-            assert forall|k: int| #![trigger rd.view()[k]] m + 1 <= k < rd.len
-                implies table_mapping(u2, d).dom().contains(rd.view()[k]) && !table_mapping(u2, d)[rd.view()[k]].is_io by { assert(rd.view()[k] != rd.view()[m]); };
-            table_leaf_implies_vas_kept(u, u2, d, false);
-        },
-        _ => {},
-    }
+    if l is ContainerLock { container_lock_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else if l is ContainerRelease { container_release_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else if l is NewEndpointEnter { new_endpoint_enter_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else if l is NewEndpointFinish { new_endpoint_finish_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else if l is AllocQuota4k { alloc_quota_4k_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else if l is Mmap4kHold { mmap_4k_hold_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else if l is Mmap4kRelease { mmap_4k_release_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else if l is Mmap4kEnter { mmap_4k_enter_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else if l is Unmap4kEnter { unmap_4k_enter_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else if l is Map4kDirectory { map_4k_directory_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else if l is Mmap4kDowngrade { mmap_4k_downgrade_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else if l is Mmap4kExit { mmap_4k_exit_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else if l is Unmap4kTlbFlush { unmap_4k_tlb_flush_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else if l is Unmap4kTlbVaFlush { unmap_4k_tlb_va_flush_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else if l is Unmap4kFlushed { unmap_4k_flushed_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else if l is Unmap4kRefund { unmap_4k_refund_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else if l is Unmap4kExit { unmap_4k_exit_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else if l is Mmap4kLeaf { mmap_4k_leaf_step_implies_table_ops_vas_kept(u, u2, l, d); }
+    else { unmap_4k_leaf_step_implies_table_ops_vas_kept(u, u2, l, d); }
 }
 
 /// Pagetable lock consistency and VA progress at `i` hold at every later index of a traced behaviour.
