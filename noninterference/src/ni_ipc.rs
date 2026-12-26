@@ -900,7 +900,8 @@ pub proof fn ipc_endpoint_finish_step_implies_domain_view_is_post_view(u: Kernel
     assert(w =~~= p);
 }
 
-/// The threads of the view of `b` after an IPC endpoint finish on a cpu of `b` are those of its post view (one part of `ipc_endpoint_finish_step_implies_domain_view_is_post_view`).
+/// The threads of the view of `b` after an IPC endpoint finish on a cpu of `b` are those of its post view (one part of
+/// `ipc_endpoint_finish_step_implies_domain_view_is_post_view`).
 proof fn ipc_endpoint_finish_step_implies_view_threads_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u),
@@ -912,7 +913,8 @@ proof fn ipc_endpoint_finish_step_implies_view_threads_are_post_view(u: KernelU,
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_container_tree_wf); reveal(kernel_u_thread_ownership_wf);
 }
 
-/// The endpoints of the view of `b` after an IPC endpoint finish on a cpu of `b` are those of its post view (one part of `ipc_endpoint_finish_step_implies_domain_view_is_post_view`).
+/// The endpoints of the view of `b` after an IPC endpoint finish on a cpu of `b` are those of its post view, given its threads (one
+/// part of `ipc_endpoint_finish_step_implies_domain_view_is_post_view`).
 proof fn ipc_endpoint_finish_step_implies_view_endpoints_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u),
@@ -925,7 +927,8 @@ proof fn ipc_endpoint_finish_step_implies_view_endpoints_are_post_view(u: Kernel
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_container_tree_wf); reveal(kernel_u_thread_ownership_wf);
 }
 
-/// The held endpoints of the view of `b` after an IPC endpoint finish on a cpu of `b` are those of its post view (one part of `ipc_endpoint_finish_step_implies_domain_view_is_post_view`).
+/// The held endpoints of the view of `b` after an IPC endpoint finish on a cpu of `b` are those of its post view, given its threads
+/// and endpoints (one part of `ipc_endpoint_finish_step_implies_domain_view_is_post_view`).
 proof fn ipc_endpoint_finish_step_implies_view_held_endpoints_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u),
@@ -950,7 +953,9 @@ proof fn ipc_endpoint_finish_step_implies_view_held_endpoints_are_post_view(u: K
     assert(!(0 <= target_index < rd.len()) ==> rd.update(target_index as int, Some(payload)) =~= rd);
 }
 
-/// The containers, cpus, processes, attached PCI functions, kernel L4 end, and BAR table of the view of `b` after an IPC endpoint finish on a cpu of `b` are those of its post view (one part of `ipc_endpoint_finish_step_implies_domain_view_is_post_view`).
+/// The containers, cpus, processes, attached PCI functions, kernel L4 end, and BAR table of the view of `b` after an IPC endpoint
+/// finish on a cpu of `b` are those of its post view, given the other fields (one part of
+/// `ipc_endpoint_finish_step_implies_domain_view_is_post_view`).
 proof fn ipc_endpoint_finish_step_implies_view_other_fields_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u),
