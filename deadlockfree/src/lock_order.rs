@@ -282,6 +282,14 @@ pub proof fn lock_id_ge_gt_ge_implies_gt(a: LockId, b: LockId, c: LockId, d: Loc
     if c != d { lock_id_gt_transitive(a, c, d); }
 }
 
+/// Edge `i` of a ring of cpus: the next cpu holds the object cpu `i` wants, at an ordered id, or waits for the same object at
+/// the same id. As a trigger it keeps the chain below from instantiating the edge of `i + 1` from that of `i`.
+pub open spec fn holder_or_same_want_edge(krnl: &KernelK, cpus: Seq<LocalContext>, objs: Seq<KernelObjId>, wants: Seq<LockId>, i: int) -> bool {
+    let next = if i + 1 == cpus.len() { 0 } else { i + 1 };
+    ||| cpus[next].typed_lock_entry(objs[i]) is Some && wants[i].spec_le(kernel_obj_lock_id(krnl, objs[i]))
+    ||| objs[next] == objs[i] && wants[next] == wants[i]
+}
+
 /// Along a chain whose edges are holder edges or same-want edges (the next cpu waits for the same object at the same id,
 /// as behind a per-cpu reader-lock writer that has not taken every slot), wanted ids never decrease.
 pub proof fn aligned_acquirer_holder_or_same_want_chain_implies_want_at_or_above(krnl: &KernelK, cpus: Seq<LocalContext>, objs: Seq<KernelObjId>,
@@ -291,10 +299,7 @@ pub proof fn aligned_acquirer_holder_or_same_want_chain_implies_want_at_or_above
         objs.len() == cpus.len(),
         wants.len() == cpus.len(),
         forall|i: int| #![trigger cpus[i]] 0 <= i < cpus.len() ==> typed_lock_maps_aligned(krnl, &cpus[i]),
-        forall|i: int| #![trigger objs[i]] 0 <= i < cpus.len() ==> {
-            ||| cpus[if i + 1 == cpus.len() { 0 } else { i + 1 }].typed_lock_entry(objs[i]) is Some && wants[i].spec_le(kernel_obj_lock_id(krnl, objs[i]))
-            ||| objs[if i + 1 == cpus.len() { 0 } else { i + 1 }] == objs[i] && wants[if i + 1 == cpus.len() { 0 } else { i + 1 }] == wants[i]
-        },
+        forall|i: int| #![trigger holder_or_same_want_edge(krnl, cpus, objs, wants, i)] 0 <= i < cpus.len() ==> holder_or_same_want_edge(krnl, cpus, objs, wants, i),
         forall|i: int| #![trigger wants[i]] 0 <= i < cpus.len() ==> cpus[i].lock_id_acyclic(wants[i]),
         0 <= j <= k < cpus.len(),
     ensures wants[k].spec_ge(wants[j]),
@@ -302,6 +307,7 @@ pub proof fn aligned_acquirer_holder_or_same_want_chain_implies_want_at_or_above
 {
     if j < k {
         aligned_acquirer_holder_or_same_want_chain_implies_want_at_or_above(krnl, cpus, objs, wants, j, k - 1);
+        assert(holder_or_same_want_edge(krnl, cpus, objs, wants, k - 1));
         if cpus[k].typed_lock_entry(objs[k - 1]) is Some && wants[k - 1].spec_le(kernel_obj_lock_id(krnl, objs[k - 1])) {
             aligned_holder_of_ordered_want_implies_holder_want_above(krnl, &cpus[k], objs[k - 1], wants[k - 1], wants[k]);
             if wants[k - 1] != wants[j] { lock_id_gt_transitive(wants[k], wants[k - 1], wants[j]); }
@@ -333,6 +339,7 @@ pub proof fn aligned_acquirers_with_holder_or_same_want_edges_implies_no_wait_cy
     let last = cpus.len() - 1;
     let next = if h + 1 == cpus.len() { 0 } else { h + 1 };
     aligned_holder_of_ordered_want_implies_holder_want_above(krnl, &cpus[next], objs[h], wants[h], wants[next]);
+    assert forall|i: int| #![trigger holder_or_same_want_edge(krnl, cpus, objs, wants, i)] 0 <= i < cpus.len() implies holder_or_same_want_edge(krnl, cpus, objs, wants, i) by {};
     aligned_acquirer_holder_or_same_want_chain_implies_want_at_or_above(krnl, cpus, objs, wants, 0, h);
     if h < last {
         aligned_acquirer_holder_or_same_want_chain_implies_want_at_or_above(krnl, cpus, objs, wants, h + 1, last);
