@@ -254,7 +254,8 @@ impl WholePageTable {
         assert(post.lower.hidden_l1_tables_in_locked_windows()) by { reveal(WholePageTable::remove_l3_entry_eof_transition_framing); };
     }
 
-    /// EOF closure of `remove_l3_entry`: the big-lock half `higher.inv()`.
+    /// EOF closure of `remove_l3_entry`: the big-lock half `higher.inv()`. Revealing `user_only` with `wf_l4` gives `wf_l4`'s nested trigger the pre-state L4
+    /// entries in every solver order.
     proof fn remove_l3_entry_eof_higher(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, target_l2_p: PageMapPtr)
         requires
             pre.wf(),
@@ -266,7 +267,7 @@ impl WholePageTable {
             post.higher.inv(),
     {
         reveal(WholePageTable::remove_l3_entry_eof_transition_framing);
-        assert(post.higher.wf_l4()) by { reveal(PageTableHigher::wf_l4); };
+        assert(post.higher.wf_l4()) by { reveal(PageTableHigher::wf_l4); reveal(PageTableHigher::user_only); };
         assert(post.higher.wf_l3()) by { reveal(PageTableHigher::wf_l3); };
         assert(post.higher.disjoint_l4()) by { reveal(PageTableHigher::disjoint_l4); };
         assert(post.higher.disjoint_l3()) by { reveal(PageTableHigher::disjoint_l3); };
@@ -532,6 +533,69 @@ impl WholePageTable {
             post.lower.l2_tables.dom() == pre.lower.l2_tables.dom().remove(target_l2_p),
             forall|p: PageMapPtr, i: L2Index| #![trigger post.lower.l2_locking_thread(p, i)] post.lower.l2_tables.dom().contains(p) ==> post.lower.l2_locking_thread(p, i) == pre.lower.l2_locking_thread(p, i),
             forall|l4i: L4Index| #![trigger post.spec_resolve_mapping_l4(l4i)] pre.kernel_l4_end() <= l4i && pei_valid(l4i) ==> post.spec_resolve_mapping_l4(l4i) == pre.spec_resolve_mapping_l4(l4i),
+    {
+        Self::remove_l3_entry_eof_nonempty_upper_chain(pre, post, target_l4i, target_l3i, target_l3_p, target_l2_p);
+        Self::remove_l3_entry_eof_nonempty_lower_chain(pre, post, target_l4i, target_l3i, target_l3_p, target_l2_p);
+    }
+
+    /// EOF closure of `remove_l3_entry`: the L4, L3 and 1G levels of the non-empty chain; the cleared L3 entry leaves it and the rest is unchanged.
+    proof fn remove_l3_entry_eof_nonempty_upper_chain(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, target_l2_p: PageMapPtr)
+        requires
+            pre.wf(),
+            pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
+            pei_valid(target_l3i),
+            pre.spec_nonempty_l4(target_l4i) is Some,
+            pre.spec_nonempty_l4(target_l4i)->0.addr == target_l3_p,
+            pre.spec_nonempty_l3(target_l4i, target_l3i) is Some,
+            pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
+            forall|i: L2Index|
+                #![trigger pre.lower.l2_page_map(target_l2_p).entry_lock(i).l1_table()]
+                #![trigger pre.lower.l2_entry(target_l2_p, i)]
+                pei_valid(i) ==> pre.lower.l2_page_map(target_l2_p).entry_lock(i).l1_table() is None,
+            Self::remove_l3_entry_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l3_p, target_l2_p),
+        ensures
+            forall|l4i: L4Index| #![trigger post.spec_nonempty_l4(l4i)] pre.kernel_l4_end() <= l4i && pei_valid(l4i) ==> post.spec_nonempty_l4(l4i) == pre.spec_nonempty_l4(l4i),
+            forall|l4i: L4Index, l3i: L3Index| #![trigger post.spec_nonempty_l3(l4i, l3i)]
+                pre.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && (l4i, l3i) != (target_l4i, target_l3i) ==> post.spec_nonempty_l3(l4i, l3i) == pre.spec_nonempty_l3(l4i, l3i),
+            post.spec_nonempty_l3(target_l4i, target_l3i) is None,
+            forall|l4i: L4Index, l3i: L3Index| #![trigger post.spec_nonempty_1g_l3(l4i, l3i)]
+                pre.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && (l4i, l3i) != (target_l4i, target_l3i) ==> post.spec_nonempty_1g_l3(l4i, l3i) == pre.spec_nonempty_1g_l3(l4i, l3i),
+            post.spec_nonempty_1g_l3(target_l4i, target_l3i) is None,
+            forall|l4i: L4Index| #![trigger post.spec_resolve_mapping_l4(l4i)] pre.kernel_l4_end() <= l4i && pei_valid(l4i) ==> post.spec_resolve_mapping_l4(l4i) == pre.spec_resolve_mapping_l4(l4i),
+    {
+        reveal(WholePageTable::remove_l3_entry_eof_transition_framing);
+        broadcast use PageTableHigher::disjoint_l4_l3_implies_nonempty_l3_addr_unique_at;
+    }
+
+    /// EOF closure of `remove_l3_entry`: the levels below the L3 level of the non-empty chain, from that level's change; the freed L2 page held no
+    /// L1 page.
+    proof fn remove_l3_entry_eof_nonempty_lower_chain(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, target_l2_p: PageMapPtr)
+        requires
+            pre.wf(),
+            pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
+            pei_valid(target_l3i),
+            pre.spec_nonempty_l4(target_l4i) is Some,
+            pre.spec_nonempty_l4(target_l4i)->0.addr == target_l3_p,
+            pre.spec_nonempty_l3(target_l4i, target_l3i) is Some,
+            pre.spec_nonempty_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
+            forall|i: L2Index|
+                #![trigger pre.lower.l2_page_map(target_l2_p).entry_lock(i).l1_table()]
+                #![trigger pre.lower.l2_entry(target_l2_p, i)]
+                pei_valid(i) ==> pre.lower.l2_page_map(target_l2_p).entry_lock(i).l1_table() is None,
+            Self::remove_l3_entry_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l3_p, target_l2_p),
+            forall|l4i: L4Index, l3i: L3Index| #![trigger post.spec_nonempty_l3(l4i, l3i)]
+                pre.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && (l4i, l3i) != (target_l4i, target_l3i) ==> post.spec_nonempty_l3(l4i, l3i) == pre.spec_nonempty_l3(l4i, l3i),
+            post.spec_nonempty_l3(target_l4i, target_l3i) is None,
+        ensures
+            forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger post.spec_nonempty_l2(l4i, l3i, l2i)]
+                pre.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) ==> post.spec_nonempty_l2(l4i, l3i, l2i) == pre.spec_nonempty_l2(l4i, l3i, l2i),
+            forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index| #![trigger post.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)]
+                pre.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i) ==> post.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) == pre.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i),
+            forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger post.spec_nonempty_2m_l2(l4i, l3i, l2i)]
+                pre.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && (l4i, l3i) != (target_l4i, target_l3i) ==> post.spec_nonempty_2m_l2(l4i, l3i, l2i) == pre.spec_nonempty_2m_l2(l4i, l3i, l2i),
+            forall|l2i: L2Index| #![trigger post.spec_nonempty_2m_l2(target_l4i, target_l3i, l2i)] pei_valid(l2i) ==> post.spec_nonempty_2m_l2(target_l4i, target_l3i, l2i) is None,
+            post.lower.l2_tables.dom() == pre.lower.l2_tables.dom().remove(target_l2_p),
+            forall|p: PageMapPtr, i: L2Index| #![trigger post.lower.l2_locking_thread(p, i)] post.lower.l2_tables.dom().contains(p) ==> post.lower.l2_locking_thread(p, i) == pre.lower.l2_locking_thread(p, i),
     {
         reveal(WholePageTable::remove_l3_entry_eof_transition_framing);
         broadcast use PageTableHigher::disjoint_l4_l3_implies_nonempty_l3_addr_unique_at;
