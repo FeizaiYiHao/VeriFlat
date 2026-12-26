@@ -2,6 +2,52 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
+/// A thread that meets an allocator lock's acquire conditions holds only locks below that lock's id `lock_id` (no owners, a major above
+/// the scheduler lock's): its held cpus are not off, its held pages neither free nor merged, it holds no PCID lock, its held threads are
+/// not scheduled unless `lock_id`'s major is above the scheduled-thread major, and every held allocator lock whose kind has a major not
+/// below `lock_id`'s is below `lock_id`.
+pub(super) proof fn allocator_acquire_conditions_implies_lock_id_acyclic(k: KernelK, lctx: LocalContext, lock_id: LockId)
+    requires
+        typed_lock_maps_aligned(&k, &lctx),
+        lock_id.ctn_owner == LockOwnerId::None,
+        lock_id.prc_owner == LockOwnerId::None,
+        SCHEDULER_LOCK_MAJOR < lock_id.major,
+        lctx.pcid_counter_lock_map().dom().is_empty(),
+        lctx.pcid_allocator_lock_map().dom().is_empty(),
+        lctx.pcid_needflush_lock_map().dom().is_empty(),
+        forall|held_cpu_id: CpuId| #![trigger lctx.cpu_lock_map().dom().contains(held_cpu_id)] lctx.cpu_lock_map().dom().contains(held_cpu_id) ==> !(k.cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off),
+        forall|held_page: PageIndex| #![trigger lctx.page_lock_map().dom().contains(held_page)] lctx.page_lock_map().dom().contains(held_page) ==> k.pg_arr.spec_index(held_page).view().view().orders_below_allocator_locks(),
+        THREAD_SCHEDULED_LOCK_MAJOR < lock_id.major
+            || forall|held_thread: RwLockThreadPtr| #![trigger lctx.thread_lock_map().dom().contains(held_thread)] lctx.thread_lock_map().dom().contains(held_thread) ==> !(k.thrd_mp.spec_index(held_thread).view().state is SCHEDULED),
+        ALLOCATOR_CACHE_4K_MAJOR < lock_id.major || typed_lock_map_2d_ids_lt(lctx.allocator_cache_4k_lock_map(), lock_id),
+        ALLOCATOR_CACHE_2M_MAJOR < lock_id.major || typed_lock_map_2d_ids_lt(lctx.allocator_cache_2m_lock_map(), lock_id),
+        ALLOCATOR_CACHE_1G_MAJOR < lock_id.major || typed_lock_map_2d_ids_lt(lctx.allocator_cache_1g_lock_map(), lock_id),
+        ALLOCATOR_GLOBAL_POOL_4K_MAJOR < lock_id.major || typed_lock_map_ids_lt(lctx.allocator_global_pool_4k_lock_map(), lock_id),
+        ALLOCATOR_GLOBAL_POOL_2M_MAJOR < lock_id.major || typed_lock_map_ids_lt(lctx.allocator_global_pool_2m_lock_map(), lock_id),
+        ALLOCATOR_GLOBAL_POOL_1G_MAJOR < lock_id.major || typed_lock_map_ids_lt(lctx.allocator_global_pool_1g_lock_map(), lock_id),
+        QUOTA_4K_MAJOR < lock_id.major || typed_lock_map_ids_lt(lctx.allocator_quota_4k_lock_map(), lock_id),
+        QUOTA_2M_MAJOR < lock_id.major || typed_lock_map_ids_lt(lctx.allocator_quota_2m_lock_map(), lock_id),
+        QUOTA_1G_MAJOR < lock_id.major || typed_lock_map_ids_lt(lctx.allocator_quota_1g_lock_map(), lock_id),
+    ensures
+        lctx.lock_id_acyclic(lock_id),
+{
+    assert(typed_lock_map_ids_lt(lctx.page_lock_map(), lock_id) && typed_lock_map_ids_lt(lctx.cpu_lock_map(), lock_id)) by { reveal(LockedArray::typed_lock_map_aligned); };
+    assert(typed_lock_map_ids_lt(lctx.container_lock_map(), lock_id) && typed_lock_map_ids_lt(lctx.process_lock_map(), lock_id) && typed_lock_map_ids_lt(lctx.thread_lock_map(), lock_id)
+        && typed_lock_map_ids_lt(lctx.endpoint_lock_map(), lock_id) && typed_lock_map_ids_lt(lctx.cpu_set_lock_map(), lock_id)
+        && typed_lock_map_ids_lt(lctx.pagetable_lock_map(), lock_id) && typed_lock_map_ids_lt(lctx.iommu_table_lock_map(), lock_id)) by { reveal(LockedMap::typed_lock_map_aligned); };
+    assert(typed_lock_map_2d_ids_lt(lctx.cpu_offline_flag_lock_map(), lock_id)) by { reveal(UnLockedMap::typed_flag_lock_map_aligned); };
+    assert(typed_lock_map_2d_ids_lt(lctx.scheduler_lock_map(), lock_id)) by { reveal(UnLockedMap::typed_shard_lock_map_aligned); };
+    assert(typed_lock_map_2d_ids_lt(lctx.pagetable_window_lock_map(), lock_id)) by { reveal(pagetable_window_typed_lock_map_aligned); };
+    assert(typed_lock_map_ids_lt(lctx.iommu_root_table_lock_map(), lock_id)) by { reveal(iommu_root_table_typed_lock_map_aligned); };
+    assert(typed_lock_map_2d_ids_lt(lctx.allocator_cache_4k_lock_map(), lock_id) && typed_lock_map_2d_ids_lt(lctx.allocator_cache_2m_lock_map(), lock_id)
+        && typed_lock_map_2d_ids_lt(lctx.allocator_cache_1g_lock_map(), lock_id)) by { reveal(UnLockedMap::typed_cache_lock_map_aligned); };
+    assert(typed_lock_map_ids_lt(lctx.allocator_global_pool_4k_lock_map(), lock_id) && typed_lock_map_ids_lt(lctx.allocator_global_pool_2m_lock_map(), lock_id)
+        && typed_lock_map_ids_lt(lctx.allocator_global_pool_1g_lock_map(), lock_id)) by { reveal(UnLockedMap::typed_global_pool_lock_map_aligned); };
+    assert(typed_lock_map_ids_lt(lctx.allocator_quota_4k_lock_map(), lock_id) && typed_lock_map_ids_lt(lctx.allocator_quota_2m_lock_map(), lock_id)
+        && typed_lock_map_ids_lt(lctx.allocator_quota_1g_lock_map(), lock_id)) by { reveal(UnLockedMap::typed_quota_lock_map_aligned); };
+    reveal(LocalContext::lock_id_acyclic);
+}
+
 /// Closes `inv()` after a 4K allocator quota, cache, or global-pool lock operation: only that sub-lock's state moved.
 pub(super) proof fn allocator_4k_lock_op_eof(pre: KernelK, post: KernelK, alloc_ptr: RwLockPageAllocatorPtr)
     requires
