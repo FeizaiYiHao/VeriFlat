@@ -66,6 +66,24 @@ proof fn hide_user_l4_entry_eof_page_mappings(pre: KernelK, post: KernelK, paget
     reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf);
 }
 
+/// The PCI mapping records still hold: the hide removes mappings only under `l4i`, keeps every non-empty entry, and the table
+/// lists every CPU stale.
+proof fn hide_user_l4_entry_eof_pci_mappings(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, l4i: L4Index)
+    requires
+        pre.inv(),
+        hide_user_l4_entry_eof_transition_framing(pre, post, pagetable, l4i),
+        pre.pt_mp.dom().contains(pagetable),
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).kernel_l4_end() <= l4i && pei_valid(l4i),
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i) is Some,
+        pre.pt_mp.spec_index(pagetable).locking_thread() is Write,
+        pre.pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::range(0usize, NUM_CPUS),
+        pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
+    ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
+{
+    reveal(hide_user_l4_entry_eof_transition_framing); reveal(pagetable_pci_mappings_wf);
+    broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
+}
+
 /// A translation cached under `l4i` is covered by the table record, which lists every CPU stale.
 proof fn hide_user_l4_entry_eof_cpu_tlb(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, l4i: L4Index)
     requires
@@ -106,10 +124,7 @@ pub(super) proof fn hide_user_l4_entry_eof(pre: KernelK, post: KernelK, pagetabl
         pagetable_table_stale_cpus_only_when_wlocked(post.pt_mp),
     ensures post.inv(),
 {
-    assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by {
-        reveal(hide_user_l4_entry_eof_transition_framing); reveal(pagetable_pci_mappings_wf);
-        broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
-    };
+    assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { hide_user_l4_entry_eof_pci_mappings(pre, post, pagetable, l4i); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by {
         reveal(hide_user_l4_entry_eof_transition_framing); pagetable_pci_and_proc_ptr_unchanged_implies_pci_function_ownership_wf_preserved(post.irt.view(), post.prc_mp, pre.pt_mp, post.pt_mp);
     };
