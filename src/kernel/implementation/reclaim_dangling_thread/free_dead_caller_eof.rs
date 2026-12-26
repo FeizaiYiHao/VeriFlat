@@ -264,9 +264,40 @@ proof fn free_dead_caller_commit_eof_thread_relations(
     assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { reveal(thread_endpoint_descriptors_wf); reveal(container_endpoint_wf); reveal(container_thread_endpoint_wf); };
     assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { reveal(container_scheduler_wf); reveal(thread_scheduler_wf); };
     assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { reveal(container_thread_wf); uppers.to_set_ensures(); };
+    free_dead_caller_commit_eof_process_threads(pre, post, cpu_id, holder_ptr, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr);
+    assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr) && thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { reveal(container_cpu_set_wf); reveal(container_cpu_wf); reveal(cpu_array_wf); reveal(thread_cpu_wf); };
+}
+
+/// The dangling caller leaves its process; every other process keeps its threads.
+proof fn free_dead_caller_commit_eof_process_threads(
+    pre: KernelK, post: KernelK, cpu_id: CpuId, holder_ptr: RwLockThreadPtr, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, killer_prc_ptr: Option<RwLockProcessPtr>,
+)
+    requires
+        pre.inv(),
+        killer_prc_ptr matches Some(killer_prc_ptr) ==> pre.prc_mp.dom().contains(killer_prc_ptr) && !pre.prc_mp.spec_index(killer_prc_ptr).view().zombie,
+        free_dead_caller_commit_eof_transition_framing(pre, post, cpu_id, holder_ptr, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr),
+        pre.thrd_mp.dom().contains(dangling_ptr),
+        pre.thrd_mp.spec_index(dangling_ptr).locking_thread() is Write,
+        pre.thrd_mp.spec_index(dangling_ptr).view().state is DANGLING,
+        pre.thrd_mp.spec_index(dangling_ptr).view().prc_linkedlist_node.is_init(),
+        pre.thrd_mp.spec_index(dangling_ptr).view().caller is None,
+        pre.thrd_mp.spec_index(dangling_ptr).view().callee == Some(holder_ptr),
+        pre.thrd_mp.dom().contains(holder_ptr),
+        pre.thrd_mp.spec_index(holder_ptr).view().state is RUNNING || pre.thrd_mp.spec_index(holder_ptr).view().state is KILLED
+            || pre.thrd_mp.spec_index(holder_ptr).view().state is WAITING_REPLY,
+        pre.thrd_mp.spec_index(holder_ptr).view().caller == Some(dangling_ptr),
+        pre.thrd_mp.spec_index(holder_ptr).locking_thread() is Write,
+        pre.thrd_mp.spec_index(dangling_ptr).view().reserved_pcid.view() is None,
+        forall|j: int| #![trigger pre.thrd_mp.spec_index(dangling_ptr).view().edp_descriptors.view().spec_index(j)] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> pre.thrd_mp.spec_index(dangling_ptr).view().edp_descriptors.view().spec_index(j) is None,
+        pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(dangling_ptr).view().owning_ctn),
+        post.subsystems_inv(),
+    ensures
+        process_thread_wf(post.prc_mp, post.thrd_mp),
+        process_emptied_threads_wf(post.prc_mp, post.thrd_mp),
+{
+    reveal(free_dead_caller_commit_eof_transition_framing);
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_thread_wf); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); reveal(process_thread_wf); };
-    assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr) && thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { reveal(container_cpu_set_wf); reveal(container_cpu_wf); reveal(cpu_array_wf); reveal(thread_cpu_wf); };
 }
 
 /// Everything of the kernel invariant but the caller and callee links holds after the commit, whatever the holder's state: the kill
