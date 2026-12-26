@@ -16,6 +16,9 @@ pub(super) proof fn wlock_cpu_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, ho
         entered ==> holder == cpu_id,
         post.cpu_op.view().view() == if entered { pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep) } else { pre.cpu_op.view().view() },
         post.cpu_op.view().store_buffers() == if entered { pre.cpu_op.view().store_buffers().insert(cpu_id, Set::<PendingStore>::empty()) } else { pre.cpu_op.view().store_buffers() },
+        post.cpu_op.view().irq() == if entered {
+            pre.cpu_op.view().irq().update(cpu_id as int, CpuIrqState { interrupts_on: false, halted: false, ..pre.cpu_op.view().irq()[cpu_id as int] })
+        } else { pre.cpu_op.view().irq() },
         ({
             let pre_lock = pre.cpu_arr.spec_index(cpu_id).view();
             let post_lock = post.cpu_arr.spec_index(cpu_id).view();
@@ -52,6 +55,9 @@ pub(super) proof fn wlock_cpu_eof_subsystems(pre: KernelK, post: KernelK, cpu_id
         entered ==> holder == cpu_id,
         post.cpu_op.view().view() == if entered { pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep) } else { pre.cpu_op.view().view() },
         post.cpu_op.view().store_buffers() == if entered { pre.cpu_op.view().store_buffers().insert(cpu_id, Set::<PendingStore>::empty()) } else { pre.cpu_op.view().store_buffers() },
+        post.cpu_op.view().irq() == if entered {
+            pre.cpu_op.view().irq().update(cpu_id as int, CpuIrqState { interrupts_on: false, halted: false, ..pre.cpu_op.view().irq()[cpu_id as int] })
+        } else { pre.cpu_op.view().irq() },
         ({
             let pre_lock = pre.cpu_arr.spec_index(cpu_id).view();
             let post_lock = post.cpu_arr.spec_index(cpu_id).view();
@@ -71,12 +77,14 @@ pub(super) proof fn wlock_cpu_eof_subsystems(pre: KernelK, post: KernelK, cpu_id
         cpu_array_wf(post.cpu_arr, post.dflt_pt.view()),
         post.subsystems_inv(),
         store_buffers_empty_in_step_or_off(post.cpu_op.view()),
+        cpu_interrupt_state_wf(post.cpu_op.view().view(), post.cpu_op.view().irq()),
         pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb),
 {
     assert(post.cpu_hw_cr3_pcid[cpu_id as int].view() == (post.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, post.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid)) by { reveal(cpu_hw_cr3_pcid_wf); };
     assert(cpu_array_wf(post.cpu_arr, post.dflt_pt.view())) by { reveal(cpu_array_wf); };
     assert(post.subsystems_inv()) by { reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); reveal(cpu_fp_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
+    assert(cpu_interrupt_state_wf(post.cpu_op.view().view(), post.cpu_op.view().irq())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
 }
 
@@ -92,6 +100,9 @@ pub(super) proof fn wlock_cpu_eof_process_and_tlb(pre: KernelK, post: KernelK, c
         entered ==> holder == cpu_id,
         post.cpu_op.view().view() == if entered { pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep) } else { pre.cpu_op.view().view() },
         post.cpu_op.view().store_buffers() == if entered { pre.cpu_op.view().store_buffers().insert(cpu_id, Set::<PendingStore>::empty()) } else { pre.cpu_op.view().store_buffers() },
+        post.cpu_op.view().irq() == if entered {
+            pre.cpu_op.view().irq().update(cpu_id as int, CpuIrqState { interrupts_on: false, halted: false, ..pre.cpu_op.view().irq()[cpu_id as int] })
+        } else { pre.cpu_op.view().irq() },
         ({
             let pre_lock = pre.cpu_arr.spec_index(cpu_id).view();
             let post_lock = post.cpu_arr.spec_index(cpu_id).view();
@@ -160,15 +171,20 @@ pub(super) proof fn wunlock_cpu_eof(pre: KernelK, post: KernelK, cpu_id: CpuId)
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
 }
 
-/// Closes `inv()` after `wunlock_own_cpu`: the own cpu left its kernel step, so its running state is the resting state of
-/// its scheduling state, its kernel-call permission is back in its released cpu object, and its hardware cr3/pcid word
-/// matches its view.
-pub(super) proof fn wunlock_own_cpu_eof(pre: KernelK, post: KernelK, cpu_id: CpuId)
+/// Closes `inv()` after `wunlock_own_cpu` or `wunlock_own_cpu_interrupts_off`: the own cpu left its kernel step, so its
+/// running state is the resting state of its scheduling state, its interrupt flag is set exactly when `interrupts_on` (only
+/// an Idle or Off cpu leaves it clear), its kernel-call permission is back in its released cpu object, and its hardware
+/// cr3/pcid word matches its view.
+pub(super) proof fn wunlock_own_cpu_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, interrupts_on: bool)
     requires
         pre.inv(),
         index_valid(NUM_CPUS, cpu_id),
         pre.cpu_arr.spec_index(cpu_id).view().being_killed() == false,
         pre.cpu_op.view().view()[cpu_id as int] is InStep,
+        !interrupts_on ==> !(pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running),
+        post.cpu_op.view().irq() == if interrupts_on {
+            pre.cpu_op.view().irq().update(cpu_id as int, CpuIrqState { interrupts_on: true, ..pre.cpu_op.view().irq()[cpu_id as int] })
+        } else { pre.cpu_op.view().irq() },
         pre.cpu_hw_cr3_pcid[cpu_id as int].view() == (pre.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, ..pre }),
         post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, cpu_op_after_step(pre.cpu_arr.spec_index(cpu_id).view().view().view().state)),
@@ -200,6 +216,7 @@ pub(super) proof fn wunlock_own_cpu_eof(pre: KernelK, post: KernelK, cpu_id: Cpu
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
+    assert(cpu_interrupt_state_wf(post.cpu_op.view().view(), post.cpu_op.view().irq())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
 }
 } // verus!

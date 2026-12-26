@@ -83,6 +83,8 @@ use veriflat_monolith::kernel::implementation::syscall_alloc_quota::syscall_retu
 use veriflat_monolith::kernel::implementation::syscall_alloc_quota::syscall_return_quota_1g::{syscall_return_quota_1g, syscall_return_thread_quota_1g};
 use veriflat_monolith::kernel::implementation::syscall_cpu_hotplug::syscall_cpu_offline_check::{cpu_offline_check, OfflineCheckResult};
 use veriflat_monolith::kernel::implementation::syscall_cpu_hotplug::syscall_cpu_online_resume::{cpu_online_resume, OnlineResumeResult};
+use veriflat_monolith::kernel::implementation::syscall_cpu_hotplug::syscall_cpu_halt_prepare::{cpu_halt_prepare, HaltPrepareResult};
+use veriflat_monolith::cpu::cpu_ipi::halt_until_interrupt;
 use veriflat_monolith::kernel::implementation::syscall_cpu_hotplug::syscall_cpu_offline_request::syscall_cpu_offline_request;
 use veriflat_monolith::kernel::implementation::syscall_cpu_hotplug::syscall_cpu_offline_request_child::syscall_cpu_offline_request_child;
 use veriflat_monolith::kernel::implementation::syscall_cpu_hotplug::syscall_cpu_online::syscall_cpu_online;
@@ -590,12 +592,10 @@ fn start_timer() {
 
 /// LAPIC timer tick. From user mode it preempts the running thread, after an orphan pull on every
 /// [`ORPHAN_PULL_TICKS`]-th such tick; in the kernel, where it arrives outside a step (in a trampoline,
-/// the idle loop, or its `hlt`), it only re-arms the timer. It sets `wake_seen` either way: the idle
-/// loop waits for ticks too.
+/// the idle loop, or its `hlt`), it only re-arms the timer; a tick at the `hlt` ends it and the idle loop looks again.
 pub fn timer_interrupt(regs: &mut Registers) {
     interrupt::end_of_interrupt();
     crate::boot::check_reset_deadline();
-    cpu::set_wake_seen();
     if cpu::get_current().timer_on {
         interrupt::set_timer(TICK);
     }
@@ -620,12 +620,11 @@ fn orphan_pull(cpu_id: usize) -> RebalanceResult {
 }
 
 /// Wake-up IPI (`platform::veriflat_send_ipi`, sent by `cpu_online`). It ends a `hlt`, the one of
-/// [`wait_until_online`] or of the idle loop, and sets `wake_seen`, so a halt that has not started
-/// yet returns at once (`platform::veriflat_halt_until_ipi`). An offline request sends no IPI: its
-/// target notices the request at its next timer tick or syscall.
+/// [`wait_until_online`] or of the idle loop. One sent after `cpu_online_resume` read the CPU Off is still pending at the
+/// `sti; hlt` that follows (that step leaves interrupts off), so it ends the halt at once. An offline request sends no
+/// IPI: its target notices the request at its next timer tick or syscall.
 pub fn wake_interrupt(_regs: &mut Registers) {
     interrupt::end_of_interrupt();
-    cpu::set_wake_seen();
 }
 
 fn from_user(regs: &Registers) -> bool {
@@ -1168,22 +1167,21 @@ fn schedule_from_running() {
 /// thread it ran, and at the top of every iteration, for an IPI that lands inside this loop, between
 /// steps or at the `hlt`. The acknowledgement clears `running_to_idle_pending` together with the owed
 /// flag; the handler sets both, so outside it they are equal and the entry needs no other clear. Until
-/// the acknowledgement, and until the sender drops its mark after it, every step here returns Refused at once, and the
-/// halt does not sleep while the owed flag is set (`platform::veriflat_halt_until_ipi`): the next iteration
-/// acknowledges. An IPI that lands after the step that switched to a thread sets `running_to_idle_pending`, so
+/// the acknowledgement, and until the sender drops its mark after it, every step here returns Refused at once, so the
+/// loop does not reach its halt before it acknowledges. An IPI that lands after the step that switched to a thread sets `running_to_idle_pending`, so
 /// [`restore_frame`] diverts back here and the entry acknowledges.
 ///
 /// Every step answers through its result: Refused when a killer's mark kept it from looking (this CPU's own lock is
 /// marked, or the thread it would take is), Idle / Nothing / Continue (offline check) when it looked and found nothing.
 /// A Refused step makes the loop look again at once: the killer drops the mark, or dequeues the marked thread, without
-/// waking this CPU. The loop halts only after an iteration in which every step looked and found nothing, and only if no
-/// interrupt arrived since the iteration cleared `wake_seen`, before its first step.
+/// waking this CPU. After an iteration in which every step looked and found nothing, `cpu_halt_prepare` ends one more
+/// kernel step with interrupts left off, and the loop halts at once with `sti; hlt` (`halt_until_interrupt`): an interrupt
+/// raised after that step is still pending there and ends the halt.
 fn run_idle() {
     platform::acknowledge_running_to_idle();
     let cpu_id = cpu::get_cpu_id();
     let k = kernel();
     loop {
-        cpu::clear_wake_seen();
         platform::acknowledge_running_to_idle();
         match cpu_offline_check(k, Tracked::assume_new(), Tracked::assume_new(), cpu_id).0 {
             OfflineCheckResult::Off => {
@@ -1229,24 +1227,27 @@ fn run_idle() {
                 core::hint::spin_loop();
                 continue;
             }
-            // Every step looked and found nothing: wait for the next tick or IPI unless one came in this iteration.
-            RebalanceResult::Nothing => platform::veriflat_halt_until_ipi(),
+            RebalanceResult::Nothing => {}
+        }
+        // Every step looked and found nothing: end one more step with interrupts off, then `sti; hlt` at once.
+        match cpu_halt_prepare(k, Tracked::assume_new(), Tracked::assume_new(), cpu_id) {
+            HaltPrepareResult::Ready => halt_until_interrupt(cpu_id, Tracked::assume_new()),
+            HaltPrepareResult::Refused => core::hint::spin_loop(),
         }
     }
 }
 
-/// A CPU that is Off: its timer stops, and it halts between non-blocking attempts of `cpu_online_resume`, with
-/// interrupts on, until `cpu_online` publishes it Idle again. Each attempt clears `wake_seen` before it reads the CPU's
-/// state, so the wake-up IPI of a `cpu_online` after that read skips or ends the halt.
+/// A CPU that is Off: its timer stops, and it halts between non-blocking attempts of `cpu_online_resume` until
+/// `cpu_online` publishes it Idle again. An attempt that finds it still Off leaves interrupts off, and the halt follows at
+/// once with `sti; hlt` (`halt_until_interrupt`), so the wake-up IPI of a `cpu_online` after that read ends the halt.
 fn wait_until_online(cpu_id: usize) {
     log::info!("CPU {} is offline", cpu_id);
     cpu::get_current().timer_on = false;
     interrupt::disarm_timer();
     loop {
-        cpu::clear_wake_seen();
         match cpu_online_resume(kernel(), Tracked::assume_new(), Tracked::assume_new(), cpu_id) {
             OnlineResumeResult::Resumed => break,
-            OnlineResumeResult::StillOff => platform::veriflat_halt_until_ipi(),
+            OnlineResumeResult::StillOff => halt_until_interrupt(cpu_id, Tracked::assume_new()),
             OnlineResumeResult::Refused => core::hint::spin_loop(),
         }
     }

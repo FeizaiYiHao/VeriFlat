@@ -342,7 +342,78 @@ impl KernelK {
                 reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
             };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
-            wunlock_own_cpu_eof(*old(self), *self, cpu_id);
+            wunlock_own_cpu_eof(*old(self), *self, cpu_id, true);
+        }
+    }
+
+    /// As `wunlock_own_cpu`, but the own Idle or Off cpu `cpu_id` keeps its interrupt flag clear: the trap layer halts it
+    /// next (`halt_until_interrupt`).
+    pub fn wunlock_own_cpu_interrupts_off(&mut self, cpu_id: CpuId, Tracked(lctx): Tracked<&mut LocalContext>, lock_perm: Tracked<LockPerm>)
+        requires
+            old(self).inv(),
+            index_valid(NUM_CPUS, cpu_id),
+            cpu_id == old(lctx).cpu_id(),
+            old(self).cpu_op.view().view()[cpu_id as int] is InStep || old(self).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None,
+            !(old(self).cpu_arr.spec_index(cpu_id).view().view().view().state is Running),
+            typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
+            lock_perm.view().state() is WriteLock,
+            lock_perm.view().thread_id() == old(lctx).thread_id(),
+            lock_perm.view().token() == old(self).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            typed_lock_maps_aligned(old(self), old(lctx)),
+            old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        ensures
+            final(lctx).cpu_id() == old(lctx).cpu_id(),
+            final(self).cpu_hw_cr3_pcid[cpu_id as int].view() == (final(self).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, final(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
+            final(self).inv(),
+            kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
+            kernel_container_nonlock_fields_and_quotas_unchanged(old(self), final(self)),
+            typed_lock_maps_aligned(final(self), final(lctx)),
+            *final(self) == (KernelK { cpu_arr: final(self).cpu_arr, cpu_op: final(self).cpu_op, ..*old(self) }),
+            final(self).cpu_op.view().view() == old(self).cpu_op.view().view().update(cpu_id as int, cpu_op_after_step(old(self).cpu_arr.spec_index(cpu_id).view().view().view().state)),
+            final(self).cpu_op.view().irq() == old(self).cpu_op.view().irq(),
+            final(self).cpu_arr.entries_unchanged_except(&old(self).cpu_arr, cpu_id),
+            final(self).cpu_arr.inv(),
+            final(self).cpu_arr.lock_id_by_index(cpu_id) == old(self).cpu_arr.lock_id_by_index(cpu_id),
+            ({
+                let pre = old(self).cpu_arr.spec_index(cpu_id).view();
+                let post = final(self).cpu_arr.spec_index(cpu_id).view();
+                &&& post.locking_thread() == RwLockState::None
+                &&& post.inv()
+                &&& post.view().view() == pre.view().view()
+                &&& post.view().kernel_call_perm() == Some(cpu_id)
+                &&& post.view_rodata() == pre.view_rodata()
+                &&& post.view_ghost() is None
+                &&& post.being_killed() == pre.being_killed()
+                &&& post.killer_info() == pre.killer_info()
+                &&& post.control() == pre.control()
+            }),
+            final(lctx).thread_id() == old(lctx).thread_id(),
+            final(lctx).lock_phase() is Release,
+            typed_lock_maps_removed(old(lctx), final(lctx), KernelObjId::Cpu(cpu_id)),
+            final(lctx).no_locks_held() ==> final(self).all_objects_unlocked(final(lctx)),
+            final(lctx).kernel_call_perm() is None,
+    {
+        proof {
+            assert(old(self).cpu_arr.inv() && old(self).cpu_arr.spec_index(cpu_id).view().inv()) by { cpu_array_wf_implies_array_inv(old(self).cpu_arr, old(self).dflt_pt.view()); cpu_array_wf_at(old(self).cpu_arr, old(self).dflt_pt.view(), cpu_id); };
+            assert(old(lctx).lock_entry_contains(old(self).cpu_arr.lock_id_by_index(cpu_id), KernelObjId::Cpu(cpu_id))) by { reveal(LockedArray::typed_lock_map_aligned); };
+            assert(old(self).cpu_op.view().view()[cpu_id as int] is InStep && !old(self).cpu_arr.spec_index(cpu_id).view().being_killed()) by { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, cpu_id); };
+            assert(old(self).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid)) by {
+                cpu_hw_cr3_pcid_needflush_wf_at(old(self).cpu_hw_cr3_pcid, old(self).cpu_arr, old(self).pcid_needflush, old(self).cpu_op.view().view(), cpu_id); reveal(LockedArray2D::typed_lock_map_aligned);
+            };
+        }
+        assert(self.cpu_arr.spec_index(cpu_id).view().wlocked_by(&*lctx)) by { reveal(LockedArray::typed_lock_map_aligned); };
+        self.cpu_arr.exit_step_wunlock_own_cpu_interrupts_off(cpu_id, Tracked(self.cpu_op.borrow_mut()), Tracked(&mut *lctx), lock_perm);
+        proof {
+            assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedArray::typed_lock_map_aligned); };
+            assert(lctx.no_locks_held() ==> self.all_objects_unlocked(lctx)) by { if lctx.no_locks_held() { no_locks_held_implies_all_objects_unlocked(&*self, &*lctx); } };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by {
+                broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
+                reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
+            };
+            assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
+            wunlock_own_cpu_eof(*old(self), *self, cpu_id, false);
         }
     }
 

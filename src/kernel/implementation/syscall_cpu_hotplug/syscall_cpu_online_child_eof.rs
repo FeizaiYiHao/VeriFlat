@@ -13,6 +13,9 @@ pub(super) open spec fn cpu_online_child_eof_transition_framing(pre: KernelK, po
     &&& post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, cpu_set_mp: post.cpu_set_mp, ..pre })
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(target_cpu_id as int, CpuOpState::Idle)
     &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers()
+    &&& post.cpu_op.view().irq() == pre.cpu_op.view().irq().update(target_cpu_id as int, CpuIrqState {
+        pending: pre.cpu_op.view().irq()[target_cpu_id as int].pending.insert(IrqVector::Wake), ..pre.cpu_op.view().irq()[target_cpu_id as int]
+    })
     &&& post.cpu_set_mp.unchanged_except(&pre.cpu_set_mp, cpu_set_ptr)
     &&& new_set.is_init() == old_set.is_init()
     &&& new_set.view_rodata() == old_set.view_rodata()
@@ -83,6 +86,7 @@ pub(super) proof fn cpu_online_child_eof(pre: KernelK, post: KernelK, cpu_set_pt
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
+    assert(cpu_interrupt_state_wf(post.cpu_op.view().view(), post.cpu_op.view().irq())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
 }
 }

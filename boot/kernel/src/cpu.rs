@@ -149,14 +149,8 @@ pub struct Cpu {
     /// Set by every running-to-idle IPI after `running_to_idle_pending`: this CPU owes the sender
     /// its acknowledgement. The idle loop clears both flags and acknowledges when it enters and at
     /// the top of every iteration (`platform::acknowledge_running_to_idle`), after this CPU has left
-    /// the trap path of the thread it ran. `platform::veriflat_halt_until_ipi` never halts while it
-    /// is set.
+    /// the trap path of the thread it ran.
     pub running_to_idle_ack_owed: AtomicBool,
-
-    /// Set by the wake-up, running-to-idle, and timer handlers; cleared once at the start of every idle-loop iteration and
-    /// of every Off-wait attempt. `platform::veriflat_halt_until_ipi` skips its `hlt` while it is set: an interrupt
-    /// arrived after the current iteration's steps began to read this CPU's state. Trap-layer state only.
-    pub wake_seen: AtomicBool,
 
     /// Remote flushes this CPU requested (`platform::veriflat_remote_flush_pcid`).
     pub remote_flushes: u64,
@@ -213,7 +207,6 @@ impl Cpu {
             rebalance_cursor: 0,
             running_to_idle_pending: AtomicBool::new(false),
             running_to_idle_ack_owed: AtomicBool::new(false),
-            wake_seen: AtomicBool::new(false),
             remote_flushes: 0,
             xapic: MaybeUninit::uninit(),
             gdt: GlobalDescriptorTable::empty(),
@@ -309,25 +302,6 @@ pub fn take_running_to_idle_ack_owed() -> bool {
         owed.store(false, Ordering::Relaxed);
     }
     was
-}
-
-/// Whether `running_to_idle_ack_owed` is set. For `veriflat_halt_until_ipi`.
-pub fn running_to_idle_ack_owed() -> bool {
-    get_current().running_to_idle_ack_owed.load(Ordering::Relaxed)
-}
-
-/// Sets `wake_seen`. For the wake-up, running-to-idle, and timer handlers.
-pub fn set_wake_seen() {
-    get_current().wake_seen.store(true, Ordering::Relaxed);
-}
-
-/// Clears `wake_seen`. For the idle loop and the Off wait, at the start of every iteration.
-pub fn clear_wake_seen() {
-    get_current().wake_seen.store(false, Ordering::Relaxed);
-}
-
-pub fn wake_seen() -> bool {
-    get_current().wake_seen.load(Ordering::Relaxed)
 }
 
 /// Counts one remote flush request of the current CPU. Only this CPU writes its count.

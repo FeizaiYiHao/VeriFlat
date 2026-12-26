@@ -232,6 +232,8 @@ impl KernelK{
         &&& cpu_structure_cache_wf(self.cpu_tlb, self.pt_mp, self.pt_lower.view(), self.cpu_arr, self.pcid_needflush)
         // Pending user stores and DMA requests are still translated by a cached translation
         &&& store_buffers_empty_in_step_or_off(self.cpu_op.view())
+        // Each cpu's interrupt flag and halt state agree with its running state
+        &&& cpu_interrupt_state_wf(self.cpu_op.view().view(), self.cpu_op.view().irq())
         &&& pending_stores_covered_by_tlb(self.cpu_op.view(), self.cpu_hw_cr3_pcid, self.cpu_tlb)
         &&& pending_dma_covered_by_iotlb(self.iommu_tlb)
     }

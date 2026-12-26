@@ -189,11 +189,11 @@ pub extern "C" fn veriflat_ipi_running_to_idle(cpu_id: usize, default_cr3: usize
 /// flag, so the next exit through `restore_frame` diverts to the idle loop, then records that this
 /// CPU owes the acknowledgement (`Cpu::running_to_idle_ack_owed`). It does not acknowledge: the
 /// interrupted path may still be the trap path of the thread this CPU ran, and the idle loop
-/// acknowledges once that path is left (`acknowledge_running_to_idle`). Also sets `wake_seen`. The
-/// owed flag itself keeps `veriflat_halt_until_ipi` from halting until the acknowledgement.
+/// acknowledges once that path is left (`acknowledge_running_to_idle`). The sender marked this CPU, which runs its
+/// victim thread, so it is not halted here; and its marked steps keep its idle loop from reaching a halt before it
+/// acknowledges.
 pub fn handle_running_to_idle_ipi(_regs: &Registers) {
     interrupt::end_of_interrupt();
-    cpu::set_wake_seen();
     let me = cpu::get_cpu_id();
     let slot = &RUNNING_TO_IDLE_REQUESTS[me];
     let default_cr3 = slot.load(Ordering::Acquire);
@@ -263,23 +263,14 @@ pub extern "C" fn veriflat_send_ipi(target: usize) {
     }
 }
 
-/// Halts until an interrupt arrives. Called only by the trap layer, outside kernel steps, where interrupts are on: by
-/// the idle loop after an iteration in which every step looked and found nothing, and by the Off wait after an attempt
-/// that found the CPU still Off. Both clear `wake_seen` at the start of their iteration, before those steps read this
-/// CPU's state, so a wake-up taken after the reads but before the `hlt` would be slept through: the wake-up,
-/// running-to-idle, and timer handlers set `wake_seen`, and the check runs with interrupts off. `sti; hlt` then halts
-/// atomically (an interrupt is held for one instruction after `sti`), so one arriving after the check still ends the
-/// `hlt`. A CPU that owes a running-to-idle acknowledgement never halts: the sender waits for the idle loop's next
-/// iteration. No verified code calls it.
-pub extern "C" fn veriflat_halt_until_ipi() {
-    unsafe {
-        asm!("cli", options(nostack, preserves_flags));
-        if cpu::wake_seen() || cpu::running_to_idle_ack_owed() {
-            asm!("sti", options(nostack, preserves_flags));
-        } else {
-            asm!("sti", "hlt", options(nostack, preserves_flags));
-        }
-    }
+/// `sti; hlt`: enables interrupts and halts as one event (an interrupt pending at the `sti` is held for one instruction and
+/// ends the `hlt` at once). The trusted `halt_until_interrupt` of the verified kernel (`src/cpu/cpu_ipi.rs`), whose model
+/// effect is the environment event `kernel_k_sti_hlt`, is its only caller: the trap layer calls that right after a kernel
+/// step that left interrupts off (`cpu_halt_prepare` answered Ready, or `cpu_online_resume` answered StillOff), so every
+/// interrupt raised since that step is still pending here. Returns after the interrupt that ends the halt.
+#[unsafe(no_mangle)]
+pub extern "C" fn veriflat_sti_hlt() {
+    unsafe { asm!("sti", "hlt", options(nostack, preserves_flags)) };
 }
 
 /// Disables interrupts on this CPU. The verified kernel's own-CPU lock calls it right before each
@@ -292,7 +283,8 @@ pub extern "C" fn veriflat_disable_interrupts() {
 }
 
 /// Enables interrupts on this CPU. The verified kernel's own-CPU lock calls it after the release
-/// that ends a kernel step; the CPU then rests in Trap, Idle, or Off, all with interrupts on. Boot
+/// that ends a kernel step (not after the release of `exit_step_wunlock_own_cpu_interrupts_off`, which leaves them off for
+/// the `sti; hlt` that follows); the CPU then rests in Trap, Idle, or Off, with interrupts on. Boot
 /// also calls it before a CPU first enters its idle loop (CPU 0) or its Off wait (the APs).
 #[unsafe(no_mangle)]
 pub extern "C" fn veriflat_enable_interrupts() {

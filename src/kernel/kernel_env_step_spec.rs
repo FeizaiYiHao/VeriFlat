@@ -250,6 +250,7 @@ pub open spec fn kernel_k_trap_enter(pre: KernelK, post: KernelK, cpu_id: CpuId,
     &&& post == (KernelK { cpu_op: post.cpu_op, cpu_regs: post.cpu_regs, cpu_trap_frame: post.cpu_trap_frame, ..pre })
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::Trap)
     &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers()
+    &&& post.cpu_op.view().irq() == pre.cpu_op.view().irq()
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view().update(cpu_id as int, kernel_regs)
     &&& post.cpu_trap_frame.view().view().dom() == pre.cpu_trap_frame.view().view().dom()
     &&& post.cpu_trap_frame.view().view().remove(cpu_id) == pre.cpu_trap_frame.view().view().remove(cpu_id)
@@ -265,6 +266,7 @@ pub open spec fn kernel_k_trap_return(pre: KernelK, post: KernelK, cpu_id: CpuId
     &&& post == (KernelK { cpu_op: post.cpu_op, cpu_regs: post.cpu_regs, ..pre })
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::User)
     &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers()
+    &&& post.cpu_op.view().irq() == pre.cpu_op.view().irq()
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view().update(cpu_id as int, pre.cpu_trap_frame.view().view().spec_index(cpu_id).value())
 }
 
@@ -277,6 +279,7 @@ pub open spec fn kernel_k_trap_divert(pre: KernelK, post: KernelK, cpu_id: CpuId
     &&& post == (KernelK { cpu_op: post.cpu_op, ..pre })
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::Idle)
     &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers()
+    &&& post.cpu_op.view().irq() == pre.cpu_op.view().irq()
 }
 
 /// User code on cpu `cpu_id`, which runs in user mode, writes `regs` to the cpu's registers; nothing else changes.
@@ -326,6 +329,7 @@ pub open spec fn kernel_k_user_store_issued(pre: KernelK, post: KernelK, cpu_id:
     &&& post == (KernelK { cpu_op: post.cpu_op, ..pre })
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers().insert(cpu_id, pre.cpu_op.view().store_buffer(cpu_id).insert(store))
+    &&& post.cpu_op.view().irq() == pre.cpu_op.view().irq()
 }
 
 /// The store buffer of cpu `cpu_id` writes its pending user store `store` to memory; nothing else changes.
@@ -335,6 +339,7 @@ pub open spec fn kernel_k_user_store_committed(pre: KernelK, post: KernelK, cpu_
     &&& post == (KernelK { cpu_op: post.cpu_op, ..pre })
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers().insert(cpu_id, pre.cpu_op.view().store_buffer(cpu_id).remove(store))
+    &&& post.cpu_op.view().irq() == pre.cpu_op.view().irq()
 }
 
 /// The device at B/D/F `bdf` issues the DMA request `dma`: the remapping units translate it through the domain the context
@@ -353,6 +358,50 @@ pub open spec fn kernel_k_dma_issued(pre: KernelK, post: KernelK, bdf: PciBdf, d
     &&& post.iommu_tlb.context_cache() == pre.iommu_tlb.context_cache()
     &&& post.iommu_tlb.structure_caches() == pre.iommu_tlb.structure_caches()
     &&& post.iommu_tlb.pending_dma() == pre.iommu_tlb.pending_dma().insert(dma)
+}
+
+/// The local APIC timer of cpu `cpu_id` raises the timer vector: it joins the cpu's pending vectors; nothing else changes.
+/// The timer may do so at any time (its count and period are not modelled; in the `no-timer` build it never does).
+pub open spec fn kernel_k_timer_raised(pre: KernelK, post: KernelK, cpu_id: CpuId) -> bool {
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& post == (KernelK { cpu_op: post.cpu_op, ..pre })
+    &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
+    &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers()
+    &&& post.cpu_op.view().irq() == pre.cpu_op.view().irq().update(cpu_id as int, CpuIrqState {
+        pending: pre.cpu_op.view().irq()[cpu_id as int].pending.insert(IrqVector::Timer), ..pre.cpu_op.view().irq()[cpu_id as int]
+    })
+}
+
+/// Cpu `cpu_id`, with its interrupt flag set and outside user mode (an interrupt from user mode is first the trap entry,
+/// `kernel_k_trap_enter`), takes the pending vector `vector`: it leaves the pending vectors, the cpu is no longer halted,
+/// and its handler runs to its `iretq`; nothing else changes.
+pub open spec fn kernel_k_interrupt_taken(pre: KernelK, post: KernelK, cpu_id: CpuId, vector: IrqVector) -> bool {
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& pre.cpu_op.view().irq()[cpu_id as int].pending.contains(vector)
+    &&& pre.cpu_op.view().irq()[cpu_id as int].interrupts_on
+    &&& !(pre.cpu_op.view().view().spec_index(cpu_id as int) is User)
+    &&& post == (KernelK { cpu_op: post.cpu_op, ..pre })
+    &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
+    &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers()
+    &&& post.cpu_op.view().irq() == pre.cpu_op.view().irq().update(cpu_id as int, CpuIrqState {
+        pending: pre.cpu_op.view().irq()[cpu_id as int].pending.remove(vector), halted: false, ..pre.cpu_op.view().irq()[cpu_id as int]
+    })
+}
+
+/// Cpu `cpu_id`, Idle or Off with its interrupt flag clear, executes `sti; hlt` (`halt_until_interrupt`): the flag is set
+/// and, in the same event, the cpu halts if no vector is pending; with a vector pending it does not halt and takes that
+/// vector next. Nothing else changes.
+pub open spec fn kernel_k_sti_hlt(pre: KernelK, post: KernelK, cpu_id: CpuId) -> bool {
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& pre.cpu_op.view().view().spec_index(cpu_id as int) is Idle || pre.cpu_op.view().view().spec_index(cpu_id as int) is Off
+    &&& !pre.cpu_op.view().irq()[cpu_id as int].interrupts_on
+    &&& !pre.cpu_op.view().irq()[cpu_id as int].halted
+    &&& post == (KernelK { cpu_op: post.cpu_op, ..pre })
+    &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
+    &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers()
+    &&& post.cpu_op.view().irq() == pre.cpu_op.view().irq().update(cpu_id as int, CpuIrqState {
+        interrupts_on: true, halted: pre.cpu_op.view().irq()[cpu_id as int].pending.is_empty(), ..pre.cpu_op.view().irq()[cpu_id as int]
+    })
 }
 
 /// The pending DMA request `dma` completes; nothing else changes.
@@ -471,6 +520,7 @@ pub proof fn kernel_k_trap_enter_implies_inv_preserved(pre: KernelK, post: Kerne
     assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
     assert(cpu_hw_cr3_pcid_wf(post.cpu_hw_cr3_pcid, post.cpu_arr, post.pcid_needflush, post.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
+    assert(cpu_interrupt_state_wf(post.cpu_op.view().view(), post.cpu_op.view().irq())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     assert(cpu_trap_frame_wf(post.cpu_trap_frame.view().view(), post.cpu_arr)) by {
         let a = pre.cpu_trap_frame.view().view();
@@ -489,6 +539,7 @@ pub proof fn kernel_k_trap_return_implies_inv_preserved(pre: KernelK, post: Kern
     assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
     assert(cpu_hw_cr3_pcid_wf(post.cpu_hw_cr3_pcid, post.cpu_arr, post.pcid_needflush, post.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
+    assert(cpu_interrupt_state_wf(post.cpu_op.view().view(), post.cpu_op.view().irq())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
 }
 
@@ -501,6 +552,7 @@ pub proof fn kernel_k_trap_divert_implies_inv_preserved(pre: KernelK, post: Kern
     assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
     assert(cpu_hw_cr3_pcid_wf(post.cpu_hw_cr3_pcid, post.cpu_arr, post.pcid_needflush, post.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
+    assert(cpu_interrupt_state_wf(post.cpu_op.view().view(), post.cpu_op.view().irq())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
 }
 
@@ -574,6 +626,39 @@ pub proof fn kernel_k_dma_completed_implies_inv_preserved(pre: KernelK, post: Ke
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_tlb_wf); };
     assert(iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp)) by { reveal(iommu_structure_cache_wf); };
     assert(pending_dma_covered_by_iotlb(post.iommu_tlb)) by { reveal(pending_dma_covered_by_iotlb); };
+}
+
+pub proof fn kernel_k_timer_raised_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId)
+    requires
+        pre.inv(),
+        kernel_k_timer_raised(pre, post, cpu_id),
+    ensures post.inv(),
+{
+    assert(cpu_interrupt_state_wf(post.cpu_op.view().view(), post.cpu_op.view().irq())) by { reveal(cpu_interrupt_state_wf); };
+    assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
+    assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
+}
+
+pub proof fn kernel_k_interrupt_taken_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId, vector: IrqVector)
+    requires
+        pre.inv(),
+        kernel_k_interrupt_taken(pre, post, cpu_id, vector),
+    ensures post.inv(),
+{
+    assert(cpu_interrupt_state_wf(post.cpu_op.view().view(), post.cpu_op.view().irq())) by { reveal(cpu_interrupt_state_wf); };
+    assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
+    assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
+}
+
+pub proof fn kernel_k_sti_hlt_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId)
+    requires
+        pre.inv(),
+        kernel_k_sti_hlt(pre, post, cpu_id),
+    ensures post.inv(),
+{
+    assert(cpu_interrupt_state_wf(post.cpu_op.view().view(), post.cpu_op.view().irq())) by { reveal(cpu_interrupt_state_wf); };
+    assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
+    assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
 }
 
 // Each environment event below happens while a thread is between two of its kernel sections. Its boundary lemma
@@ -836,5 +921,49 @@ pub proof fn kernel_k_dma_completed_implies_kernel_step_boundary_framing(pre: Ke
     assert(held_owner_rodata_unchanged(pre, post, lctx)) by { reveal(container_thread_wf); reveal(process_thread_wf); reveal(container_process_wf); reveal(container_owned_pages_wf); };
     reveal(cpu_op_wf); reveal(LockedArray::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);
     reveal(iommu_table_tlb_entries_present);
+}
+
+/// The timer raising its vector on any cpu stays within the step-boundary framing of a thread between its sections.
+pub proof fn kernel_k_timer_raised_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, lctx: LocalContext)
+    requires
+        pre.inv(),
+        kernel_k_timer_raised(pre, post, cpu_id),
+        typed_lock_maps_aligned(&pre, &lctx),
+    ensures kernel_step_boundary_framing(pre, post, lctx),
+{
+    assert(post.inv()) by { kernel_k_timer_raised_implies_inv_preserved(pre, post, cpu_id); };
+    held_kernel_objects_unchanged_reflexive(&pre, &lctx);
+    assert(held_owner_rodata_unchanged(pre, post, lctx)) by { reveal(container_thread_wf); reveal(process_thread_wf); reveal(container_process_wf); reveal(container_owned_pages_wf); };
+    reveal(cpu_op_wf); reveal(LockedArray::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);
+}
+
+/// A delivery on another cpu stays within the step-boundary framing of a thread between its sections.
+pub proof fn remote_kernel_k_interrupt_taken_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, vector: IrqVector, lctx: LocalContext)
+    requires
+        pre.inv(),
+        kernel_k_interrupt_taken(pre, post, cpu_id, vector),
+        typed_lock_maps_aligned(&pre, &lctx),
+        cpu_id != lctx.cpu_id(),
+    ensures kernel_step_boundary_framing(pre, post, lctx),
+{
+    assert(post.inv()) by { kernel_k_interrupt_taken_implies_inv_preserved(pre, post, cpu_id, vector); };
+    held_kernel_objects_unchanged_reflexive(&pre, &lctx);
+    assert(held_owner_rodata_unchanged(pre, post, lctx)) by { reveal(container_thread_wf); reveal(process_thread_wf); reveal(container_process_wf); reveal(container_owned_pages_wf); };
+    reveal(cpu_op_wf); reveal(LockedArray::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);
+}
+
+/// `sti; hlt` on another cpu stays within the step-boundary framing of a thread between its sections.
+pub proof fn remote_kernel_k_sti_hlt_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, lctx: LocalContext)
+    requires
+        pre.inv(),
+        kernel_k_sti_hlt(pre, post, cpu_id),
+        typed_lock_maps_aligned(&pre, &lctx),
+        cpu_id != lctx.cpu_id(),
+    ensures kernel_step_boundary_framing(pre, post, lctx),
+{
+    assert(post.inv()) by { kernel_k_sti_hlt_implies_inv_preserved(pre, post, cpu_id); };
+    held_kernel_objects_unchanged_reflexive(&pre, &lctx);
+    assert(held_owner_rodata_unchanged(pre, post, lctx)) by { reveal(container_thread_wf); reveal(process_thread_wf); reveal(container_process_wf); reveal(container_owned_pages_wf); };
+    reveal(cpu_op_wf); reveal(LockedArray::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);
 }
 }
