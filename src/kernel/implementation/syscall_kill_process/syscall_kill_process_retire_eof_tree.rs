@@ -79,6 +79,10 @@ pub(crate) proof fn kill_retire_eof_process_tree_wf(
         reveal(process_root_wf); reveal(process_children_parent_wf);
     };
     kill_retire_eof_process_tree_parent_links_wf(pre, post, root_process, process_tree_dom, parent_ptr, target);
+    assert(process_children_parent_wf(root_process, new_tree_dom, post.prc_mp)) by {
+        kill_retire_eof_tree_links(pre, root_process, process_tree_dom);
+        kill_retire_eof_process_tree_children_parent_wf(pre, post, root_process, process_tree_dom, parent_ptr, target);
+    };
     assert(process_subtree_set_wf(root_process, new_tree_dom, post.prc_mp)) by { reveal(process_subtree_set_wf); };
     assert(process_uppertree_seq_wf(root_process, new_tree_dom, post.prc_mp)) by { reveal(process_uppertree_seq_wf); };
 }
@@ -197,8 +201,8 @@ proof fn kill_retire_eof_target_no_descendant(pre: KernelK, root_process: RwLock
     kill_retire_eof_target_descendant_child(pre, root_process, process_tree_dom, target);
 }
 
-/// Parent-link part of `kill_retire_eof_process_tree_wf`: the remaining tree keeps its root, parent/child links,
-/// child-list nodes, and parent depths.
+/// Parent-link part of `kill_retire_eof_process_tree_wf`: the remaining tree keeps its root, child-list nodes, and the
+/// parents at the end of the upper-tree sequences.
 pub(crate) proof fn kill_retire_eof_process_tree_parent_links_wf(
     pre: KernelK, post: KernelK, root_process: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, parent_ptr: RwLockProcessPtr, target: RwLockProcessPtr,
 )
@@ -225,7 +229,6 @@ pub(crate) proof fn kill_retire_eof_process_tree_parent_links_wf(
         post.prc_mp.spec_index(parent_ptr).view().children.map() == pre.prc_mp.spec_index(parent_ptr).view().children.map().remove(pre.prc_mp.spec_index(target).view().parent_linkedlist_node.addr()),
     ensures
         process_root_wf(root_process, process_tree_dom.remove(target), post.prc_mp),
-        process_children_parent_wf(root_process, process_tree_dom.remove(target), post.prc_mp),
         process_linkedlist_wf(root_process, process_tree_dom.remove(target), post.prc_mp),
         process_uppertree_seq_parent_wf(root_process, process_tree_dom.remove(target), post.prc_mp),
 {
@@ -239,11 +242,78 @@ pub(crate) proof fn kill_retire_eof_process_tree_parent_links_wf(
         reveal(process_linkedlist_wf);
     };
     assert(process_root_wf(root_process, new_tree_dom, post.prc_mp)) by { reveal(process_root_wf); };
-    assert(process_children_parent_wf(root_process, new_tree_dom, post.prc_mp)) by { reveal(process_children_parent_wf); no_duplicates_implies_remove_value_removes_only_that_value::<RwLockProcessPtr>(); };
     assert(process_linkedlist_wf(root_process, new_tree_dom, post.prc_mp)) by {
         reveal(process_root_wf); reveal(process_linkedlist_wf); reveal(process_children_parent_wf); no_duplicates_implies_remove_value_removes_only_that_value::<RwLockProcessPtr>();
     };
     assert(process_uppertree_seq_parent_wf(root_process, new_tree_dom, post.prc_mp)) by { reveal(process_uppertree_seq_parent_wf); };
+}
+
+/// The child and parent links of the tree before the retirement, as `kill_retire_eof_process_tree_children_parent_wf` takes
+/// them: the parent links triggered on the member's parent field.
+proof fn kill_retire_eof_tree_links(pre: KernelK, root_process: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>)
+    requires process_children_parent_wf(root_process, process_tree_dom, pre.prc_mp),
+    ensures
+        forall|p: RwLockProcessPtr, child: RwLockProcessPtr|
+            #![trigger pre.prc_mp.spec_index(p).view().children.view().contains(child)]
+            process_tree_dom.contains(p) && pre.prc_mp.spec_index(p).view().children.view().contains(child) ==> {
+                &&& process_tree_dom.contains(child)
+                &&& pre.prc_mp.spec_index(child).view_rodata().view().parent->Some_0 == p
+                &&& pre.prc_mp.spec_index(child).view_rodata().view().depth == pre.prc_mp.spec_index(p).view_rodata().view().depth + 1
+            },
+        forall|p: RwLockProcessPtr|
+            #![trigger pre.prc_mp.spec_index(p).view_rodata().view().parent]
+            process_tree_dom.contains(p) && pre.prc_mp.spec_index(p).view_rodata().view().parent is Some ==> {
+                &&& process_tree_dom.contains(pre.prc_mp.spec_index(p).view_rodata().view().parent->Some_0)
+                &&& pre.prc_mp.spec_index(pre.prc_mp.spec_index(p).view_rodata().view().parent->Some_0).view().children.view().contains(p)
+            },
+{ reveal(process_children_parent_wf); }
+
+/// Children-parent part of `kill_retire_eof_process_tree_wf`: in the remaining tree every child names its parent one level
+/// up and every parent lists its child. The tree's links come in unfolded, the parent links triggered on the member's
+/// parent field: the invariant's member trigger feeds itself along the parent chain (`contains(p)` yields
+/// `contains(parent)`), which ran past 30M in some orders when this goal was proved with the tree invariant revealed.
+pub(crate) proof fn kill_retire_eof_process_tree_children_parent_wf(
+    pre: KernelK, post: KernelK, root_process: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, parent_ptr: RwLockProcessPtr, target: RwLockProcessPtr,
+)
+    requires
+        process_tree_fields_wf(pre.prc_mp),
+        process_root_wf(root_process, process_tree_dom, pre.prc_mp),
+        forall|p: RwLockProcessPtr, child: RwLockProcessPtr|
+            #![trigger pre.prc_mp.spec_index(p).view().children.view().contains(child)]
+            process_tree_dom.contains(p) && pre.prc_mp.spec_index(p).view().children.view().contains(child) ==> {
+                &&& process_tree_dom.contains(child)
+                &&& pre.prc_mp.spec_index(child).view_rodata().view().parent->Some_0 == p
+                &&& pre.prc_mp.spec_index(child).view_rodata().view().depth == pre.prc_mp.spec_index(p).view_rodata().view().depth + 1
+            },
+        forall|p: RwLockProcessPtr|
+            #![trigger pre.prc_mp.spec_index(p).view_rodata().view().parent]
+            process_tree_dom.contains(p) && pre.prc_mp.spec_index(p).view_rodata().view().parent is Some ==> {
+                &&& process_tree_dom.contains(pre.prc_mp.spec_index(p).view_rodata().view().parent->Some_0)
+                &&& pre.prc_mp.spec_index(pre.prc_mp.spec_index(p).view_rodata().view().parent->Some_0).view().children.view().contains(p)
+            },
+        process_tree_dom.contains(target),
+        pre.prc_mp.spec_index(target).view_rodata().view().parent == Some(parent_ptr),
+        pre.prc_mp.spec_index(target).view().children.view().len() == 0,
+        post.prc_mp.dom() == pre.prc_mp.dom().remove(target),
+        forall|p_ptr: RwLockProcessPtr|
+            #![trigger post.prc_mp.spec_index(p_ptr)]
+            post.prc_mp.dom().contains(p_ptr) ==> {
+                &&& post.prc_mp.spec_index(p_ptr).view_rodata() == pre.prc_mp.spec_index(p_ptr).view_rodata()
+                &&& post.prc_mp.spec_index(p_ptr).view().parent_linkedlist_node == pre.prc_mp.spec_index(p_ptr).view().parent_linkedlist_node
+                &&& post.prc_mp.spec_index(p_ptr).view().uppertree_seq == pre.prc_mp.spec_index(p_ptr).view().uppertree_seq
+                &&& p_ptr != parent_ptr ==> post.prc_mp.spec_index(p_ptr).view().children == pre.prc_mp.spec_index(p_ptr).view().children
+                &&& pre.prc_mp.spec_index(target).view().uppertree_seq.view().to_set().contains(p_ptr)
+                    ==> post.prc_mp.spec_index(p_ptr).view_ghost().subtree_set.view() == pre.prc_mp.spec_index(p_ptr).view_ghost().subtree_set.view().remove(target)
+                &&& !pre.prc_mp.spec_index(target).view().uppertree_seq.view().to_set().contains(p_ptr)
+                    ==> post.prc_mp.spec_index(p_ptr).view_ghost().subtree_set == pre.prc_mp.spec_index(p_ptr).view_ghost().subtree_set
+            },
+        post.prc_mp.spec_index(parent_ptr).view().children.view() == pre.prc_mp.spec_index(parent_ptr).view().children.view().remove_value(target),
+    ensures process_children_parent_wf(root_process, process_tree_dom.remove(target), post.prc_mp),
+{
+    assert(process_tree_dom.subset_of(pre.prc_mp.dom())) by { reveal(process_root_wf); };
+    assert(process_children_parent_wf(root_process, process_tree_dom.remove(target), post.prc_mp)) by {
+        reveal(process_children_parent_wf); no_duplicates_implies_remove_value_removes_only_that_value::<RwLockProcessPtr>();
+    };
 }
 
 /// Container-level form of `kill_retire_eof_process_tree_wf`: `ctn_ptr`, the owner of the retired leaf

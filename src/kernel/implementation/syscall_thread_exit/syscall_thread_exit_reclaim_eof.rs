@@ -137,6 +137,20 @@ proof fn thread_exit_detach_process_functions_eof_memory(pre: KernelK, post: Ker
     assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); };
     assert(iommu_table_pages_wf(post.it_mp, post.pg_arr)) by { reveal(iommu_table_pages_wf); };
     assert(process_iommu_table_wf(post.prc_mp, post.it_mp)) by { reveal(process_iommu_table_wf); };
+    thread_exit_detach_process_functions_eof_process_tables(pre, post, pagetable, iommu_table);
+}
+
+/// Detaching the IOMMU table `iommu_table` keeps the emptied tables of every process and the owner of every page of its tables.
+proof fn thread_exit_detach_process_functions_eof_process_tables(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, iommu_table: RwLockPageTableRoot)
+    requires
+        pre.inv(),
+        thread_exit_detach_process_functions_eof_transition_framing(pre, post, pagetable, iommu_table),
+        pre.it_mp.dom().contains(iommu_table),
+    ensures
+        process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr),
+        process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr),
+{
+    reveal(thread_exit_detach_process_functions_eof_transition_framing);
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_iommu_table_wf); };
     assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { reveal(process_object_pages_owner_wf); reveal(iommu_table_pages_wf); };
 }

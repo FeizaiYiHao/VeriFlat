@@ -28,6 +28,21 @@ pub open spec fn claim_pcid_eof_transition_framing(pre: KernelK, post: KernelK, 
     &&& post.thrd_mp.spec_index(thrd_ptr).killer_info() == pre.thrd_mp.spec_index(thrd_ptr).killer_info()
 }
 
+/// `claim_pcid` takes `pcid` off the free stack of allocator `pcid_allc_ptr` and records its reservation there; every allocator keeps
+/// its other free PCIDs and reservations.
+proof fn claim_pcid_eof_other_allocator_entries_kept(pre: KernelK, post: KernelK, pcid_allc_ptr: RwLockPcidAllocatorPtr, thrd_ptr: RwLockThreadPtr, pcid: Pcid)
+    requires claim_pcid_eof_transition_framing(pre, post, pcid_allc_ptr, thrd_ptr, pcid),
+    ensures
+        forall|pa: RwLockPcidAllocatorPtr, p: Pcid| #![trigger post.pcid_allc_mp.spec_index(pa).view_ghost().reserved.dom().contains(p)]
+            pre.pcid_allc_mp.dom().contains(pa) ==> (post.pcid_allc_mp.spec_index(pa).view_ghost().reserved.dom().contains(p)
+                <==> pre.pcid_allc_mp.spec_index(pa).view_ghost().reserved.dom().contains(p) || (pa == pcid_allc_ptr && p == pcid)),
+        forall|pa: RwLockPcidAllocatorPtr, p: Pcid| #![trigger post.pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(p)]
+            pre.pcid_allc_mp.dom().contains(pa) ==> (post.pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(p)
+                <==> pre.pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(p) && !(pa == pcid_allc_ptr && p == pcid)),
+{
+    reveal(claim_pcid_eof_transition_framing);
+}
+
 /// Closes `inv()` after `claim_pcid` from the entry invariants and its transition summary.
 pub(super) proof fn claim_pcid_eof_inv(pre: KernelK, post: KernelK, pcid_allc_ptr: RwLockPcidAllocatorPtr, thrd_ptr: RwLockThreadPtr, pcid: Pcid)
     requires
@@ -65,10 +80,13 @@ pub(super) proof fn claim_pcid_eof_inv(pre: KernelK, post: KernelK, pcid_allc_pt
         assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
         assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
         pcid_free_stack_wf_at(pre.pcid_allc_mp, pre.pcid_counters_mp, pcid_allc_ptr, pcid);
-        assert(pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_free_stack_wf); reveal(pcid_allocator_pcid_counters_wf); };
+        assert(pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by {
+            claim_pcid_eof_other_allocator_entries_kept(pre, post, pcid_allc_ptr, thrd_ptr, pcid); reveal(pcid_free_stack_wf); reveal(pcid_allocator_pcid_counters_wf);
+        };
         assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by { reveal(process_pcid_counter_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by {
-            container_pcid_allocator_wf_container_at(pre.ctn_mp, pre.pcid_allc_mp, pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn); reveal(thread_pcid_counter_reservation_wf);
+            container_pcid_allocator_wf_container_at(pre.ctn_mp, pre.pcid_allc_mp, pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn);
+            claim_pcid_eof_other_allocator_entries_kept(pre, post, pcid_allc_ptr, thrd_ptr, pcid); reveal(thread_pcid_counter_reservation_wf);
         };
     };
 }

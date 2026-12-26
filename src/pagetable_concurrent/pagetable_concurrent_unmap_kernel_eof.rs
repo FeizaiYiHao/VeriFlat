@@ -232,7 +232,8 @@ impl WholePageTable {
         Self::clear_nonempty_4k_leaf_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l2i, target_l1i);
     }
 
-    /// EOF closure of `clear_nonempty_4k_leaf`: the leaves that read no 4K walk, and the unchanged page closure.
+    /// EOF closure of `clear_nonempty_4k_leaf`: the leaves that read no 4K walk, and the unchanged page closure. Revealing `wf_l2` with `wf_mapping_2m`
+    /// instantiates the L2 entries the 2M walk reads in every solver order.
     proof fn clear_nonempty_4k_leaf_eof_frame(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l1i: L1Index)
         requires
             pre.wf(),
@@ -257,7 +258,7 @@ impl WholePageTable {
         assert(post.wf_l2()) by { reveal(WholePageTable::wf_l2); };
         assert(post.wf_l1()) by { reveal(WholePageTable::wf_l1); };
         assert(post.disjoint_l2()) by { reveal(WholePageTable::disjoint_l2); };
-        assert(post.wf_mapping_2m()) by { reveal(WholePageTable::wf_mapping_2m); };
+        assert(post.wf_mapping_2m()) by { reveal(WholePageTable::wf_mapping_2m); reveal(WholePageTable::wf_l2); };
         assert(post.user_only()) by { reveal(WholePageTable::user_only); };
         assert(post.rwx_upper_level_entries()) by { reveal(WholePageTable::rwx_upper_level_entries); };
         assert(post.table_pages_wf()) by { reveal(WholePageTable::table_pages_wf); };

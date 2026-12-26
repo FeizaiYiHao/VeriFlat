@@ -171,6 +171,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_thread_staged_pa
 {
     hide(Seq::contains); reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions);
     page_index_valid_implies_page_ptr_valid(); page_index_roundtrip();
+    thread_staged_2m_pages_wf_at(pre.thrd_mp, pre.pg_arr, current_thrd_ptr, container_page); thread_staged_2m_pages_wf_at(pre.thrd_mp, pre.pg_arr, current_thrd_ptr, pcid_allocator_page);
     assert(!new_container_moved_pages(
         container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page,
     ).contains(page_index2page_ptr(pg_idx))) by {

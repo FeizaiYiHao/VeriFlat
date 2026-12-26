@@ -152,6 +152,7 @@ impl IommuRootTable {
             forall|bus: usize, device: usize, function: usize| #![trigger ret.spec_index_iommu_root(bus, device, function)] pci_bdf_valid(bus, device, function) ==> ret.spec_index_iommu_root(bus, device, function) is None,
             forall|bus: usize, device: usize, function: usize| #![trigger ret.spec_index_owner(bus, device, function)] pci_bdf_valid(bus, device, function) ==> ret.spec_index_owner(bus, device, function) is None,
     {
+        assert(PCI_DEVFN_COUNT == 256 && PCI_FUNCTION_COUNT == 8 && PCI_BDF_COUNT == 65536) by (compute);
         let mut root_entries: Array<VtdLegacyEntry, PCI_BUS_COUNT> = Array::new_with_init_value(VtdLegacyEntry::disabled());
         let mut bus = 0;
         while bus < PCI_BUS_COUNT
@@ -539,6 +540,7 @@ impl IommuRootTable {
                 &&& final(self).spec_index_iommu_did(b, d, f) == if (b, d, f) == (bus, device, function) { Some(did) } else { old(self).spec_index_iommu_did(b, d, f) }
             },
     {
+        assert(PCI_DEVFN_COUNT == 256 && PCI_FUNCTION_COUNT == 8 && PCI_BDF_COUNT == 65536) by (compute);
         proof { reveal(IommuRootTable::wf); }
         assert({
             &&& (root | 1) & 1 == 1
@@ -650,6 +652,7 @@ impl IommuRootTable {
             decreases PCI_FUNCTIONS_PER_PROCESS - i,
         {
             broadcast use PciFunctionArray::wf_function_at, PciFunctionArray::wf_entry_at;
+            assert(PCI_DEVFN_COUNT == 256 && PCI_FUNCTION_COUNT == 8 && PCI_BDF_COUNT == 65536) by (compute);
             let entry = pci.entry(i);
             if entry.used {
                 let (bus, device, function) = entry.bdf;

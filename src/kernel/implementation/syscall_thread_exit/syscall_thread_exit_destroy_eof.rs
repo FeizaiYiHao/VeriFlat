@@ -286,6 +286,21 @@ proof fn thread_exit_destroy_eof_allocator_quota_wf(
     assert(container_allocator_quota_sum_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp)) by { reveal(container_allocator_quota_sum_1g_wf); };
 }
 
+/// `thread_exit` keeps every free stack but at the exiting process's PCID in its container's allocator.
+proof fn thread_exit_destroy_eof_other_free_stacks_kept(
+    pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
+    owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, root: bool, proc_node_addr: usize, cache_node_addr: usize,
+)
+    requires thread_exit_destroy_eof_transition_framing(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr),
+    ensures
+        forall|pa: RwLockPcidAllocatorPtr, p: Pcid| #![trigger post.pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(p)]
+            pre.pcid_allc_mp.dom().contains(pa) && !(pa == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr && p == pre.prc_mp.spec_index(prc_ptr).view().pcid)
+                ==> post.pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(p) == pre.pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(p),
+{
+    reveal(thread_exit_destroy_eof_transition_framing);
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+}
+
 proof fn thread_exit_destroy_eof_process_relations(
     pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, root: bool, proc_node_addr: usize, cache_node_addr: usize,
@@ -366,7 +381,10 @@ proof fn thread_exit_destroy_eof_process_relations(
     assert(container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp)) by { container_cpu_offline_flags_wf_preserved_for_flags_owner_eq(pre.ctn_mp, post.ctn_mp, pre.cpu_offline_mp, post.cpu_offline_mp); };
     assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
     assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
-    assert(pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_free_stack_wf); reveal(pcid_allocator_pcid_counters_wf); broadcast use vstd::seq_lib::lemma_seq_contains_after_push; };
+    assert(pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by {
+        thread_exit_destroy_eof_other_free_stacks_kept(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr);
+        reveal(pcid_free_stack_wf); reveal(pcid_allocator_pcid_counters_wf); broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+    };
     assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by {
         reveal(process_pcid_counter_wf); reveal(process_objects_wf);
         if post.prc_mp.spec_index(prc_ptr).view().zombie {

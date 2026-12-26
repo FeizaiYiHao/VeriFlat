@@ -40,6 +40,7 @@ pub proof fn iommu_tlb_subset_of_cacheable_implies_iommu_tlb_subset_of_cacheable
 {
     let did_bdf = pci_bdf_of_did(did);
     let root_table = krnl.irt.view();
+    assert(pci_bdf_valid(pci_bdf_of_did(did).0, pci_bdf_of_did(did).1, pci_bdf_of_did(did).2)) by (nonlinear_arith) requires vtd_domain_id_valid(did);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(krnl); root_table.to_u_eq_owners_and_attached();
     if root_table.spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(did) {
         let owner = root_table.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2)->Some_0;

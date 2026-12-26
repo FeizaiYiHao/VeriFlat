@@ -92,6 +92,104 @@ proof fn install_staged_4k_iommu_table_page_eof_subsystems_inv(
     };
 }
 
+proof fn install_staged_4k_iommu_table_page_eof_process_iommu_table(
+    pre: KernelK, post: KernelK, level: MissingPageTableLevel, pg_ptr: PagePtr, quota_thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
+    iommu_table_ptr: RwLockPageTableRoot,
+)
+    requires
+        pre.inv(),
+        install_staged_4k_iommu_table_page_eof_transition_framing(pre, post, level, pg_ptr, quota_thrd_ptr, iommu_table_ptr),
+        page_ptr_valid(pg_ptr),
+        pre.thrd_mp.dom().contains(quota_thrd_ptr),
+        pre.prc_mp.dom().contains(prc_ptr),
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view().it_ptr == Some(iommu_table_ptr),
+        pre.it_mp.dom().contains(iommu_table_ptr),
+        !pre.it_mp.spec_index(iommu_table_ptr).view().page_closure().contains(pg_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: quota_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        post.subsystems_inv(),
+    ensures process_iommu_table_wf(post.prc_mp, post.it_mp),
+{
+    reveal(install_staged_4k_iommu_table_page_eof_transition_framing);
+    assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
+    assert(process_iommu_table_wf(post.prc_mp, post.it_mp)) by { reveal(process_iommu_table_wf); };
+}
+
+proof fn install_staged_4k_iommu_table_page_eof_emptied_tables(
+    pre: KernelK, post: KernelK, level: MissingPageTableLevel, pg_ptr: PagePtr, quota_thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
+    iommu_table_ptr: RwLockPageTableRoot,
+)
+    requires
+        pre.inv(),
+        install_staged_4k_iommu_table_page_eof_transition_framing(pre, post, level, pg_ptr, quota_thrd_ptr, iommu_table_ptr),
+        page_ptr_valid(pg_ptr),
+        pre.thrd_mp.dom().contains(quota_thrd_ptr),
+        pre.prc_mp.dom().contains(prc_ptr),
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view().it_ptr == Some(iommu_table_ptr),
+        pre.it_mp.dom().contains(iommu_table_ptr),
+        !pre.it_mp.spec_index(iommu_table_ptr).view().page_closure().contains(pg_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: quota_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        post.subsystems_inv(),
+    ensures process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr),
+{
+    reveal(install_staged_4k_iommu_table_page_eof_transition_framing);
+    assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
+    assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
+        reveal(process_emptied_tables_wf); reveal(process_iommu_table_wf);
+    };
+}
+
+proof fn install_staged_4k_iommu_table_page_eof_page_iommu_mappings(
+    pre: KernelK, post: KernelK, level: MissingPageTableLevel, pg_ptr: PagePtr, quota_thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
+    iommu_table_ptr: RwLockPageTableRoot,
+)
+    requires
+        pre.inv(),
+        install_staged_4k_iommu_table_page_eof_transition_framing(pre, post, level, pg_ptr, quota_thrd_ptr, iommu_table_ptr),
+        page_ptr_valid(pg_ptr),
+        pre.thrd_mp.dom().contains(quota_thrd_ptr),
+        pre.prc_mp.dom().contains(prc_ptr),
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view().it_ptr == Some(iommu_table_ptr),
+        pre.it_mp.dom().contains(iommu_table_ptr),
+        !pre.it_mp.spec_index(iommu_table_ptr).view().page_closure().contains(pg_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: quota_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        post.subsystems_inv(),
+    ensures page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
+{
+    reveal(install_staged_4k_iommu_table_page_eof_transition_framing);
+    assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
+    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); };
+}
+
+proof fn install_staged_4k_iommu_table_page_eof_object_pages_owner(
+    pre: KernelK, post: KernelK, level: MissingPageTableLevel, pg_ptr: PagePtr, quota_thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
+    iommu_table_ptr: RwLockPageTableRoot,
+)
+    requires
+        pre.inv(),
+        install_staged_4k_iommu_table_page_eof_transition_framing(pre, post, level, pg_ptr, quota_thrd_ptr, iommu_table_ptr),
+        page_ptr_valid(pg_ptr),
+        pre.thrd_mp.dom().contains(quota_thrd_ptr),
+        pre.prc_mp.dom().contains(prc_ptr),
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view().it_ptr == Some(iommu_table_ptr),
+        pre.it_mp.dom().contains(iommu_table_ptr),
+        !pre.it_mp.spec_index(iommu_table_ptr).view().page_closure().contains(pg_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: quota_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        post.subsystems_inv(),
+    ensures process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr),
+{
+    reveal(install_staged_4k_iommu_table_page_eof_transition_framing);
+    assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
+    assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { reveal(process_object_pages_owner_wf); reveal(process_iommu_table_wf); reveal(iommu_table_pages_wf); };
+}
+
 proof fn install_staged_4k_iommu_table_page_eof_iommu_table_pages(
     pre: KernelK, post: KernelK, level: MissingPageTableLevel, pg_ptr: PagePtr, quota_thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
     iommu_table_ptr: RwLockPageTableRoot,
@@ -109,21 +207,10 @@ proof fn install_staged_4k_iommu_table_page_eof_iommu_table_pages(
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: quota_thrd_ptr }),
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         post.subsystems_inv(),
-    ensures
-        process_iommu_table_wf(post.prc_mp, post.it_mp),
-        process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr),
-        page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
-        process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr),
-        iommu_table_pages_wf(post.it_mp, post.pg_arr),
+    ensures iommu_table_pages_wf(post.it_mp, post.pg_arr),
 {
     reveal(install_staged_4k_iommu_table_page_eof_transition_framing);
     assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
-    assert(process_iommu_table_wf(post.prc_mp, post.it_mp)) by { reveal(process_iommu_table_wf); };
-    assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
-        reveal(process_emptied_tables_wf); reveal(process_iommu_table_wf);
-    };
-    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); };
-    assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { reveal(process_object_pages_owner_wf); reveal(process_iommu_table_wf); reveal(iommu_table_pages_wf); };
     assert(iommu_table_pages_wf(post.it_mp, post.pg_arr)) by { reveal(iommu_table_pages_wf); page_ptr_roundtrip(); };
 }
 
@@ -238,6 +325,10 @@ pub(super) proof fn install_staged_4k_iommu_table_page_eof(
     ensures post.inv(),
 {
     install_staged_4k_iommu_table_page_eof_subsystems_inv(pre, post, level, pg_ptr, quota_thrd_ptr, iommu_table_ptr);
+    install_staged_4k_iommu_table_page_eof_process_iommu_table(pre, post, level, pg_ptr, quota_thrd_ptr, prc_ptr, ctn_ptr, iommu_table_ptr);
+    install_staged_4k_iommu_table_page_eof_emptied_tables(pre, post, level, pg_ptr, quota_thrd_ptr, prc_ptr, ctn_ptr, iommu_table_ptr);
+    install_staged_4k_iommu_table_page_eof_page_iommu_mappings(pre, post, level, pg_ptr, quota_thrd_ptr, prc_ptr, ctn_ptr, iommu_table_ptr);
+    install_staged_4k_iommu_table_page_eof_object_pages_owner(pre, post, level, pg_ptr, quota_thrd_ptr, prc_ptr, ctn_ptr, iommu_table_ptr);
     install_staged_4k_iommu_table_page_eof_iommu_table_pages(pre, post, level, pg_ptr, quota_thrd_ptr, prc_ptr, ctn_ptr, iommu_table_ptr);
     install_staged_4k_iommu_table_page_eof_memory_management_inv(pre, post, level, pg_ptr, quota_thrd_ptr, ctn_ptr, iommu_table_ptr);
     install_staged_4k_iommu_table_page_eof_process_management_inv(pre, post, level, pg_ptr, quota_thrd_ptr, iommu_table_ptr);
