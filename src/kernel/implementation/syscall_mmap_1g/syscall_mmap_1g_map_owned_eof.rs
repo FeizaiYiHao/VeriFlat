@@ -417,10 +417,10 @@ proof fn map_owned_1g_page_eof_iommu_mappings(pre: KernelK, post: KernelK, pg_pt
         post.thrd_mp.spec_index(thrd_ptr).inv(),
         post.thrd_mp.spec_index(thrd_ptr).locking_thread() is Write,
         page_array_wf(post.pg_arr),
-    ensures page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
+    ensures page_mappings_iommu_table_wf(post.it_mp, post.pg_arr), container_process_page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
 {
     reveal(map_owned_1g_page_eof_transition_framing);
-    page_array_wf_at(pre.pg_arr, page_ptr2page_index(pg_ptr)); reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf);
+    page_array_wf_at(pre.pg_arr, page_ptr2page_index(pg_ptr)); reveal(page_mappings_iommu_table_wf); reveal(container_process_page_iommu_table_wf); reveal(iommu_table_objects_wf);
 }
 
 /// The leaf lands in the thread's own process table, which stays its process's live table, so the process, emptied-table,
