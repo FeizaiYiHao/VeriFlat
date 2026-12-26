@@ -169,17 +169,9 @@ proof fn publish_staged_container_root_eof_window_holders(
             allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
             allocator_quota_4k, process_quota_4k,
         ),
-        publish_staged_container_root_eof_preconditions(
-            pre, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-            allocator_quota_4k, process_quota_4k,
-        ),
-        post.pt_mp.perms_wf(),
-        post.pt_mp.dom().contains(pagetable_page),
-        post.pt_mp.spec_index(pagetable_page).inv(),
     ensures pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
 {
-    reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions);
+    reveal(publish_staged_container_root_eof_transition_framing);
     assert(pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view())) by {
         publish_staged_container_root_eof_window_locks_kept(
             pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
