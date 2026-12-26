@@ -97,7 +97,7 @@ pub open spec fn process_root_wf(root_prc_ptr: RwLockProcessPtr, process_tree_do
                 &&& !prc_mp.spec_index(p).view().parent_linkedlist_node.is_init()
             }
     &&& forall|p: RwLockProcessPtr|
-        #![trigger process_tree_dom.contains(p)]
+        #![trigger prc_mp.spec_index(p).view_rodata().view().parent]
         process_tree_dom.contains(p)
             && p != root_prc_ptr
             ==>
@@ -142,7 +142,7 @@ pub open spec fn process_children_parent_wf(root_prc_ptr: RwLockProcessPtr, proc
             }
     // Member -> parent.
     &&& forall|p: RwLockProcessPtr|
-        #![trigger process_tree_dom.contains(p)]
+        #![trigger prc_mp.spec_index(p).view_rodata().view().parent]
         process_tree_dom.contains(p)
             && prc_mp.spec_index(p).view_rodata().view().parent is Some
             ==> {
@@ -189,7 +189,7 @@ pub proof fn process_children_parent_wf_implies_children_in_tree(root_prc_ptr: R
 #[verifier::opaque]
 pub open spec fn process_linkedlist_wf(root_prc_ptr: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, prc_mp: ProcessLockedMap) -> bool {
     forall|p: RwLockProcessPtr|
-        #![trigger process_tree_dom.contains(p)]
+        #![trigger prc_mp.spec_index(p).view_rodata().view().parent]
         process_tree_dom.contains(p)
             && p != root_prc_ptr
             ==> {
@@ -214,7 +214,7 @@ pub proof fn process_linkedlist_wf_at(root_prc_ptr: RwLockProcessPtr, process_tr
 #[verifier::opaque]
 pub open spec fn process_uppertree_seq_parent_wf(root_prc_ptr: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, prc_mp: ProcessLockedMap) -> bool {
     forall|p: RwLockProcessPtr|
-        #![trigger process_tree_dom.contains(p)]
+        #![trigger prc_mp.spec_index(p).view_rodata().view().parent]
         process_tree_dom.contains(p)
             && p != root_prc_ptr
             ==>
