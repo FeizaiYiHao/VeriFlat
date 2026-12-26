@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 use veriflat_syscall_new_thread::syscall_new_thread::syscall_new_thread_spec::*;
+use crate::ni_thread_exit::{thread_exit_holders_shrunk_implies_isolated_preserved, endpoint_holders_kept_implies_endpoint_iso_preserved,
+    endpoint_gains_threads_of_holder_domain_implies_endpoint_iso_preserved};
 
 verus! {
 /// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
@@ -79,8 +81,8 @@ pub proof fn new_thread_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: C
     ensures isolated(new_u, a, b),
 {
     reveal(new_thread_enter_step_pre); reveal(new_thread_enter_step);
-    process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
-    memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+    assert(new_u.thrd_mp.dom() =~= old_u.thrd_mp.dom() && new_u.prc_mp.dom() =~= old_u.prc_mp.dom());
+    thread_exit_holders_shrunk_implies_isolated_preserved(old_u, new_u, a, b);
 }
 
 /// Finishing thread creation on a cpu of `a` adds a thread of `a` that holds only an endpoint the
@@ -176,6 +178,12 @@ pub proof fn new_thread_finish_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: 
     reveal(kernel_u_ipc_transit_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+    let thrd_ptr = old_u.cpu_arr[cpu_id as int].current_thrd->Some_0;
+    let thread = old_u.thrd_mp[thrd_ptr];
+    let ep_idx = thread.syscall_progress->Some_0->NewThread_edp_idx;
+    if ep_idx is Some && thread.edp_descriptors[ep_idx->Some_0 as int] is Some {
+        endpoint_gains_threads_of_holder_domain_implies_endpoint_iso_preserved(old_u, new_u, a, b, thread.edp_descriptors[ep_idx->Some_0 as int]->Some_0, thrd_ptr, ep_idx->Some_0);
+    } else { endpoint_holders_kept_implies_endpoint_iso_preserved(old_u, new_u, a, b); }
 }
 
 /// The thread creation result of a running cpu of `b` reads only the view of `b`.

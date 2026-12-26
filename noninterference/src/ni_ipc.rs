@@ -1,6 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
 use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_caller_pcid_spec::*, syscall_ipc_page_fault_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_spec::*};
+use crate::ni_thread_exit::endpoint_gains_threads_of_holder_domain_implies_endpoint_iso_preserved;
 
 verus! {
 /// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
@@ -572,6 +573,8 @@ pub proof fn ipc_reply_handoff_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: 
     reveal(kernel_u_ipc_reply_handoff_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+    let callee = old_u.cpu_arr[cpu_id as int].current_thrd->Some_0;
+    endpoint_gains_threads_of_holder_domain_implies_endpoint_iso_preserved(old_u, new_u, a, b, old_u.thrd_mp[callee].edp_descriptors[ep_idx as int]->Some_0, callee, ep_idx);
 }
 
 /// A reply that wakes the caller of a running thread of `a` touches only that thread, its caller, which shares its container,
