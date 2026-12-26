@@ -132,35 +132,17 @@ impl<const MAJOR: LockMajorId> LinkedList<usize, MAJOR> {
         broadcast use Seq::to_set_ensures;
         let mut ret = Self::new(None, None);
         proof { left.wf_implies_view_len_eq_len(); right.wf_implies_view_len_eq_len(); }
+        assert(Self::merge_sort_runs_eol_loop_framing(*old(left), *old(right), ret, *left, *right)) by {
+            assert_maps_equal!(ret.map().union_prefer_right(left.map()).union_prefer_right(right.map()), old(left).map().union_prefer_right(old(right).map()));
+            assert_sets_equal!(ret.dom().union(left.dom()).union(right.dom()), old(left).dom().union(old(right).dom()));
+            assert_sets_equal!(ret.view().to_set().union(left.view().to_set()).union(right.view().to_set()), old(left).view().to_set().union(old(right).view().to_set()));
+        };
         while left.length != 0 || right.length != 0
             invariant
                 left.wf(),
                 right.wf(),
                 ret.wf(),
-                Self::values_sorted(left.view()),
-                Self::values_sorted(right.view()),
-                Self::values_sorted(ret.view()),
-                ret.length + left.length + right.length == old(left).length + old(right).length <= usize::MAX,
-                left.view().len() == left.length,
-                right.view().len() == right.length,
-                ret.view().len() == ret.length,
-                ret.dom().disjoint(left.dom()),
-                ret.dom().disjoint(right.dom()),
-                left.dom().disjoint(right.dom()),
-                ret.view().to_set().disjoint(left.view().to_set()),
-                ret.view().to_set().disjoint(right.view().to_set()),
-                left.view().to_set().disjoint(right.view().to_set()),
-                ret.map().union_prefer_right(left.map()).union_prefer_right(right.map()) == old(left).map().union_prefer_right(old(right).map()),
-                ret.dom().union(left.dom()).union(right.dom()) == old(left).dom().union(old(right).dom()),
-                ret.map().dom() == ret.dom(),
-                left.map().dom() == left.dom(),
-                right.map().dom() == right.dom(),
-                ret.view().to_set().union(left.view().to_set()).union(right.view().to_set()) == old(left).view().to_set().union(old(right).view().to_set()),
-                forall|value: usize| #![trigger ret.view().contains(value)] #![trigger left.view().contains(value)] #![trigger right.view().contains(value)]
-                    #![trigger old(left).view().contains(value)] #![trigger old(right).view().contains(value)]
-                    (ret.view().contains(value) || left.view().contains(value) || right.view().contains(value)) == (old(left).view().contains(value) || old(right).view().contains(value)),
-                ret.length > 0 && left.length > 0 ==> ret.view().last() <= left.view().spec_index(0),
-                ret.length > 0 && right.length > 0 ==> ret.view().last() <= right.view().spec_index(0),
+                Self::merge_sort_runs_eol_loop_framing(*old(left), *old(right), ret, *left, *right),
             decreases left.length + right.length,
         {
             let take_left = if left.length == 0 { false }
@@ -168,26 +150,20 @@ impl<const MAJOR: LockMajorId> LinkedList<usize, MAJOR> {
                 else { left.peek_head().1 <= right.peek_head().1 };
             if take_left {
                 let ghost value = left.view().spec_index(0);
+                let ghost pre_ret = ret;
+                let ghost pre_left = *left;
                 assert(!ret.view().to_set().contains(value) && !ret.view().contains(value)) by { ret.view().to_set_ensures(); left.view().to_set_ensures(); }
                 let (addr, perm) = left.pop_head();
-                proof { ret.wf_map_at(addr); }
                 ret.push_tail(addr, perm);
+                proof { Self::merge_sort_runs_eol_left_step_implies_loop_framing(*old(left), *old(right), pre_ret, pre_left, *right, ret, *left, addr); }
             } else {
                 let ghost value = right.view().spec_index(0);
+                let ghost pre_ret = ret;
+                let ghost pre_right = *right;
                 assert(!ret.view().to_set().contains(value) && !ret.view().contains(value)) by { ret.view().to_set_ensures(); right.view().to_set_ensures(); }
                 let (addr, perm) = right.pop_head();
-                proof { ret.wf_map_at(addr); left.wf_map_at(addr); }
                 ret.push_tail(addr, perm);
-            }
-            proof {
-                assert_maps_equal!(ret.map().union_prefer_right(left.map()).union_prefer_right(right.map()),
-                    old(left).map().union_prefer_right(old(right).map()));
-                ret.wf_implies_view_len_eq_len(); left.wf_implies_view_len_eq_len(); right.wf_implies_view_len_eq_len();
-                seq_push_implies_contains::<usize>(); seq_skip_one_implies_contains_and_index_shift::<usize>();
-            }
-            assert(ret.view().to_set().union(left.view().to_set()).union(right.view().to_set()) == old(left).view().to_set().union(old(right).view().to_set())) by {
-                seq_push_implies_contains::<usize>(); seq_skip_one_implies_contains_and_index_shift::<usize>();
-                assert_sets_equal!(ret.view().to_set().union(left.view().to_set()).union(right.view().to_set()), old(left).view().to_set().union(old(right).view().to_set()));
+                proof { Self::merge_sort_runs_eol_right_step_implies_loop_framing(*old(left), *old(right), pre_ret, *left, pre_right, ret, *right, addr); }
             }
         }
         proof { left.wf_implies_view_len_eq_len(); right.wf_implies_view_len_eq_len(); }

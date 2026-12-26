@@ -111,9 +111,10 @@
   U step; `<op>_result_from_k(krnl, cpu_id, .., ret)` ensures the op's result
   spec; plus trace-composition lemmas. Their requires are K facts or wrapper
   ensures verbatim, their ensures are existing U specs of that operation, and
-  their bodies hold only projection calls, reveals, `use_type_invariant`, and
-  `assert_maps_equal!`. They introduce no new spec. List every one added in the
-  report. Only the wrapper layer reveals the K-to-U projection or a generic U
+  their bodies hold only projection calls, reveals, `use_type_invariant`,
+  `assert_maps_equal!`, and calls of `*_wf_at` invariant point lemmas. They
+  introduce no new spec. List every one added in the report. Only the wrapper
+  layer reveals the K-to-U projection or a generic U
   relation (`kernel_u_*`); a `*_trace.rs` reveals only its operation's own step,
   step_pre, trace, and result specs and otherwise composes wrapper conclusions.
 - Describe an operation through its concrete inputs and results. Constructors
@@ -254,7 +255,9 @@
 - Do not leave bare lemma calls that seed later solver context. Do not add
   operation-specific wrappers, unapproved framing specs or framing lemmas, or
   proof-only snapshots. A snapshot
-  is allowed only when a real transition consumes the old dynamic lock id.
+  is allowed only when a real transition consumes the old dynamic lock id. A
+  proof-only ghost snapshot may also be used to state the premises of a
+  split-out helper.
 - New generic Set/Seq/Map algebra lemmas may follow existing patterns. Ask
   before adding a lemma specialized to a repository-defined type.
 - Never broadcast `vstd::set::group_set_lemmas`; activate narrow lemmas only.

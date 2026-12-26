@@ -59,6 +59,10 @@ pub(super) proof fn update_pci_entry_eof_tables_unchanged(pre: KernelK, post: Ke
                 pre.pt_mp.dom().contains(pagetable_ptr) && pagetable_ptr != root ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr)
         }),
 {
+    let before_table = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root);
+    let after_table = whole_pagetable(post.pt_mp, post.pt_lower.view(), root);
+    assert(after_table.mapping_4k() == before_table.mapping_4k() && after_table.mapping_2m() == before_table.mapping_2m()
+        && after_table.mapping_1g() == before_table.mapping_1g()) by { reveal(update_pci_entry_eof_transition_framing); };
     reveal(update_pci_entry_eof_transition_framing);
 }
 
@@ -91,17 +95,58 @@ proof fn update_pci_entry_eof_higher_inv(pre: PageTableHigher, post: PageTableHi
     ensures
         post.inv(),
 {
-    update_pci_entry_eof_entries(pre, post);
+    update_pci_entry_eof_higher_l4_l3_tables(pre, post);
+    update_pci_entry_eof_higher_wf_mapping_1g(pre, post);
+    update_pci_entry_eof_higher_entries_and_pages(pre, post);
+}
+
+/// EOF closure of `KernelK::update_pci_entry` for the L4 and L3 tables of the big-lock payload, which do not read the PCI function array.
+proof fn update_pci_entry_eof_higher_l4_l3_tables(pre: PageTableHigher, post: PageTableHigher)
+    requires
+        pre.inv(),
+        post == (PageTableHigher { pci: post.pci, ..pre }),
+    ensures
+        post.wf_l4(),
+        post.wf_l3(),
+        post.disjoint_l4(),
+        post.disjoint_l3(),
+{
     assert(post.wf_l4()) by { update_pci_entry_eof_entries(pre, post); reveal(PageTableHigher::wf_l4); };
     assert(post.wf_l3()) by { reveal(PageTableHigher::wf_l3); };
     assert(post.disjoint_l4()) by { reveal(PageTableHigher::disjoint_l4); };
     assert(post.disjoint_l3()) by { reveal(PageTableHigher::disjoint_l3); };
-    assert(post.wf_mapping_1g()) by { reveal(PageTableHigher::wf_mapping_1g); };
+}
+
+/// EOF closure of `KernelK::update_pci_entry` for the entry rights, table pages, and kernel entries of the big-lock payload, which do
+/// not read the PCI function array.
+proof fn update_pci_entry_eof_higher_entries_and_pages(pre: PageTableHigher, post: PageTableHigher)
+    requires
+        pre.inv(),
+        post == (PageTableHigher { pci: post.pci, ..pre }),
+    ensures
+        post.user_only(),
+        post.rwx_upper_level_entries(),
+        post.table_pages_wf(),
+        post.tables_reachable_wf(),
+        post.kernel_entries_wf(),
+{
     assert(post.user_only()) by { reveal(PageTableHigher::user_only); };
     assert(post.rwx_upper_level_entries()) by { reveal(PageTableHigher::rwx_upper_level_entries); };
     assert(post.table_pages_wf()) by { reveal(PageTableHigher::table_pages_wf); };
     assert(post.tables_reachable_wf()) by { reveal(PageTableHigher::tables_reachable_wf); };
     assert(post.kernel_entries_wf()) by { reveal(PageTableHigher::kernel_entries_wf); };
+}
+
+/// EOF closure of `KernelK::update_pci_entry` for the 1G leaves of the big-lock payload, which do not read the PCI function array.
+proof fn update_pci_entry_eof_higher_wf_mapping_1g(pre: PageTableHigher, post: PageTableHigher)
+    requires
+        pre.inv(),
+        post == (PageTableHigher { pci: post.pci, ..pre }),
+    ensures
+        post.wf_mapping_1g(),
+{
+    update_pci_entry_eof_entries(pre, post);
+    reveal(PageTableHigher::wf_mapping_1g);
 }
 
 /// EOF closure of `KernelK::update_pci_entry` for the L4 entries and the root and 1G walks, which do not read the PCI function

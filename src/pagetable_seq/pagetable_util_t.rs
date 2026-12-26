@@ -522,6 +522,7 @@ impl KernelK {
             };
             table_stale_cpus_update_eof(*old(self), *self, root, update);
             assert(typed_lock_maps_aligned(self, lctx)) by {
+                table_stale_cpus_update_eof_tables_unchanged(*old(self), *self, root);
                 reveal(table_stale_cpus_update_eof_transition_framing); reveal(pagetable_window_typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
             };
             assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };

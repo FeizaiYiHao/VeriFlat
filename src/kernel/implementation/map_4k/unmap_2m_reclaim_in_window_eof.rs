@@ -652,8 +652,41 @@ proof fn remove_last_2m_mapping_to_allocator_in_window_eof_page_owners(
     assert(allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr)) by { container_allocator_free_1g_page_wf_preserved_for_nonfree_page_change(post.allc_1g_mp, pre.pg_arr, post.pg_arr, pg_idx); };
 }
 
-/// The allocator quota and kill-retire relations close after the freed page's quota unit moves to the thread's pending free 2M
-/// counter at the owner's `depth`.
+/// The 2M quota sums close after the freed page's quota unit moves to the thread's pending free 2M counter at the owner's
+/// `depth`.
+proof fn remove_last_2m_mapping_to_allocator_in_window_eof_allocator_quota_2m(
+    pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr, l2_ptr: PageMapPtr, thrd_ptr: RwLockThreadPtr, depth: usize, allc_ptr: RwLockPageAllocatorPtr,
+    cpu_id: CpuId, old_counter: usize, new_counter: usize, node_addr: usize, owner: RwLockContainerPtr,
+)
+    requires
+        pre.inv(),
+        remove_last_2m_mapping_to_allocator_in_window_eof_transition_framing(pre, post, pagetable, va, pg_ptr, l2_ptr, thrd_ptr, depth, allc_ptr, cpu_id, old_counter, new_counter, node_addr),
+        ({
+            let old_thread = pre.thrd_mp.spec_index(thrd_ptr);
+            &&& pre.allc_2m_mp.dom().contains(allc_ptr)
+            &&& pre.thrd_mp.dom().contains(thrd_ptr)
+            &&& old_thread.locking_thread() is Write
+            &&& pre.ctn_mp.dom().contains(owner)
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().depth == depth
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_2m == allc_ptr
+            &&& depth <= old_thread.view().ctn_depth
+            &&& (if depth == old_thread.view().ctn_depth { owner == old_thread.view().owning_ctn } else { old_thread.view().upper_ctn_seq.view().spec_index(depth as int) == owner })
+            &&& old_counter == old_thread.view().free_quota_pending_2m_at_depth(depth)
+        }),
+        post.subsystems_inv(),
+    ensures container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp),
+{
+    reveal(remove_last_2m_mapping_to_allocator_in_window_eof_transition_framing);
+    assert(container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp)) by {
+        reveal(container_allocator_quota_sum_2m_wf); reveal(container_allocator_wf); reveal(container_thread_wf); reveal(container_uppertree_seq_wf); reveal(thread_objects_wf);
+        unchanged_members_implies_thread_effective_quota_2m_fold_sum_eq_forall();
+        thread_pending_2m_change_at_one_thread_implies_folds_change_by(thrd_ptr, if depth == pre.thrd_mp.spec_index(thrd_ptr).view().ctn_depth { 1int } else { 0int }, depth as int,
+            if depth < pre.thrd_mp.spec_index(thrd_ptr).view().ctn_depth { 1int } else { 0int });
+    };
+}
+
+/// The 4K and 1G quota sums keep their thread fields, and the kill-retire relation closes because the owner is on the thread's
+/// container chain.
 proof fn remove_last_2m_mapping_to_allocator_in_window_eof_allocator_quota_wf(
     pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr, l2_ptr: PageMapPtr, thrd_ptr: RwLockThreadPtr, depth: usize, allc_ptr: RwLockPageAllocatorPtr,
     cpu_id: CpuId, old_counter: usize, new_counter: usize, node_addr: usize, owner: RwLockContainerPtr,
@@ -675,16 +708,11 @@ proof fn remove_last_2m_mapping_to_allocator_in_window_eof_allocator_quota_wf(
         }),
         post.subsystems_inv(),
     ensures
-        container_allocator_quota_sum_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp),
+        container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp),
+        container_allocator_quota_sum_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp),
         container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp),
 {
     reveal(remove_last_2m_mapping_to_allocator_in_window_eof_transition_framing);
-    assert(container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp)) by {
-        reveal(container_allocator_quota_sum_2m_wf); reveal(container_allocator_wf); reveal(container_thread_wf); reveal(container_uppertree_seq_wf); reveal(thread_objects_wf);
-        unchanged_members_implies_thread_effective_quota_2m_fold_sum_eq_forall();
-        thread_pending_2m_change_at_one_thread_implies_folds_change_by(thrd_ptr, if depth == pre.thrd_mp.spec_index(thrd_ptr).view().ctn_depth { 1int } else { 0int }, depth as int,
-            if depth < pre.thrd_mp.spec_index(thrd_ptr).view().ctn_depth { 1int } else { 0int });
-    };
     assert(container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
         container_allocator_quota_sum_4k_wf_preserved_for_thread_4k_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_4k_mp);
     };
@@ -778,6 +806,7 @@ pub(super) proof fn remove_last_2m_mapping_to_allocator_in_window_eof(
     remove_last_2m_mapping_to_allocator_in_window_eof_page_relations(pre, post, pagetable, va, pg_ptr, l2_ptr, thrd_ptr, depth, allc_ptr, cpu_id, old_counter, new_counter, node_addr);
     remove_last_2m_mapping_to_allocator_in_window_eof_free_2m_pages(pre, post, pagetable, va, pg_ptr, l2_ptr, thrd_ptr, depth, allc_ptr, cpu_id, old_counter, new_counter, node_addr, owner);
     remove_last_2m_mapping_to_allocator_in_window_eof_page_owners(pre, post, pagetable, va, pg_ptr, l2_ptr, thrd_ptr, depth, allc_ptr, cpu_id, old_counter, new_counter, node_addr);
+    remove_last_2m_mapping_to_allocator_in_window_eof_allocator_quota_2m(pre, post, pagetable, va, pg_ptr, l2_ptr, thrd_ptr, depth, allc_ptr, cpu_id, old_counter, new_counter, node_addr, owner);
     remove_last_2m_mapping_to_allocator_in_window_eof_allocator_quota_wf(pre, post, pagetable, va, pg_ptr, l2_ptr, thrd_ptr, depth, allc_ptr, cpu_id, old_counter, new_counter, node_addr, owner);
     assert(post.memory_management_inv()) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
     remove_last_2m_mapping_to_allocator_in_window_eof_process_management_inv(pre, post, pagetable, va, pg_ptr, l2_ptr, thrd_ptr, depth, allc_ptr, cpu_id, old_counter, new_counter, node_addr);

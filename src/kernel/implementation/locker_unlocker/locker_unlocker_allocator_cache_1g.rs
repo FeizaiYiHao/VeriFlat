@@ -1,5 +1,5 @@
 #[cfg(verus_keep_ghost)]
-use super::locker_unlocker_allocator_eof::allocator_1g_lock_op_eof;
+use super::locker_unlocker_allocator_eof::{allocator_acquire_conditions_implies_lock_id_acyclic, allocator_1g_lock_op_eof};
 use vstd::prelude::*;
 use crate::*;
 
@@ -50,8 +50,8 @@ impl KernelK {
         proof {
             assert(old(self).allc_1g_mp.perms_wf() && old(self).allc_1g_mp.spec_index(alloc_ptr_1g).inv()) by { allocator_objects_wf_implies_map_perms_wf(old(self).allc_1g_mp); allocator_objects_wf_at(old(self).allc_1g_mp, alloc_ptr_1g); };
             assert(old(lctx).lock_id_acyclic(old(self).allc_1g_mp.spec_index(alloc_ptr_1g).cpu_caches.lock_id_by_index(cache_cpu))) by {
-                reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned); reveal(UnLockedMap::typed_shard_lock_map_aligned);
-                reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned);
+                assert(typed_lock_map_2d_ids_lt(old(lctx).allocator_cache_1g_lock_map(), old(self).allc_1g_mp.spec_index(alloc_ptr_1g).cpu_caches.lock_id_by_index(cache_cpu))) by { reveal(UnLockedMap::typed_cache_lock_map_aligned); };
+                allocator_acquire_conditions_implies_lock_id_acyclic(*old(self), *old(lctx), old(self).allc_1g_mp.spec_index(alloc_ptr_1g).cpu_caches.lock_id_by_index(cache_cpu));
             };
             assert(!self.allc_1g_mp.spec_index(alloc_ptr_1g).cpu_caches.spec_index(cache_cpu).view().locked_by_thread(lctx.thread_id())
                 && wlock_requires(self.allc_1g_mp.spec_index(alloc_ptr_1g).cpu_caches.spec_index(cache_cpu).view(), &*lctx)) by {
@@ -60,10 +60,12 @@ impl KernelK {
         }
         let ret = self.allc_1g_mp.wlock_cache(alloc_ptr_1g, cache_cpu, Tracked(&mut *lctx), Ghost(PageSize::SZ1g));
         proof {
-            assert(allocator_invariant_fields_unchanged(old(self).allc_1g_mp, self.allc_1g_mp)) by { allocator_cache_lock_op_implies_allocator_invariant_fields_unchanged(old(self).allc_1g_mp, self.allc_1g_mp, alloc_ptr_1g, cache_cpu); };
-            assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned); };
+            assert(self.allc_1g_mp.typed_quota_lock_map_aligned(lctx.allocator_quota_1g_lock_map(), lctx.thread_id())) by { reveal(UnLockedMap::typed_quota_lock_map_aligned); };
+            assert(self.allc_1g_mp.typed_cache_lock_map_aligned(lctx.allocator_cache_1g_lock_map(), lctx.thread_id())) by { reveal(UnLockedMap::typed_cache_lock_map_aligned); };
+            assert(self.allc_1g_mp.typed_global_pool_lock_map_aligned(lctx.allocator_global_pool_1g_lock_map(), lctx.thread_id())) by { reveal(UnLockedMap::typed_global_pool_lock_map_aligned); };
             assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
+            assert(allocator_invariant_fields_unchanged(old(self).allc_1g_mp, self.allc_1g_mp)) by { allocator_cache_lock_op_implies_allocator_invariant_fields_unchanged(old(self).allc_1g_mp, self.allc_1g_mp, alloc_ptr_1g, cache_cpu); };
             allocator_1g_lock_op_eof(*old(self), *self, alloc_ptr_1g);
         }
         ret
