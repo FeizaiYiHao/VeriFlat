@@ -145,7 +145,6 @@ pub(super) fn mmap_2m_precheck(krnl: &KernelK, range: &VaRange2m, cover: &VaRang
             return (Mmap2mPrecheck::InUse, Ghost(found), Ghost(i as int));
         }
         proof {
-            broadcast use spec_va_2m_valid_index_roundtrip, spec_index2va_2m_valid;
             if 0 < i {
                 let prev_va = range.view()[i - 1];
                 assert((spec_v2l4index(va) == spec_v2l4index(prev_va) && spec_v2l3index(va) == spec_v2l3index(prev_va) && spec_v2l2index(va) == add(spec_v2l2index(prev_va), 1usize))
