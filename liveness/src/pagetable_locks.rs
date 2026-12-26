@@ -968,7 +968,354 @@ proof fn traced_step_implies_holder_refs_kept(u: KernelU, u2: KernelU, l: StepLa
     };
 }
 
-/// Every traced step keeps pagetable lock consistency.
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `ContainerLock`.
+proof fn container_lock_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is ContainerLock,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    held_label_step_implies_thread_idle(u, u2, l, d);
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(container_lock_step_pre); reveal(container_lock_step); table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `ContainerRelease`.
+proof fn container_release_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is ContainerRelease,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    held_label_step_implies_thread_idle(u, u2, l, d);
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(container_release_step_pre); reveal(container_release_step); table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `NewEndpointEnter`.
+proof fn new_endpoint_enter_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is NewEndpointEnter,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `NewEndpointFinish`.
+proof fn new_endpoint_finish_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is NewEndpointFinish,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed);
+    table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `AllocQuota4k`.
+proof fn alloc_quota_4k_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is AllocQuota4k,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    held_label_step_implies_thread_idle(u, u2, l, d);
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved); table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `Mmap4kHold`.
+proof fn mmap_4k_hold_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is Mmap4kHold,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(mmap_4k_hold_step_pre); reveal(mmap_hold_step); table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `Mmap4kRelease`.
+proof fn mmap_4k_release_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is Mmap4kRelease,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(mmap_release_step_pre); reveal(mmap_release_step); table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `Mmap4kLeaf`.
+proof fn mmap_4k_leaf_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is Mmap4kLeaf,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(mmap_4k_leaf_step_pre); reveal(mmap_4k_leaf_step);
+    assert(table_op(u, d));
+    assert(table_op_shape(u, d));
+    table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `Unmap4kLeaf`.
+proof fn unmap_4k_leaf_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is Unmap4kLeaf,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(unmap_4k_leaf_step_pre); reveal(unmap_4k_leaf_step);
+    assert(table_op(u, d));
+    assert(table_op_shape(u, d));
+    table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `Unmap4kTlbFlush`.
+proof fn unmap_4k_tlb_flush_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is Unmap4kTlbFlush,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
+    table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `Unmap4kTlbVaFlush`.
+proof fn unmap_4k_tlb_va_flush_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is Unmap4kTlbVaFlush,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_va_flush_step); table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `Unmap4kFlushed`.
+proof fn unmap_4k_flushed_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is Unmap4kFlushed,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_record_flush_step); table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `Unmap4kRefund`.
+proof fn unmap_4k_refund_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is Unmap4kRefund,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
+    table_views_same_implies_locks_consistent_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `Mmap4kEnter`.
+proof fn mmap_4k_enter_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is Mmap4kEnter,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    let pd = cur_thread(u, d).owning_prc;
+    let range = l->Mmap4kEnter_range;
+    let phase = l->Mmap4kEnter_phase;
+    reveal(mmap_4k_enter_step_pre); reveal(mmap_4k_enter_step);
+    table_enter_implies_locks_consistent_kept(u, u2, d, pd, range, phase is Fill);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `Unmap4kEnter`.
+proof fn unmap_4k_enter_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is Unmap4kEnter,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    let pd = cur_thread(u, d).owning_prc;
+    let range = l->Unmap4kEnter_range;
+    reveal(unmap_4k_enter_step_pre); reveal(unmap_4k_enter_step);
+    table_enter_implies_locks_consistent_kept(u, u2, d, pd, range, false);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `Mmap4kDowngrade`.
+proof fn mmap_4k_downgrade_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is Mmap4kDowngrade,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    let pd = cur_thread(u, d).owning_prc;
+    reveal(mmap_4k_downgrade_step_pre); reveal(mmap_4k_downgrade_step);
+    assert(table_op(u, d));
+    assert(table_op_shape(u, d));
+    table_downgrade_implies_locks_consistent_kept(u, u2, d, pd);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `Mmap4kExit`.
+proof fn mmap_4k_exit_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is Mmap4kExit,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    let pd = cur_thread(u, d).owning_prc;
+    reveal(mmap_4k_exit_step_pre); reveal(mmap_4k_exit_step); table_exit_implies_locks_consistent_kept(u, u2, d, pd);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `Unmap4kExit`.
+proof fn unmap_4k_exit_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is Unmap4kExit,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    let pd = cur_thread(u, d).owning_prc;
+    reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_exit_step); table_exit_implies_locks_consistent_kept(u, u2, d, pd);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// `traced_step_implies_pagetable_locks_consistent_kept` for the label `Map4kDirectory`.
+proof fn map_4k_directory_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), pagetable_locks_consistent(u), others_unchanged(u, u2, d), l is Map4kDirectory,
+    ensures
+        pagetable_locks_consistent(u2),
+        forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+            table_present(u, p) ==> table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    let pd = cur_thread(u, d).owning_prc;
+    reveal(mmap_4k_directory_step_pre); reveal(mmap_4k_directory_step);
+    assert(table_op(u, d));
+    assert(table_op_shape(u, d));
+    assert(table_op_holds_locks(u, d));
+    let old_w = table_windows(u, pd);
+    let new_w = table_windows(u2, pd);
+    if cur_thread(u2, d).syscall_progress->Some_0->Mmap4k_directory is L3 {
+        if !table_filling(u, d) { assert(false); }
+        assert(!new_w.dom().subset_of(old_w.dom()));
+        let w0 = choose|w0: WindowVa| new_w.dom().contains(w0) && !old_w.dom().contains(w0);
+        assert(new_w == pagetable_window_locks_after_new_l2_page(old_w, spec_v2l4index(w0.va), spec_v2l3index(w0.va), table_range(u, d), d));
+    }
+    assert(old_w.dom().subset_of(new_w.dom()));
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] table_present(u2, p) == table_present(u, p)
+        && (table_present(u, p) ==> table_lock(u2, p) == table_lock(u, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom())) by {};
+    assert forall|p: RwLockProcessPtr, w: WindowVa| #![trigger table_windows(u2, p).dom().contains(w)]
+        table_present(u2, p) && table_windows(u2, p).dom().contains(w) implies window_kept_or_new(u, u2, d, p, w) by {};
+    table_frame_implies_locks_consistent_kept(u, u2, d);
+    assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)]
+        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
+        assert(table_view(u2, p).0 == table_present(u2, p));
+    };
+}
+
+/// Every traced step keeps pagetable lock consistency, one label at a time.
 pub proof fn traced_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires kernel_u_ownership_wf(u), traced_label(l), labeled_step(l, u, u2, d), pagetable_locks_consistent(u),
     ensures
@@ -985,84 +1332,26 @@ pub proof fn traced_step_implies_pagetable_locks_consistent_kept(u: KernelU, u2:
             cpu_and_refs_kept_implies_other_cpu_unchanged(u, u2, d, x);
         }
     };
-    let pd = cur_thread(u, d).owning_prc;
-    match l {
-        StepLabel::ContainerLock => { reveal(container_lock_step_pre); reveal(container_lock_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
-        StepLabel::ContainerRelease => { reveal(container_release_step_pre); reveal(container_release_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
-        StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
-        StepLabel::NewEndpointFinish => {
-            reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed);
-            table_views_same_implies_locks_consistent_kept(u, u2, d);
-        },
-        StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved); table_views_same_implies_locks_consistent_kept(u, u2, d); },
-        StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_hold_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
-        StepLabel::Mmap4kRelease => { reveal(mmap_release_step_pre); reveal(mmap_release_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
-        StepLabel::Mmap4kLeaf => {
-            reveal(mmap_4k_leaf_step_pre); reveal(mmap_4k_leaf_step);
-            assert(table_op(u, d));
-            assert(table_op_shape(u, d));
-            table_views_same_implies_locks_consistent_kept(u, u2, d);
-        },
-        StepLabel::Unmap4kLeaf => {
-            reveal(unmap_4k_leaf_step_pre); reveal(unmap_4k_leaf_step);
-            assert(table_op(u, d));
-            assert(table_op_shape(u, d));
-            table_views_same_implies_locks_consistent_kept(u, u2, d);
-        },
-        StepLabel::Unmap4kTlbFlush => {
-            reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
-            table_views_same_implies_locks_consistent_kept(u, u2, d);
-        },
-        StepLabel::Unmap4kTlbVaFlush => { reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_va_flush_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
-        StepLabel::Unmap4kFlushed => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_record_flush_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
-        StepLabel::Unmap4kRefund => {
-            reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
-            table_views_same_implies_locks_consistent_kept(u, u2, d);
-        },
-        StepLabel::Mmap4kEnter { range, phase } => {
-            reveal(mmap_4k_enter_step_pre); reveal(mmap_4k_enter_step);
-            table_enter_implies_locks_consistent_kept(u, u2, d, pd, range, phase is Fill);
-        },
-        StepLabel::Unmap4kEnter { range } => {
-            reveal(unmap_4k_enter_step_pre); reveal(unmap_4k_enter_step);
-            table_enter_implies_locks_consistent_kept(u, u2, d, pd, range, false);
-        },
-        StepLabel::Mmap4kDowngrade => {
-            reveal(mmap_4k_downgrade_step_pre); reveal(mmap_4k_downgrade_step);
-            assert(table_op(u, d));
-            assert(table_op_shape(u, d));
-            table_downgrade_implies_locks_consistent_kept(u, u2, d, pd);
-        },
-        StepLabel::Mmap4kExit => { reveal(mmap_4k_exit_step_pre); reveal(mmap_4k_exit_step); table_exit_implies_locks_consistent_kept(u, u2, d, pd); },
-        StepLabel::Unmap4kExit => { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_exit_step); table_exit_implies_locks_consistent_kept(u, u2, d, pd); },
-        StepLabel::Map4kDirectory => {
-            reveal(mmap_4k_directory_step_pre); reveal(mmap_4k_directory_step);
-            assert(table_op(u, d));
-            assert(table_op_shape(u, d));
-            assert(table_op_holds_locks(u, d));
-            let old_w = table_windows(u, pd);
-            let new_w = table_windows(u2, pd);
-            if cur_thread(u2, d).syscall_progress->Some_0->Mmap4k_directory is L3 {
-                if !table_filling(u, d) { assert(false); }
-                assert(!new_w.dom().subset_of(old_w.dom()));
-                let w0 = choose|w0: WindowVa| new_w.dom().contains(w0) && !old_w.dom().contains(w0);
-                assert(new_w == pagetable_window_locks_after_new_l2_page(old_w, spec_v2l4index(w0.va), spec_v2l3index(w0.va), table_range(u, d), d));
-            }
-            assert(old_w.dom().subset_of(new_w.dom()));
-            assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] table_present(u2, p) == table_present(u, p)
-                && (table_present(u, p) ==> table_lock(u2, p) == table_lock(u, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom())) by {};
-            assert forall|p: RwLockProcessPtr, w: WindowVa| #![trigger table_windows(u2, p).dom().contains(w)]
-                table_present(u2, p) && table_windows(u2, p).dom().contains(w) implies window_kept_or_new(u, u2, d, p, w) by {};
-            table_frame_implies_locks_consistent_kept(u, u2, d);
-        },
-        _ => {},
-    }
-    assert forall|p: RwLockProcessPtr| #![trigger table_windows(u2, p)]
-        table_present(u, p) implies table_present(u2, p) && table_windows(u, p).dom().subset_of(table_windows(u2, p).dom()) by {
-        assert(table_view(u2, p).0 == table_present(u2, p));
-    };
+    if l is ContainerLock { container_lock_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else if l is ContainerRelease { container_release_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else if l is NewEndpointEnter { new_endpoint_enter_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else if l is NewEndpointFinish { new_endpoint_finish_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else if l is AllocQuota4k { alloc_quota_4k_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else if l is Mmap4kHold { mmap_4k_hold_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else if l is Mmap4kRelease { mmap_4k_release_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else if l is Mmap4kLeaf { mmap_4k_leaf_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else if l is Unmap4kLeaf { unmap_4k_leaf_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else if l is Unmap4kTlbFlush { unmap_4k_tlb_flush_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else if l is Unmap4kTlbVaFlush { unmap_4k_tlb_va_flush_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else if l is Unmap4kFlushed { unmap_4k_flushed_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else if l is Unmap4kRefund { unmap_4k_refund_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else if l is Mmap4kEnter { mmap_4k_enter_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else if l is Unmap4kEnter { unmap_4k_enter_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else if l is Mmap4kDowngrade { mmap_4k_downgrade_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else if l is Mmap4kExit { mmap_4k_exit_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else if l is Unmap4kExit { unmap_4k_exit_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
+    else { map_4k_directory_step_implies_pagetable_locks_consistent_kept(u, u2, l, d); }
 }
-
 /// Every cpu other than `d` that is write-locked before or after keeps its cpu entry and running thread.
 pub open spec fn others_slices_same(u: KernelU, u2: KernelU, d: CpuId) -> bool {
     forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && x != d
