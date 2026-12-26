@@ -2,6 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 use veriflat_syscall_new_process::syscall_new_process::syscall_new_process_spec::*;
 use veriflat_syscall_new_process::syscall_new_process_share_pcid::syscall_new_process_share_pcid_spec::*;
+use crate::ni_thread_exit::{endpoint_holders_kept_implies_endpoint_iso_preserved, endpoint_gains_threads_of_holder_domain_implies_endpoint_iso_preserved};
 
 verus! {
 /// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
@@ -94,6 +95,7 @@ pub proof fn new_process_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: 
     reveal(new_process_enter_step_pre); reveal(new_process_enter_step); reveal(kernel_u_cpu_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+    endpoint_holders_kept_implies_endpoint_iso_preserved(old_u, new_u, a, b);
 }
 
 /// Entering `new_process_share_pcid` on a cpu of `a` locks only objects of `a` and records the PCID of a process of `a`.
@@ -368,6 +370,12 @@ pub proof fn new_process_finish_step_iso(old_u: KernelU, new_u: KernelU, cpu_id:
     assert(forall|c: RwLockContainerPtr| #![trigger new_u.ctn_mp[c]] new_u.ctn_mp[c].subtree_set == old_u.ctn_mp[c].subtree_set);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+    let thrd_ptr = old_u.cpu_arr[cpu_id as int].current_thrd->Some_0;
+    let thread = old_u.thrd_mp[thrd_ptr];
+    let ep_idx = thread.syscall_progress->Some_0->Share4k_origin->NewProcess_0.edp_idx;
+    if ep_idx is Some && thread.edp_descriptors[ep_idx->Some_0 as int] is Some {
+        endpoint_gains_threads_of_holder_domain_implies_endpoint_iso_preserved(old_u, new_u, a, b, thread.edp_descriptors[ep_idx->Some_0 as int]->Some_0, thrd_ptr, ep_idx->Some_0);
+    } else { endpoint_holders_kept_implies_endpoint_iso_preserved(old_u, new_u, a, b); }
 }
 
 /// The process creation result of a running cpu of `b` reads only the view of `b`.

@@ -1,6 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
+use crate::ni_thread_exit::thread_exit_holders_shrunk_implies_isolated_preserved;
 
 verus! {
 /// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
@@ -1250,15 +1251,14 @@ pub proof fn kill_process_descriptor_dropped_step_iso(old_u: KernelU, new_u: Ker
         kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(kernel_u_killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
-    reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_endpoint_ownership_wf);
+    reveal(kernel_u_killed_thread_descriptor_dropped);
     let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != old_u.thrd_mp[t]);
     assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies isolated(new_u, a, b) by {
         let thread = old_u.thrd_mp[t];
         let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
-        assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies memory_iso(new_u, a, b) by {
-            process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
-            memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+        assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies isolated(new_u, a, b) by {
+            assert(new_u.thrd_mp.dom() =~= old_u.thrd_mp.dom());
+            thread_exit_holders_shrunk_implies_isolated_preserved(old_u, new_u, a, b);
         };
         if !isolated(new_u, a, b) { assert(dropped =~= Set::<int>::empty()); }
     };
@@ -1822,14 +1822,14 @@ pub proof fn kill_process_endpoint_released_to_killer_step_iso(old_u: KernelU, n
         kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); reveal(kernel_u_endpoint_released_refunding_killer_process); reveal(kernel_u_endpoint_ownership_wf);
+    reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); reveal(kernel_u_endpoint_released_refunding_killer_process);
     let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != old_u.thrd_mp[t]);
     assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies isolated(new_u, a, b) by {
         let thread = old_u.thrd_mp[t];
         let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
-        assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies memory_iso(new_u, a, b) by {
-            process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
-            memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+        assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies isolated(new_u, a, b) by {
+            assert(new_u.thrd_mp.dom() =~= old_u.thrd_mp.dom() && new_u.ctn_mp.dom() =~= old_u.ctn_mp.dom() && new_u.prc_mp.dom() =~= old_u.prc_mp.dom());
+            thread_exit_holders_shrunk_implies_isolated_preserved(old_u, new_u, a, b);
         };
         if !isolated(new_u, a, b) { assert(dropped =~= Set::<int>::empty()); }
     };
@@ -2674,8 +2674,28 @@ pub proof fn kill_process_zombify_step_iso(old_u: KernelU, new_u: KernelU, cpu_i
     ensures isolated(new_u, a, b),
 {
     reveal(kill_process_zombify_step); assert(old_u.thrd_mp.dom().contains(kill_killer(old_u, cpu_id))) by { reveal(kill_process_middle_step_pre); };
-    memory_view_entries_kept_or_outside_other_view_implies_memory_iso(old_u, new_u, a, b);
+    let target = old_u.prc_mp[kill_process_target(old_u, cpu_id)];
+    kill_process_step_pre_implies_killer_and_target_in_domain(old_u, cpu_id, a);
+    assert(!in_domain(old_u, b, target.owning_ctn)) by { assert(!(old_u.ctn_mp[a].subtree_set.contains(target.owning_ctn) && old_u.ctn_mp[b].subtree_set.contains(target.owning_ctn))); };
+    process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
+    memory_view_of_one_side_shrunk_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
+
+/// A step that keeps the memory view of `b` and after which every entry of the memory view of `a` is one it had before preserves
+/// `memory_iso`.
+proof fn memory_view_of_one_side_shrunk_implies_memory_iso_preserved(old_u: KernelU, new_u: KernelU, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        memory_iso(old_u, a, b), memory_view(new_u, b) == memory_view(old_u, b),
+        forall|x: (RwLockProcessPtr, VAddr)| #![trigger memory_view(new_u, a).pt_4k.dom().contains(x)]
+            memory_view(new_u, a).pt_4k.dom().contains(x) ==> memory_view(old_u, a).pt_4k.dom().contains(x) && memory_view(old_u, a).pt_4k[x] == memory_view(new_u, a).pt_4k[x],
+        forall|x: (RwLockProcessPtr, VAddr)| #![trigger memory_view(new_u, a).iommu_4k.dom().contains(x)]
+            memory_view(new_u, a).iommu_4k.dom().contains(x) ==> memory_view(old_u, a).iommu_4k.dom().contains(x) && memory_view(old_u, a).iommu_4k[x] == memory_view(new_u, a).iommu_4k[x],
+        forall|x: (RwLockProcessPtr, VAddr)| #![trigger memory_view(new_u, a).pt_2m.dom().contains(x)]
+            memory_view(new_u, a).pt_2m.dom().contains(x) ==> memory_view(old_u, a).pt_2m.dom().contains(x) && memory_view(old_u, a).pt_2m[x] == memory_view(new_u, a).pt_2m[x],
+        forall|x: (RwLockProcessPtr, VAddr)| #![trigger memory_view(new_u, a).pt_1g.dom().contains(x)]
+            memory_view(new_u, a).pt_1g.dom().contains(x) ==> memory_view(old_u, a).pt_1g.dom().contains(x) && memory_view(old_u, a).pt_1g[x] == memory_view(new_u, a).pt_1g[x],
+    ensures memory_iso(new_u, a, b),
+{ memory_view_entries_kept_or_outside_other_view_implies_memory_iso(old_u, new_u, a, b); }
 
 /// Moving an already zombie target of a process kill on a cpu of `a` to retiring changes only the killer, a thread of
 /// `a`.
