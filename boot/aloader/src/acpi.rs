@@ -122,14 +122,16 @@ impl Drhd {
     /// Flag INCLUDE_PCI_ALL (VT-d 8.3): the unit's scope is every PCI function of its segment that no other unit's device
     /// scope lists.
     const INCLUDE_PCI_ALL: u8 = 1 << 0;
-    /// Device-scope entry types (VT-d 8.3.1): a PCI endpoint function, and a PCI-to-PCI bridge with everything below it.
-    /// The other types (I/O APIC, HPET, ACPI namespace device) name no PCI function.
+    /// Device-scope entry types (VT-d 8.3.1): a PCI endpoint function, a PCI-to-PCI bridge with everything below it, and
+    /// an I/O APIC (its enumeration ID is the I/O APIC ID of the MADT). The other types (HPET, ACPI namespace device) name
+    /// no PCI function.
     const SCOPE_PCI_ENDPOINT: u8 = 1;
     const SCOPE_PCI_SUB_HIERARCHY: u8 = 2;
+    const SCOPE_IOAPIC: u8 = 3;
 
-    /// The device-scope entries that follow the fixed part, as `(type, start bus, path)`; the path holds one
-    /// `(device, function)` byte pair per level.
-    fn scope_entries(&self) -> impl Iterator<Item = (u8, u8, &[u8])> + '_ {
+    /// The device-scope entries that follow the fixed part, as `(type, enumeration ID, start bus, path)`; the path holds
+    /// one `(device, function)` byte pair per level.
+    fn scope_entries(&self) -> impl Iterator<Item = (u8, u8, u8, &[u8])> + '_ {
         let base = self as *const Self as *const u8;
         let end = self.header.length as usize;
         let mut offset = mem::size_of::<Self>();
@@ -141,7 +143,7 @@ impl Drhd {
             let length = *entry.get(1).unwrap_or(&0) as usize;
             assert!(length >= 6 && length % 2 == 0 && length <= entry.len(), "DMAR device-scope entry of length {} at offset {} of a DRHD of length {}", length, offset, end);
             offset += length;
-            Some((entry[0], entry[5], &entry[6..length]))
+            Some((entry[0], entry[4], entry[5], &entry[6..length]))
         })
     }
 }
@@ -245,7 +247,9 @@ pub fn probe_cpus() -> ArrayVec<u8, MAX_CPUS> {
 /// untranslated, so every function the PCI scan finds must lie in a unit's scope: under a unit with INCLUDE_PCI_ALL
 /// (every function of segment 0 that no other unit lists), or named by a device-scope entry, itself or below a bridge
 /// entry. With `probe_mmconfig` (segment 0 alone) that covers every PCI function present at boot, as far as the DMAR
-/// table is right.
+/// table is right. Every I/O APIC of the MADT must be listed in a unit's scope too (also under INCLUDE_PCI_ALL, VT-d 8.3):
+/// its interrupt messages go through that unit, and one listed nowhere would bypass interrupt remapping whatever its
+/// redirection entries say (Linux turns interrupt remapping off then).
 pub fn probe_iommu() -> (ArrayVec<u64, MAX_IOMMU_UNITS>, u8) {
     let acpi = tables();
 
@@ -257,13 +261,17 @@ pub fn probe_iommu() -> (ArrayVec<u64, MAX_IOMMU_UNITS>, u8) {
     let mut units = ArrayVec::new();
     let mut include_pci_all = false;
     let mut scopes: ArrayVec<Scope, MAX_DEVICE_SCOPES> = ArrayVec::new();
+    let mut ioapics: ArrayVec<u8, MAX_DEVICE_SCOPES> = ArrayVec::new();
     for drhd in dmar.iter_remapping_structs().filter_map(|header| header.as_drhd()) {
         let (segment, base, flags) = (drhd.segment_number, drhd.register_base_address, drhd.flags);
         assert!(segment == 0, "DRHD for PCI segment {} is not supported", segment);
         include_pci_all |= flags & Drhd::INCLUDE_PCI_ALL != 0;
         let mut entries = 0usize;
-        for (kind, start_bus, path) in drhd.scope_entries() {
+        for (kind, enumeration_id, start_bus, path) in drhd.scope_entries() {
             entries += 1;
+            if kind == Drhd::SCOPE_IOAPIC {
+                ioapics.push(enumeration_id).expect("more DMAR device-scope entries than MAX_DEVICE_SCOPES");
+            }
             if kind != Drhd::SCOPE_PCI_ENDPOINT && kind != Drhd::SCOPE_PCI_SUB_HIERARCHY {
                 continue;
             }
@@ -292,6 +300,14 @@ pub fn probe_iommu() -> (ArrayVec<u64, MAX_IOMMU_UNITS>, u8) {
             count += 1;
         }
         log::info!("DMAR: the device scopes cover all {} PCI functions", count);
+    }
+    let madt = acpi.find_table::<Madt>().expect("failed to find MADT");
+    for entry in madt.get().entries() {
+        if let MadtEntry::IoApic(ioapic) = entry {
+            let id = ioapic.io_apic_id;
+            assert!(ioapics.contains(&id), "I/O APIC {} lies in no VT-d unit's device scope: its interrupts would bypass remapping", id);
+            log::info!("DMAR: I/O APIC {} lies in a unit's device scope", id);
+        }
     }
     let width = dmar.host_address_width + 1;
     log::info!("DMAR host address width: {} bits", width);
