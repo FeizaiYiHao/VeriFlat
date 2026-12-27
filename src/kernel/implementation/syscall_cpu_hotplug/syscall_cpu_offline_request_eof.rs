@@ -47,6 +47,6 @@ pub(super) proof fn cpu_offline_request_eof(pre: KernelK, post: KernelK, flags_p
     reveal(cpu_offline_request_eof_transition_framing);
     assert(cpu_offline_flags_wf(post.cpu_offline_mp, post.cpu_arr)) by { reveal(cpu_offline_flags_wf); };
     assert(container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp)) by { reveal(container_cpu_offline_flags_wf); };
-    cpu_halt_work_wf_preserved_request_cell(pre, post, flags_ptr, target_cpu_id);
+    halting_invariants_preserved_request_cell(pre, post, flags_ptr, target_cpu_id);
 }
 } // verus!

@@ -431,7 +431,7 @@ pub(super) proof fn ipc_cpu_rendezvous_eof(
     };
     ipc_cpu_rendezvous_eof_memory_management_inv(pre, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id);
     ipc_cpu_rendezvous_eof_process_management_inv(pre, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id);
-    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { if transferred { cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, transfer_cpu_id); } cpu_halt_work_wf_preserved_changed_shards_woke(pre, post, peer_sched_ptr, wake_cpu_id, wake_cpu_id); };
+    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { if transferred { cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, transfer_cpu_id); } halting_invariants_preserved_changed_shards_wake_raised(pre, post, peer_sched_ptr, wake_cpu_id, wake_cpu_id); };
     assert(post.inv()) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match);
         reveal(cpu_tlb_wf); reveal(cpu_structure_cache_wf);

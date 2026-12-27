@@ -176,6 +176,6 @@ pub(super) proof fn ipc_finish_transit_eof(
             reveal(container_scheduler_wf); reveal(thread_scheduler_wf); reveal(LinkedList::wf_value_list); reveal(LinkedList::wf_map);
         };
     };
-    cpu_halt_work_wf_preserved_changed_shard(pre, post, peer_sched_ptr, wake_cpu_id);
+    halting_invariants_preserved_changed_shard(pre, post, peer_sched_ptr, wake_cpu_id);
 }
 } // verus!

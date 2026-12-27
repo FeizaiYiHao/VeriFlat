@@ -110,7 +110,7 @@ pub fn syscall_cpu_offline_request(krnl: &mut KernelK, Tracked(lctx): Tracked<&m
     if target_cpu_id != cpu_id {
         let ghost pre_send = *krnl;
         ipi_wake_under_work_lock(target_cpu_id, Ghost(KernelObjId::CpuOfflineFlag(flags_ptr, target_cpu_id)), Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
-        proof { cpu_op_wake_raised_implies_inv_preserved(pre_send, *krnl, target_cpu_id); }
+        proof { ipi_wake_under_work_lock_implies_inv_preserved(pre_send, *krnl, target_cpu_id); }
     }
     let ghost request_pre = *krnl;
     krnl.cpu_offline_mp.set_flag(flags_ptr, target_cpu_id, true, Tracked(&*lctx), Tracked(&flag_lock_perm));
