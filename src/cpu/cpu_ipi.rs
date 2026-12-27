@@ -37,8 +37,8 @@ pub fn ipi_wake(target: CpuId, Tracked(cpu_op): Tracked<&mut CpuOpArray>, perm: 
 /// glue sends nothing. Nothing else changes. The target's hardware reads its pending vectors without any lock (a delivery,
 /// the `sti; hlt` of a halt), so a section sends after its last acquisition: the Release phase is required, as for
 /// `ipi_wake` and `mark_kill`. A section that gives `target` work (a thread on its own shard, its offline request bit, a
-/// new owning container whose shard for it may hold threads) sends in the same section, while it still holds the lock
-/// under which it wrote the work; the two halting invariants of `KernelK::inv` are what force that, not this contract.
+/// new owning container whose shard for it may hold threads) sends in the same section, while it holds the lock under
+/// which it writes the work; the two halting invariants of `KernelK::inv` are what force that, not this contract.
 // TCB: the platform wake-up IPI sent through the boot glue; the model raises the wake-up vector on the target.
 #[verifier::external_body]
 pub fn ipi_wake_for_work(target: CpuId, Tracked(cpu_op): Tracked<&mut CpuOpArray>, Tracked(lctx): Tracked<&LocalContext>)
