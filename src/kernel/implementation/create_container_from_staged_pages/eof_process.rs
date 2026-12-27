@@ -235,6 +235,104 @@ proof fn publish_staged_container_root_eof_pcid_holders_kept(
     reveal(publish_staged_container_root_eof_transition_framing);
 }
 
+/// Part of `publish_staged_container_root_eof_process_thread_wf`, in its own query: every thread a process owns after the
+/// publish is in the thread map, names that process, and sits in its thread list.
+proof fn publish_staged_container_root_eof_process_thread_owned(
+    pre: KernelK, post: KernelK, parent_ctn_ptr: RwLockContainerPtr, current_thrd_ptr: RwLockThreadPtr, container_page: PagePtr,
+    pcid_allocator_page: PagePtr, allocator_4k_page: PagePtr, allocator_2m_page: PagePtr, allocator_1g_page: PagePtr,
+    scheduler_page: PagePtr, cpu_set_page: PagePtr, process_page: PagePtr, pagetable_page: PagePtr, l4_page: PagePtr, thread_page: PagePtr,
+    funding_pages: Seq<PagePtr>, allocator_quota_4k: usize, process_quota_4k: usize,
+)
+    requires
+        pre.inv(),
+        post.subsystems_inv(),
+        publish_staged_container_root_eof_transition_framing(
+            pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
+            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
+            allocator_quota_4k, process_quota_4k,
+        ),
+        publish_staged_container_root_eof_preconditions(
+            pre, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
+            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
+            allocator_quota_4k, process_quota_4k,
+        ),
+    ensures
+        forall|p_ptr: RwLockProcessPtr, t_ptr: RwLockThreadPtr| #![trigger post.prc_mp.spec_index(p_ptr).view().owned_thrds.view().contains(t_ptr)]
+        post.prc_mp.dom().contains(p_ptr) && post.prc_mp.spec_index(p_ptr).view().owned_thrds.view().contains(t_ptr)
+        ==> post.thrd_mp.dom().contains(t_ptr) && post.thrd_mp.spec_index(t_ptr).view().owning_prc == p_ptr
+            && post.thrd_mp.spec_index(t_ptr).view().owning_ctn == post.prc_mp.spec_index(p_ptr).view_rodata().view().owning_ctn
+            && post.thrd_mp.spec_index(t_ptr).view().prc_depth == post.prc_mp.spec_index(p_ptr).view_rodata().view().depth
+            && post.thrd_mp.spec_index(t_ptr).view().prc_pt_ptr == post.prc_mp.spec_index(p_ptr).view().pt_ptr
+            && post.prc_mp.spec_index(p_ptr).view().owned_thrds.map().dom().contains(post.thrd_mp.spec_index(t_ptr).view().prc_linkedlist_node.addr())
+            && post.prc_mp.spec_index(p_ptr).view().owned_thrds.map().spec_index(post.thrd_mp.spec_index(t_ptr).view().prc_linkedlist_node.addr()) == t_ptr
+            && !post.thrd_mp.spec_index(t_ptr).view().prc_linkedlist_node.is_init(),
+{
+    reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions);
+    assert forall|p_ptr: RwLockProcessPtr, t_ptr: RwLockThreadPtr| #![trigger post.prc_mp.spec_index(p_ptr).view().owned_thrds.view().contains(t_ptr)]
+        post.prc_mp.dom().contains(p_ptr) && post.prc_mp.spec_index(p_ptr).view().owned_thrds.view().contains(t_ptr)
+        implies post.thrd_mp.dom().contains(t_ptr) && post.thrd_mp.spec_index(t_ptr).view().owning_prc == p_ptr
+            && post.thrd_mp.spec_index(t_ptr).view().owning_ctn == post.prc_mp.spec_index(p_ptr).view_rodata().view().owning_ctn
+            && post.thrd_mp.spec_index(t_ptr).view().prc_depth == post.prc_mp.spec_index(p_ptr).view_rodata().view().depth
+            && post.thrd_mp.spec_index(t_ptr).view().prc_pt_ptr == post.prc_mp.spec_index(p_ptr).view().pt_ptr
+            && post.prc_mp.spec_index(p_ptr).view().owned_thrds.map().dom().contains(post.thrd_mp.spec_index(t_ptr).view().prc_linkedlist_node.addr())
+            && post.prc_mp.spec_index(p_ptr).view().owned_thrds.map().spec_index(post.thrd_mp.spec_index(t_ptr).view().prc_linkedlist_node.addr()) == t_ptr
+            && !post.thrd_mp.spec_index(t_ptr).view().prc_linkedlist_node.is_init() by {
+        publish_staged_container_root_eof_owned_thrds_kept(
+            pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
+            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
+            allocator_quota_4k, process_quota_4k,
+        );
+        reveal(process_thread_wf);
+    };
+}
+
+/// Part of `publish_staged_container_root_eof_process_thread_wf`, in its own query: a thread carrying a kill mark after the
+/// publish is write-held, not waiting for a reply, and, unless dangling, its process carries the mark and is write-held by
+/// the same thread.
+proof fn publish_staged_container_root_eof_process_thread_killed(
+    pre: KernelK, post: KernelK, parent_ctn_ptr: RwLockContainerPtr, current_thrd_ptr: RwLockThreadPtr, container_page: PagePtr,
+    pcid_allocator_page: PagePtr, allocator_4k_page: PagePtr, allocator_2m_page: PagePtr, allocator_1g_page: PagePtr,
+    scheduler_page: PagePtr, cpu_set_page: PagePtr, process_page: PagePtr, pagetable_page: PagePtr, l4_page: PagePtr, thread_page: PagePtr,
+    funding_pages: Seq<PagePtr>, allocator_quota_4k: usize, process_quota_4k: usize,
+)
+    requires
+        pre.inv(),
+        post.subsystems_inv(),
+        publish_staged_container_root_eof_transition_framing(
+            pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
+            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
+            allocator_quota_4k, process_quota_4k,
+        ),
+        publish_staged_container_root_eof_preconditions(
+            pre, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
+            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
+            allocator_quota_4k, process_quota_4k,
+        ),
+    ensures
+        forall|t_ptr: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t_ptr).being_killed()] post.thrd_mp.dom().contains(t_ptr) && post.thrd_mp.spec_index(t_ptr).being_killed() ==> {
+        let process = post.prc_mp.spec_index(post.thrd_mp.spec_index(t_ptr).view().owning_prc);
+        &&& post.thrd_mp.spec_index(t_ptr).locking_thread() is Write
+        &&& !post.thrd_mp.spec_index(t_ptr).view().state.is_reply_waiting()
+        &&& !thread_is_dangling(post.thrd_mp.spec_index(t_ptr)) ==> {
+            &&& process.being_killed()
+            &&& process.locking_thread() is Write
+            &&& post.thrd_mp.spec_index(t_ptr).locking_thread()->Write_thrd_id == process.locking_thread()->Write_thrd_id
+        }
+    },
+{
+    reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions);
+    assert forall|t_ptr: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t_ptr).being_killed()] post.thrd_mp.dom().contains(t_ptr) && post.thrd_mp.spec_index(t_ptr).being_killed() implies {
+        let process = post.prc_mp.spec_index(post.thrd_mp.spec_index(t_ptr).view().owning_prc);
+        &&& post.thrd_mp.spec_index(t_ptr).locking_thread() is Write
+        &&& !post.thrd_mp.spec_index(t_ptr).view().state.is_reply_waiting()
+        &&& !thread_is_dangling(post.thrd_mp.spec_index(t_ptr)) ==> {
+            &&& process.being_killed()
+            &&& process.locking_thread() is Write
+            &&& post.thrd_mp.spec_index(t_ptr).locking_thread()->Write_thrd_id == process.locking_thread()->Write_thrd_id
+        }
+    } by { reveal(process_thread_wf); };
+}
+
 /// The new process owns no thread and every other process keeps its threads.
 pub(super) proof fn publish_staged_container_root_eof_process_thread_wf(
     pre: KernelK, post: KernelK, parent_ctn_ptr: RwLockContainerPtr, current_thrd_ptr: RwLockThreadPtr, container_page: PagePtr,
@@ -257,34 +355,19 @@ pub(super) proof fn publish_staged_container_root_eof_process_thread_wf(
         ),
     ensures process_thread_wf(post.prc_mp, post.thrd_mp),
 {
-    reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions);
-    assert forall|p_ptr: RwLockProcessPtr, t_ptr: RwLockThreadPtr| #![trigger post.prc_mp.spec_index(p_ptr).view().owned_thrds.view().contains(t_ptr)]
-        post.prc_mp.dom().contains(p_ptr) && post.prc_mp.spec_index(p_ptr).view().owned_thrds.view().contains(t_ptr)
-        implies post.thrd_mp.dom().contains(t_ptr) && post.thrd_mp.spec_index(t_ptr).view().owning_prc == p_ptr
-            && post.thrd_mp.spec_index(t_ptr).view().owning_ctn == post.prc_mp.spec_index(p_ptr).view_rodata().view().owning_ctn
-            && post.thrd_mp.spec_index(t_ptr).view().prc_depth == post.prc_mp.spec_index(p_ptr).view_rodata().view().depth
-            && post.thrd_mp.spec_index(t_ptr).view().prc_pt_ptr == post.prc_mp.spec_index(p_ptr).view().pt_ptr
-            && post.prc_mp.spec_index(p_ptr).view().owned_thrds.map().dom().contains(post.thrd_mp.spec_index(t_ptr).view().prc_linkedlist_node.addr())
-            && post.prc_mp.spec_index(p_ptr).view().owned_thrds.map().spec_index(post.thrd_mp.spec_index(t_ptr).view().prc_linkedlist_node.addr()) == t_ptr
-            && !post.thrd_mp.spec_index(t_ptr).view().prc_linkedlist_node.is_init() by {
-        publish_staged_container_root_eof_owned_thrds_kept(
-            pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-            allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
-            allocator_quota_4k, process_quota_4k,
-        );
-        reveal(process_thread_wf);
+    publish_staged_container_root_eof_process_thread_owned(
+        pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
+        allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
+        allocator_quota_4k, process_quota_4k,
+    );
+    publish_staged_container_root_eof_process_thread_killed(
+        pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
+        allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
+        allocator_quota_4k, process_quota_4k,
+    );
+    assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by {
+        reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions); reveal(process_thread_wf);
     };
-    assert forall|t_ptr: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t_ptr).being_killed()] post.thrd_mp.dom().contains(t_ptr) && post.thrd_mp.spec_index(t_ptr).being_killed() implies {
-        let process = post.prc_mp.spec_index(post.thrd_mp.spec_index(t_ptr).view().owning_prc);
-        &&& post.thrd_mp.spec_index(t_ptr).locking_thread() is Write
-        &&& !post.thrd_mp.spec_index(t_ptr).view().state.is_reply_waiting()
-        &&& !thread_is_dangling(post.thrd_mp.spec_index(t_ptr)) ==> {
-            &&& process.being_killed()
-            &&& process.locking_thread() is Write
-            &&& post.thrd_mp.spec_index(t_ptr).locking_thread()->Write_thrd_id == process.locking_thread()->Write_thrd_id
-        }
-    } by { reveal(process_thread_wf); };
-    assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_thread_wf); };
 }
 
 pub(super) proof fn publish_staged_container_root_eof_container_relations_wf(

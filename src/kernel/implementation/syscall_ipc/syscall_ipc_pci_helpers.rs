@@ -1,6 +1,7 @@
 use vstd::prelude::*;
 use vstd::{assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
+use super::syscall_ipc_wake::ipc_wake_shard_cpu;
 use super::syscall_ipc_queue::{ipc_dequeue_endpoint_waiter, ipc_schedule_endpoint_waiter};
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_pci_spec::{ipc_pci_rendezvous_eof_pagetable_frame, ipc_pci_rendezvous_eof_pci_handoff, ipc_pci_rendezvous_eof_transition_framing};
@@ -665,11 +666,7 @@ verus! {
         let Tracked(peer_scheduler_lock_perm) = krnl.wlock_scheduler_shard(peer_sched_ptr, wake_cpu_id, Tracked(&mut *lctx));
         // The peer goes onto another cpu's shard, and that cpu may be halted: the wake-up vector, sent while this cpu holds the
         // shard, makes it look at the shard after this section.
-        if wake_cpu_id != cpu_id {
-            let ghost pre_send = *krnl;
-            ipi_raise_wake(wake_cpu_id, Ghost(KernelObjId::SchedulerShard(peer_sched_ptr, wake_cpu_id)), Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
-            proof { cpu_op_wake_raised_implies_inv_preserved(pre_send, *krnl, wake_cpu_id); }
-        }
+        ipc_wake_shard_cpu(krnl, Tracked(&*lctx), cpu_id, peer_sched_ptr, wake_cpu_id);
         let ghost sent = *krnl;
         proof { thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, peer_sched_ptr, wake_cpu_id, peer_thrd_ptr); }
         let ghost old_peer_thread_lock_id = krnl.thrd_mp.lock_id_by_key(peer_thrd_ptr);
