@@ -6,7 +6,7 @@ use crate::*;
 verus! {
 /// What `KernelK::wlock_allocator_global_pool_1g_ordered` needs before it takes the lock, in its own query: the allocator map
 /// is well formed, the pool's lock id is acyclic for this thread, and the thread does not hold the pool yet.
-proof fn allocator_global_pool_1g_wlock_acquire_facts(k: KernelK, lctx: LocalContext, alloc_ptr_1g: RwLockPageAllocatorPtr)
+proof fn wlock_allocator_global_pool_1g_ordered_requires_implies_lock_acquirable(k: KernelK, lctx: LocalContext, alloc_ptr_1g: RwLockPageAllocatorPtr)
     requires
         k.inv(),
         k.allc_1g_mp.dom().contains(alloc_ptr_1g),
@@ -80,7 +80,7 @@ impl KernelK {
             wlock_ensures(old(self).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool, final(self).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool, old(self).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.lock_id(), final(lctx), ret.view()),
             typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::AllocatorGlobalPool(PageSize::SZ1g, alloc_ptr_1g), TypedHeldLock { lock_id: final(self).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.lock_id(), mode: TypedLockMode::Write }),
     {
-        proof { allocator_global_pool_1g_wlock_acquire_facts(*old(self), *old(lctx), alloc_ptr_1g); }
+        proof { wlock_allocator_global_pool_1g_ordered_requires_implies_lock_acquirable(*old(self), *old(lctx), alloc_ptr_1g); }
         let ret = self.allc_1g_mp.wlock_global_pool(alloc_ptr_1g, Tracked(&mut *lctx), Ghost(PageSize::SZ1g));
         proof {
             assert(self.allc_1g_mp.typed_quota_lock_map_aligned(lctx.allocator_quota_1g_lock_map(), lctx.thread_id())) by { reveal(UnLockedMap::typed_quota_lock_map_aligned); };

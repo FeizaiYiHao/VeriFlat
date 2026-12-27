@@ -25,7 +25,7 @@ pub(super) proof fn cpu_offline_flag_lock_op_eof(pre: KernelK, post: KernelK, fl
     assert(cpu_offline_flags_invariant_fields_unchanged(pre.cpu_offline_mp, post.cpu_offline_mp)) by {
         cpu_offline_flags_lock_op_implies_cpu_offline_flags_invariant_fields_unchanged(pre.cpu_offline_mp, post.cpu_offline_mp, flags_ptr, cpu_id);
     };
-    cpus_that_may_halt_did_when_unchanged(pre.cpu_op.view(), post.cpu_op.view());
+    cpu_op_unchanged_implies_no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view());
     cpu_halt_work_wf_preserved_frame(pre, post);
     assert(cpu_offline_flags_wf(post.cpu_offline_mp, post.cpu_arr)) by { reveal(cpu_offline_flags_wf); };
     assert(container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp)) by { reveal(container_cpu_offline_flags_wf); };

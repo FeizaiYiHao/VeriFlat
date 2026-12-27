@@ -148,7 +148,7 @@ pub(super) proof fn ipc_finish_transit_eof(
         pre.sched_mp.spec_index(peer_sched_ptr).owning_ctn == pre.thrd_mp.spec_index(peer_thrd_ptr).view().owning_ctn,
         !pre.sched_mp.spec_index(peer_sched_ptr).shard(wake_cpu_id).queue.view().contains(peer_thrd_ptr),
         ipc_finish_transit_eof_transition_framing(pre, post, current_thrd_ptr, peer_thrd_ptr, peer_sched_ptr, wake_cpu_id, peer_result),
-        !cpu_may_halt_unwoken(pre.cpu_op.view(), wake_cpu_id),
+        !cpu_halting(pre.cpu_op.view(), wake_cpu_id),
         thread_objects_wf(post.thrd_mp),
         scheduler_objects_wf(post.sched_mp),
     ensures post.inv(),

@@ -285,7 +285,9 @@ impl XAPIC {
     }
 
     /// Attach driver to the xAPIC (enables device).
-    pub fn attach(&mut self) {
+    ///
+    /// LOCAL MOD: takes the spurious-interrupt vector.
+    pub fn attach(&mut self, spurious_vector: u8) {
         // Enable
         unsafe {
             // Enable xAPIC globally
@@ -293,8 +295,10 @@ impl XAPIC {
             self.base.set_bit(11, true);
             wrmsr(IA32_APIC_BASE, self.base);
 
-            // Enable this XAPIC (set bit 8, spurious IRQ vector 15)
-            let svr: u32 = 1 << 8 | 15;
+            // Enable this XAPIC (set bit 8) with the spurious-interrupt vector `spurious_vector`.
+            //
+            // LOCAL MOD: the vector was 15, an exception vector without a gate in VeriFlat's IDT.
+            let svr: u32 = 1 << 8 | spurious_vector as u32;
             self.write(ApicRegister::XAPIC_SVR, svr);
         }
     }
@@ -327,6 +331,22 @@ impl XAPIC {
     /// LOCAL MOD
     pub fn tsc_set_oneshot(&mut self, value: u32) {
         self.write(ApicRegister::XAPIC_TIMER_INIT_COUNT, value);
+    }
+
+    /// Reads the register at MMIO offset `offset`.
+    ///
+    /// LOCAL MOD
+    pub fn read_offset(&self, offset: u32) -> u32 {
+        assert!(offset as usize % 16 == 0 && (offset as usize) < self.mmio_region.len() * 4);
+        unsafe { core::ptr::read_volatile(&self.mmio_region[offset as usize / 4]) }
+    }
+
+    /// Writes `value` to the register at MMIO offset `offset`.
+    ///
+    /// LOCAL MOD
+    pub fn write_offset(&mut self, offset: u32, value: u32) {
+        assert!(offset as usize % 16 == 0 && (offset as usize) < self.mmio_region.len() * 4);
+        unsafe { core::ptr::write_volatile(&mut self.mmio_region[offset as usize / 4], value) }
     }
 
     /// Switches the timer LVT to TSC-deadline mode (bits 18:17 = 10b), keeping its vector and mask.
@@ -377,7 +397,8 @@ impl ApicControl for XAPIC {
         // > (00b) one-shot mode using a count-down value
         // > (01b) periodic mode reloading a count-down value
         // > (10b) TSC-Deadline mode using absolute target value in IA32_TSC_DEADLINE MSR
-        lvt.set_bits(17..18, 0b00); // One-shot
+        // (The range was 17..18, which cleared bit 17 only and kept a TSC-deadline mode.)
+        lvt.set_bits(17..19, 0b00); // One-shot
 
         self.write(ApicRegister::XAPIC_LVT_TIMER, lvt);
     }
@@ -436,22 +457,15 @@ impl ApicControl for XAPIC {
     }
 
     /// Send a generic IPI.
+    ///
+    /// LOCAL MOD: waits for the delivery status alone. The loop also left when the ESR read nonzero, but the ESR changes
+    /// only when it is written (SDM 3A §11.5.3), so it read the value of the two clearing writes before the send, 0; both
+    /// are gone with it.
     unsafe fn send_ipi(&mut self, icr: Icr) {
-        self.write(ApicRegister::XAPIC_ESR, 0);
-        self.write(ApicRegister::XAPIC_ESR, 0);
-
         // 10.6 ISSUING INTERPROCESSOR INTERRUPTS
         self.write(ApicRegister::XAPIC_ICR1, icr.upper());
         self.write(ApicRegister::XAPIC_ICR0, icr.lower());
 
-        loop {
-            let icr = self.read(ApicRegister::XAPIC_ICR0);
-            if (icr >> 12 & 0x1) == 0 {
-                break;
-            }
-            if self.read(ApicRegister::XAPIC_ESR) > 0 {
-                break;
-            }
-        }
+        while self.read(ApicRegister::XAPIC_ICR0) >> 12 & 0x1 != 0 {}
     }
 }

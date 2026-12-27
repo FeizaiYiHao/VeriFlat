@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 use vstd::{assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
-use super::syscall_ipc_wake::ipc_wake_shard_cpu;
+use super::syscall_ipc_wake::ipc_wake_peer_cpu;
 use super::syscall_ipc_queue::{ipc_dequeue_endpoint_waiter, ipc_schedule_endpoint_waiter};
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_pci_spec::{ipc_pci_rendezvous_eof_pagetable_frame, ipc_pci_rendezvous_eof_pci_handoff, ipc_pci_rendezvous_eof_transition_framing};
@@ -646,7 +646,7 @@ verus! {
             ipc_pci_rendezvous_eof_transition_framing(pre, *old(krnl), *final(krnl), peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, sender_proc, receiver_proc, sender_pt,
                 receiver_pt, bdf, transferred, result, old(lctx).thread_id(), iommu_table, did_bdf),
             *final(krnl) == (KernelK { thrd_mp: final(krnl).thrd_mp, edp_mp: final(krnl).edp_mp, sched_mp: final(krnl).sched_mp, cpu_op: final(krnl).cpu_op, ..*old(krnl) }),
-            cpu_op_same_or_woke(old(krnl).cpu_op.view(), final(krnl).cpu_op.view(), wake_cpu_id),
+            cpu_op_unchanged_or_wake_raised(old(krnl).cpu_op.view(), final(krnl).cpu_op.view(), wake_cpu_id),
             final(krnl).sched_mp.dom() == old(krnl).sched_mp.dom(),
             final(krnl).sched_mp.spec_index(peer_sched_ptr).shards.inv(),
             final(krnl).sched_mp.spec_index(peer_sched_ptr).shard(wake_cpu_id).queue.wf(),
@@ -666,7 +666,7 @@ verus! {
         let Tracked(peer_scheduler_lock_perm) = krnl.wlock_scheduler_shard(peer_sched_ptr, wake_cpu_id, Tracked(&mut *lctx));
         // The peer goes onto another cpu's shard, and that cpu may be halted: the wake-up vector, sent while this cpu holds the
         // shard, makes it look at the shard after this section.
-        ipc_wake_shard_cpu(krnl, Tracked(&*lctx), cpu_id, peer_sched_ptr, wake_cpu_id);
+        ipc_wake_peer_cpu(krnl, Tracked(&*lctx), cpu_id, peer_sched_ptr, wake_cpu_id);
         let ghost sent = *krnl;
         proof { thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, peer_sched_ptr, wake_cpu_id, peer_thrd_ptr); }
         let ghost old_peer_thread_lock_id = krnl.thrd_mp.lock_id_by_key(peer_thrd_ptr);
@@ -836,7 +836,7 @@ verus! {
             *final(krnl) == (KernelK { pt_mp: final(krnl).pt_mp, ..ret.3.view().1 }),
             *final(krnl) == (KernelK { pt_mp: final(krnl).pt_mp, thrd_mp: final(krnl).thrd_mp, edp_mp: final(krnl).edp_mp, sched_mp: final(krnl).sched_mp, irt: final(krnl).irt,
                 iommu_tlb: final(krnl).iommu_tlb, it_mp: final(krnl).it_mp, cpu_op: final(krnl).cpu_op, ..*old(krnl) }),
-            cpu_op_same_or_woke(old(krnl).cpu_op.view(), final(krnl).cpu_op.view(), wake_cpu_id),
+            cpu_op_unchanged_or_wake_raised(old(krnl).cpu_op.view(), final(krnl).cpu_op.view(), wake_cpu_id),
             old(krnl).pt_mp.spec_index(sender_pt).locking_thread() is None,
             old(krnl).pt_mp.spec_index(receiver_pt).locking_thread() is None,
             final(krnl).sched_mp.dom() == old(krnl).sched_mp.dom(),

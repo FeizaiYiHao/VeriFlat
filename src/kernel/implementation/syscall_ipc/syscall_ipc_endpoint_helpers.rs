@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 use crate::*;
-use super::syscall_ipc_wake::ipc_wake_shard_cpu;
+use super::syscall_ipc_wake::ipc_wake_peer_cpu;
 use super::syscall_ipc_endpoint::ipc_finish_endpoint_transit;
 use super::syscall_ipc_endpoint_lock_copy::ipc_endpoint_lock_and_copy;
 use super::syscall_ipc_spec::*;
@@ -130,7 +130,7 @@ pub(super) fn ipc_endpoint_copy_and_finish_transit(
     let Tracked(peer_scheduler_lock_perm) = krnl.wlock_scheduler_shard(peer_sched_ptr, wake_cpu_id, Tracked(&mut *lctx));
     // The peer goes onto another cpu's shard, and that cpu may be halted: the wake-up vector, sent while this cpu holds the
     // shard, makes it look at the shard after this section.
-    ipc_wake_shard_cpu(krnl, Tracked(&*lctx), cpu_id, peer_sched_ptr, wake_cpu_id);
+    ipc_wake_peer_cpu(krnl, Tracked(&*lctx), cpu_id, peer_sched_ptr, wake_cpu_id);
     proof { thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, peer_sched_ptr, wake_cpu_id, peer_thrd_ptr); }
     ipc_finish_endpoint_transit(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, payload_edp_ptr, peer_thrd_ptr, peer_sched_ptr,

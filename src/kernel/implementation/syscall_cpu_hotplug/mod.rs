@@ -4,7 +4,7 @@ pub mod syscall_cpu_offline_request_child;
 pub mod syscall_cpu_online;
 pub mod syscall_cpu_online_child;
 pub mod syscall_cpu_online_resume;
-pub mod syscall_cpu_halt_prepare;
+pub mod syscall_cpu_halt_check;
 mod syscall_cpu_offline_check_locked;
 mod syscall_cpu_offline_check_locked_helpers;
 mod syscall_cpu_offline_commit_helpers;

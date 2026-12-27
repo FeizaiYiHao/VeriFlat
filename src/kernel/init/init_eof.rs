@@ -587,7 +587,7 @@ pub(super) proof fn boot_kernel_inv_eof(
     assert(pending_stores_covered_by_tlb(krnl.cpu_op.view(), krnl.cpu_hw_cr3_pcid, krnl.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     assert(pending_dma_covered_by_iotlb(krnl.iommu_tlb)) by { reveal(pending_dma_covered_by_iotlb); };
     // At boot only cpu 0 is not Off, and its interrupt flag is set; every request bit is clear.
-    assert(idle_cpus_that_may_halt_have_empty_shards(krnl.cpu_op.view(), krnl.cpu_arr, krnl.sched_mp)) by { reveal(idle_cpus_that_may_halt_have_empty_shards); };
-    assert(cpus_that_may_halt_have_no_offline_request(krnl.cpu_op.view(), krnl.cpu_offline_mp)) by { reveal(cpus_that_may_halt_have_no_offline_request); };
+    assert(own_shards_empty_while_halting(krnl.cpu_op.view(), krnl.cpu_arr, krnl.sched_mp)) by { reveal(own_shards_empty_while_halting); };
+    assert(offline_requests_clear_while_halting(krnl.cpu_op.view(), krnl.cpu_offline_mp)) by { reveal(offline_requests_clear_while_halting); };
 }
 }
