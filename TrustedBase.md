@@ -378,6 +378,17 @@ bits (legacy mode); every invalidation goes through the invalidation queue; a un
 store into a structure it reads written back. That a queued IOTLB invalidation with DW set drains pending DMA writes
 in legacy mode is taken from the VT-d specification and has not been tested on hardware.
 
+For interrupts (§6.7) the boot masks each unit's own event interrupts, which interrupt remapping does not cover (VT-d
+5.1): fault, invalidation completion, page request (`ECAP.PRS`) and performance monitoring (`ECAP.PMS`), and fails when a
+mask does not read back set. A DMA or interrupt request that remapping blocks is then only recorded in the unit's
+fault-recording registers, until they are full, and stays blocked; nothing but the DMA self-test reads the records.
+Interrupt remapping is on in every unit, with a 256-entry table whose entries are all not present (an immutable all-zero
+static) and with CFI clear (cleared in a write of its own, then checked), so every MSI and every other write to the
+interrupt address range is blocked, in either APIC mode (IRTA.EIME stays 0; with no entry present the destination format
+never matters). The loader fails unless every PCI function its bus scan finds lies in some unit's device scope (a unit
+with INCLUDE_PCI_ALL, or an entry that names the function or a bridge above it), every I/O APIC of the MADT is listed in
+some unit's scope, and the MCFG names PCI segment 0 alone. What remains assumed is P4 of §6.7.
+
 ### 6.6 Page walker
 
 The kernel and the loader preset the Accessed and Dirty bits of every present page-table entry
@@ -392,56 +403,81 @@ The interrupt model (`CpuInterruptState` and the module text of `src/cpu/cpu_op.
 events `kernel_k_timer_raised`, `kernel_k_interrupt_delivered` and `kernel_k_halt_issued` of §5) is faithful only under
 the hardware facts, glue duties and platform assumptions below. Sections are those of the Intel SDM Vol. 3A (order
 253668-080US) unless said otherwise; the target machines are Intel. Under QEMU/KVM the boots test the glue's side only:
-KVM delivers no NMI in an STI shadow and never dispenses the spurious vector, so neither the NMI handler's skip of the
-`hlt` nor the spurious gate runs in a test.
+KVM delivers no NMI in an STI shadow (it waits for the shadow to end before it injects one) and never dispenses the
+spurious vector, so in a test the NMI handler's skip of the `hlt` runs only in the boot's self-check
+(`check_nmi_halt_skip`: a frame at the `hlt` pushed through the NMI gate), and the spurious gate never runs; the
+`nmi-storm` variant of `boot/run-all.sh` checks that NMIs at halts lose no wake-up.
 
 Hardware facts:
-- HW1. A fixed interrupt accepted by a cpu's local APIC while its interrupt flag is clear stays in its IRR until the
-  flag is set and its priority class is above the processor priority; further instances of the same vector merge into
-  that IRR bit, and one more can be accepted while one is in service (§11.8.4). In the model an IPI is pending from the
-  sender's ICR write on: on its way, or accepted.
-- HW2. After an `sti` that sets the flag, no maskable interrupt is delivered before the next instruction completes
-  (§6.8.1); a `hlt` executed with a deliverable interrupt pending resumes at once, with the saved `rip` after the `hlt`
-  (Vol. 2, HLT). An NMI may be delivered between the `sti` and the `hlt` (§6.8.1: NMIs "may" be inhibited there); the
-  NMI handler then skips the `hlt` (below).
-- HW3. `hlt` ends on a deliverable maskable interrupt, an NMI, an SMI unless the SMI handler restarts the halt, INIT
-  or RESET; after an interrupt or an NMI the saved `rip` is the instruction after the `hlt` (Vol. 2, HLT).
-- HW4. NMIs are delivered whatever the interrupt flag; further NMIs are held while an NMI handler runs, until its
-  `iretq` (§6.7.1).
+- HW1. A maskable interrupt is delivered only while the cpu's interrupt flag is set (§6.8.1). A fixed interrupt
+  accepted by a cpu's local APIC while its interrupt flag is clear stays in its IRR until the flag is set and its
+  priority class is above the processor priority; further instances of the same vector merge into that IRR bit, and one
+  more can be accepted while one is in service (§11.8.4). In the model an IPI is pending from the sender's ICR write on:
+  on its way, or accepted.
+- HW2. After an `sti` that sets the flag, no maskable interrupt is delivered on the instruction boundary that follows
+  it (§6.8.1), so none between the `sti` and the `hlt` of `veriflat_enable_interrupts_and_halt`; a `hlt` executed with a
+  deliverable interrupt pending resumes at once, with the saved `rip` after the `hlt` (Vol. 2, HLT). An NMI may be
+  delivered on that boundary (§6.8.1: NMIs "may" be inhibited there), and its delivery ends the inhibition, so an
+  interrupt pending then could be taken before the `hlt`, which would halt with it consumed; the NMI handler therefore
+  skips the `hlt` (glue duties below).
+- HW3. `hlt` ends on a deliverable maskable interrupt, an NMI, an SMI unless the SMI handler restarts the halt, INIT,
+  BINIT# or RESET; after an interrupt or an NMI the saved `rip` is the instruction after the `hlt` (Vol. 2, HLT, which
+  also names a debug exception: the kernel sets no debug register and runs with TF clear).
+- HW4. NMIs are delivered whatever the interrupt flag; they come from the remote flushes and possibly from the
+  platform (P5); further NMIs are held while an NMI handler runs, until its `iretq` (§6.7.1).
 - HW5. A fixed IPI to a software-enabled local APIC is accepted in finite time (a failed delivery is retried,
   §11.7); a vector in a cpu's IRR is delivered in finite time once the flag is set, given the glue duties below (TPR 0,
   EOI first).
 - HW6. A one-shot local APIC timer armed with a nonzero count raises its vector once, when the count runs out, and a
   write of 0 to its initial count stops it (§11.5.4); it keeps counting in the C-state that `hlt` enters (CPUID.06H:EAX
-  ARAT, which the boot logs, or `hlt` entering C1 or C1E only).
+  ARAT, which a timer build requires at boot: it stops with a panic without it).
 - HW7. The sender's stores before an IPI are visible to the target's handler: in x2APIC mode the glue's `mfence;
   lfence` before the ICR write orders them, and in xAPIC mode the ICR write is an uncached store, ordered after them
   (§11.12.3).
 - HW8. The spurious vector is dispensed only for an interrupt that was masked between its request and its
   acknowledgement (§11.9); it sets no in-service bit.
 
+Besides a delivery of a modelled vector (`kernel_k_interrupt_delivered`), a halt can end on an NMI, on a delivery of a
+vector outside the model (one that arrives despite the glue duties below, or the spurious vector), on an SMI that does
+not restart it (P2), on a machine check (P3), or on INIT, BINIT# or RESET (a reset of the machine, P1). None of them
+changes model state: the NMI handler and the handlers of other vectors touch nothing the model sees, SMM leaves the
+state alone, and a machine check or a reset ends the machine. After the first three the cpu returns from
+`halt_until_interrupt`, and the entry of its next kernel step clears `halted` (`CpuOpArray::enter_step`); until then the
+model shows the cpu halted while it runs with its flag set, which only makes the halting invariants ask for wake-ups the
+cpu no longer needs.
+
 Glue duties (`boot/kernel/src/`; trusted, checked by no tool):
 - On every cpu, in both APIC modes (`lapic::program`): the local APIC software-enabled with spurious vector 0xff; TPR
-  0; one EOI for every in-service bit the firmware left; the timer stopped (one-shot, initial count 0, divide by 2), then
-  unmasked with vector 32; LINT0, LINT1 and the error, performance-counter, thermal and CMCI entries masked as far as
-  they exist, except an entry the firmware routed to SMI.
+  0; one EOI for every in-service bit the firmware left; the error entry masked first, with a legal vector (an LVT write
+  with a vector below 16 may signal an illegal-vector error, §11.5.2); the timer stopped (one-shot, which disarms a TSC
+  deadline, initial count 0, divide by 2), then unmasked with vector 32, or left masked in a `no-timer` build, where
+  only cpu 0 with `reset_after=` unmasks it, in TSC-deadline mode, for one interrupt; LINT0, LINT1 and the
+  performance-counter, thermal and CMCI entries masked as far as they exist (CMCI only where IA32_MCG_CAP reports it),
+  except an entry the firmware routed to SMI. With LINT1 masked the platform's NMIs through the NMI pin do not reach a
+  cpu; the kernel's own NMIs are IPIs, which no LVT entry masks.
 - `interrupt::init`: the PICs moved to vectors 0xe0-0xef and masked; vector 0xff goes to `spurious_interrupt`, which
-  does nothing (no EOI); every other vector from 32 without a handler of its own goes to `unexpected_irq`, which
-  signals EOI and changes no model state; every gate is an interrupt gate.
-- `iommu::init_unit`: interrupt remapping on every unit with an empty table and compatibility format off, so every MSI
-  is blocked; the units' fault, invalidation and page-request event interrupts masked (they bypass interrupt
-  remapping). The I/O APIC is never programmed.
+  signals no EOI unless vector 0xff is in service (an interrupt really sent with vector 0xff, which nothing is
+  programmed to send; a spurious dispense sets no in-service bit); every other vector from 32 without a handler of its
+  own goes to `unexpected_irq`, which signals EOI and changes no model state; every gate is an interrupt gate.
+- `iommu::init_unit` (§6.5): interrupt remapping on every unit with a table of not-present entries and CFI cleared and
+  checked, so every MSI and every I/O APIC message is blocked; the units' fault, invalidation-completion, page-request and
+  performance-monitoring interrupts, which bypass interrupt remapping, masked and read back, so a blocked request is only
+  recorded. The I/O APIC and the HPET are never programmed.
 - The premises of leaving the in-service register, EOI and priorities out of the model: every source is
   edge-triggered (the timer and fixed IPIs); TPR stays 0; the handlers of the timer, wake-up and running-to-idle vectors
   signal EOI first, before anything that may run long or reach the `sti; hlt` of the idle loop. An in-service vector
   then only orders deliveries, and the model may let any pending vector be delivered whenever the flag is set.
-- The timer handler re-arms the timer while `timer_on`; the Off wait stops the timer.
-- The NMI handler (`handle_nmi`) serves the flush requests posted to its cpu, does nothing for any other NMI, takes no
-  lock, logs nothing, sends no interrupt, executes no `cli`, `sti` or EOI, and writes the interrupted state in one case
-  only: a ring-0 `rip` at the `hlt` of `veriflat_enable_interrupts_and_halt` moves past it, so that the halt is skipped
-  (HW2).
+- The timer handler re-arms the timer while `timer_on`; the Off wait stops the timer; a timer build does not boot
+  without ARAT (HW6).
+- The NMI handler (`handle_nmi`) serves the flush requests posted to its cpu and does nothing for any other NMI. Apart
+  from the flushes, whose effects the remote-flush contracts (§3.6) state within the sender's step, it touches no
+  modelled state: no kernel object, no lock, and no part of `cpu_op` (the interrupt flag, the pending vectors and the
+  halt state stay as the interrupted code left them). It takes no lock, logs nothing, sends no interrupt, executes no
+  `cli`, `sti` or EOI, and writes the interrupted state in one case only: a ring-0 `rip` at the `hlt` of
+  `veriflat_enable_interrupts_and_halt` moves past it, so that the halt is skipped (HW2). Its counters (flushes served,
+  halts skipped) are glue state.
 - The trap layer halts only as §6.2 states.
-- Every cpu sets CR4.MCE once its IDT is loaded.
+- Every cpu sets CR4.MCE once its IDT is loaded (P3).
 
 Platform assumptions (they cannot be programmed away):
 - P1. After boot no INIT, SIPI or SMI delivery-mode IPI is sent to a cpu (the glue sends INIT and SIPI only in
@@ -451,13 +487,25 @@ Platform assumptions (they cannot be programmed away):
   between the `sti` and the `hlt` of `veriflat_enable_interrupts_and_halt`, or RSM returns there with that STI's
   interrupt shadow still in effect (otherwise a pending interrupt could be taken before the `hlt`, the race the NMI
   handler removes for NMIs).
-- P3. A machine check is fatal: the `machine_check` handler logs it and stops the machine (a machine check while one is
-  in progress shuts the processor down). No recovery is claimed.
-- P4. Every PCI function lies in the device scope of a remapping unit, so its MSIs and DMA requests go through
-  interrupt and DMA remapping.
+- P3. A machine check is fatal; no recovery is claimed. Once a cpu has set CR4.MCE, a machine check signalled to it
+  enters the `machine_check` gate (IST1), whose handler logs it and stops the machine (`exit_qemu`: the QEMU debug-exit
+  port, a reset with `ramlog=`, else a `hlt` loop with interrupts off). Before CR4.MCE is set (the loader and the early
+  boot), while a machine check is in progress (the handler never clears MCG_STATUS.MCIP) or on a fault inside the
+  handler, the processor shuts down instead; a handler that interrupted its own cpu's console output waits for ever
+  instead of logging. Tested under KVM with the QEMU monitor's `mce` (an uncorrected error on cpu 1: logged, QEMU exit
+  status 7).
+- P4. The DMAR table is right: every DMA and interrupt request of a PCI function or an I/O APIC reaches the unit whose
+  device scope names it (the loader checks only that the scopes name every function its bus scan finds and every I/O
+  APIC, §6.5), and no PCI function appears after boot outside the scopes (a hot-plug onto a root bus). No other
+  requester that the glue leaves alone (an HPET timer left with FSB delivery, an ACPI namespace device) sends interrupt
+  messages that no unit remaps.
+- P5. An NMI from the platform (the chipset on SERR# or IOCHK#, a BMC's diagnostic NMI, firmware or a hypervisor)
+  reports nothing the kernel must act on: the glue masks LINT1, where the platform's NMIs usually arrive, so those are
+  dropped, and the NMI handler does nothing for an NMI that finds no flush request posted.
 - Not assumed: that cpu 0's local APIC holds no pending or in-service vector at handover. The glue clears in-service
-  bits with EOIs; nothing can clear the IRR, but a stale vector 32 is a timer raise, which the model allows at any time,
-  and any other vector goes to `unexpected_irq`.
+  bits with EOIs; nothing can clear the IRR, but a stale vector is delivered once interrupts are on: 32 as a timer
+  raise, which the model allows at any time; 64, 65 or 0xff to its own handler, which acknowledges it and posts nothing,
+  an event with no model effect; any other from 32 up to `unexpected_irq`.
 
 Deadlockfree item (g) and the timer form of liveness hypothesis (1) rest on HW3, HW5, HW6 and the timer and TPR duties;
 the wake-up of a halted cpu without the timer (feature `no-timer`) rests also on HW2 and P2.
@@ -466,7 +514,7 @@ the wake-up of a halted cpu without the timer (feature `no-timer`) rests also on
 
 | Component | Path | Lines | Role |
 |---|---|---|---|
-| Loader | `boot/aloader/` (with `crt0.asm`, `multiboot2_header.asm`, `linker.ld`) | 3,357 | multiboot loader: memory map, PCI scan and BAR report, kernel and dom0 ELF load, initial page tables |
+| Loader | `boot/aloader/` (with `crt0.asm`, `multiboot2_header.asm`, `linker.ld`) | 3,484 | multiboot loader: memory map, PCI scan and BAR report, DMAR scope check, kernel and dom0 ELF load, initial page tables |
 | ELF parser | `boot/aelf/` | 607 | ELF loading for the loader |
 | Kernel glue | `boot/kernel/` (with `ap_start.asm`) | 6,646 | boot, cpu bring-up, GDT/IDT/TSS, LAPIC/IOAPIC, timer, trap and syscall entry, idle loop, platform hooks, IOMMU driver, debug syscalls |
 | Support crates | `boot/astd/`, `boot/vsys/`, `boot/ns16550a/`, `boot/kernel-logger/` | 619, 863, 365, 105 | library code, the syscall ABI of user programs, serial driver, logger |

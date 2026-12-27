@@ -144,6 +144,24 @@ fn functions(bus: u8) -> impl Iterator<Item = (u8, u8)> {
     .filter(move |&(device, function)| unsafe { read(bus, device, function, VENDOR_DEVICE) } & 0xffff != 0xffff)
 }
 
+/// Every function present on segment 0 as `(bus, device, function)`, in B/D/F order.
+pub fn all_functions() -> impl Iterator<Item = (u8, u8, u8)> {
+    (0..=255u8).flat_map(|bus| functions(bus).map(move |(device, function)| (bus, device, function)))
+}
+
+/// The secondary and subordinate bus numbers of the PCI-to-PCI bridge at `(bus, device, function)`; `None` when no
+/// bridge with assigned buses is there.
+pub fn bridge_buses(bus: u8, device: u8, function: u8) -> Option<(u8, u8)> {
+    if unsafe { read(bus, device, function, VENDOR_DEVICE) } & 0xffff == 0xffff
+        || unsafe { read(bus, device, function, HEADER_TYPE) } >> 16 & 0x7f != 1
+    {
+        return None;
+    }
+    let buses = unsafe { read(bus, device, function, BRIDGE_BUSES) };
+    let (secondary, subordinate) = ((buses >> 8) as u8, (buses >> 16) as u8);
+    (secondary != 0 && subordinate >= secondary).then_some((secondary, subordinate))
+}
+
 /// The number of BAR registers of a function with header type `header_type`: 6 for a device, 2 for a bridge.
 fn bar_count(header_type: u32) -> u8 {
     match header_type {
