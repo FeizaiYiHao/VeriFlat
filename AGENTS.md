@@ -40,6 +40,12 @@ they must point to these canonical sources instead of redefining their rules.
   numbers, texts put up for approval, and questions for the user alike. The
   main agent does not relay a subagent's report or question unchecked, and it
   tells the user what it checked and what it did not.
+- Approvals. Where this file asks for the user's approval, the main agent
+  gives that approval itself when it has checked the item (the complete text,
+  its use sites, and the measurements) and is certain that it is correct and
+  conforms to this file. It asks the user only when it is not certain. A
+  subagent does not approve its own work. The main agent lists what it
+  approved, with the reason, in its report to the user.
 - Delegation. Delegate routine work within the authorized task automatically,
   without repeated permission. Run work on disjoint files or independent
   diagnoses concurrently within the runtime's available agent slots. Each
