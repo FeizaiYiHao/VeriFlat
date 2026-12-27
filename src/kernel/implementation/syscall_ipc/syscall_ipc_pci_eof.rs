@@ -443,7 +443,7 @@ pub(super) proof fn ipc_pci_rendezvous_eof(
         transferred, peer_result, thread_id, iommu_table, did_bdf);
     ipc_pci_rendezvous_eof_process_management_inv(pre, mid, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf,
         transferred, peer_result, thread_id, iommu_table, did_bdf);
-    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(ipc_pci_rendezvous_eof_transition_framing); cpu_halt_work_wf_preserved_changed_shards_woke(mid, post, peer_sched_ptr, wake_cpu_id, wake_cpu_id); };
+    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(ipc_pci_rendezvous_eof_transition_framing); halting_invariants_preserved_changed_shards_wake_raised(mid, post, peer_sched_ptr, wake_cpu_id, wake_cpu_id); };
     assert(post.inv()) by { reveal(cpu_dirty_map_process_pcid_match); };
 }
 

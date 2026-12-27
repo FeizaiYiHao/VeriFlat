@@ -372,7 +372,7 @@ pub(super) proof fn cpu_went_off_eof(pre: KernelK, post: KernelK, cpu_id: CpuId,
     cpu_went_off_eof_memory_management_inv(pre, post, cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr);
     cpu_went_off_eof_process_management_inv(pre, post, cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr);
     cpu_went_off_eof_tlb(pre, post, cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr);
-    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(cpu_went_off_eof_transition_framing); cpu_op_unchanged_implies_no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()); scheduler_changed_in_one_shard_implies_no_other_shard_newly_nonempty(pre.sched_mp, post.sched_mp, sched_ptr, cpu_id); offline_table_changed_in_one_cell_implies_no_other_request_newly_set(pre.cpu_offline_mp, post.cpu_offline_mp, flags_ptr, cpu_id); cpu_halt_work_wf_preserved_local(pre, post, cpu_id); };
+    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(cpu_went_off_eof_transition_framing); cpu_op_unchanged_implies_no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()); scheduler_changed_in_one_shard_implies_no_other_shard_newly_nonempty(pre.sched_mp, post.sched_mp, sched_ptr, cpu_id); offline_table_changed_in_one_cell_implies_no_other_request_newly_set(pre.cpu_offline_mp, post.cpu_offline_mp, flags_ptr, cpu_id); halting_invariants_preserved_local(pre, post, cpu_id); };
 }
 
 /// The committed offline, between the lock acquisitions that follow the check's start `snapshot` and the releases and the

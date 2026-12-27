@@ -539,7 +539,7 @@ pub proof fn kernel_k_trap_enter_implies_inv_preserved(pre: KernelK, post: Kerne
     };
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
     assert(no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()));
-    cpu_halt_work_wf_preserved_frame(pre, post);
+    halting_invariants_preserved_frame(pre, post);
 }
 
 pub proof fn kernel_k_trap_return_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId)
@@ -555,7 +555,7 @@ pub proof fn kernel_k_trap_return_implies_inv_preserved(pre: KernelK, post: Kern
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
     assert(no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()));
-    cpu_halt_work_wf_preserved_frame(pre, post);
+    halting_invariants_preserved_frame(pre, post);
 }
 
 pub proof fn kernel_k_trap_divert_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId)
@@ -571,7 +571,7 @@ pub proof fn kernel_k_trap_divert_implies_inv_preserved(pre: KernelK, post: Kern
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
     assert(no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()));
-    cpu_halt_work_wf_preserved_frame(pre, post);
+    halting_invariants_preserved_frame(pre, post);
 }
 
 pub proof fn kernel_k_regs_written_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId, regs: Registers)
@@ -613,7 +613,7 @@ pub proof fn kernel_k_user_store_issued_implies_inv_preserved(pre: KernelK, post
     assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
     assert(no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()));
-    cpu_halt_work_wf_preserved_frame(pre, post);
+    halting_invariants_preserved_frame(pre, post);
 }
 
 pub proof fn kernel_k_user_store_committed_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId, store: PendingStore)
@@ -627,7 +627,7 @@ pub proof fn kernel_k_user_store_committed_implies_inv_preserved(pre: KernelK, p
     assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
     assert(no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()));
-    cpu_halt_work_wf_preserved_frame(pre, post);
+    halting_invariants_preserved_frame(pre, post);
 }
 
 pub proof fn kernel_k_dma_issued_implies_inv_preserved(pre: KernelK, post: KernelK, bdf: PciBdf, dma: PendingDma)
@@ -666,12 +666,12 @@ pub proof fn kernel_k_timer_raised_implies_inv_preserved(pre: KernelK, post: Ker
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
     assert(post.cpu_op.view().interrupts()[cpu_id as int].pending.contains(InterruptVector::Timer));
     assert(no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()));
-    cpu_halt_work_wf_preserved_frame(pre, post);
+    halting_invariants_preserved_frame(pre, post);
 }
 
 /// A wake-up vector raised on cpu `cpu_id` by a sender's step (`ipi_wake_under_work_lock`) keeps `inv()`: only the
 /// target's pending vectors change.
-pub proof fn cpu_op_wake_raised_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId)
+pub proof fn ipi_wake_under_work_lock_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId)
     requires
         pre.inv(),
         index_valid(NUM_CPUS, cpu_id),
@@ -692,10 +692,10 @@ pub proof fn cpu_op_wake_raised_implies_inv_preserved(pre: KernelK, post: Kernel
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
     assert(post.cpu_op.view().interrupts()[cpu_id as int].pending.contains(InterruptVector::Wake));
     assert(no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()));
-    cpu_halt_work_wf_preserved_frame(pre, post);
+    halting_invariants_preserved_frame(pre, post);
 }
 
-pub proof fn kernel_k_interrupt_taken_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId, vector: InterruptVector)
+pub proof fn kernel_k_interrupt_delivered_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId, vector: InterruptVector)
     requires
         pre.inv(),
         kernel_k_interrupt_delivered(pre, post, cpu_id, vector),
@@ -706,10 +706,10 @@ pub proof fn kernel_k_interrupt_taken_implies_inv_preserved(pre: KernelK, post: 
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
     assert(no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()));
-    cpu_halt_work_wf_preserved_frame(pre, post);
+    halting_invariants_preserved_frame(pre, post);
 }
 
-pub proof fn kernel_k_sti_hlt_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId)
+pub proof fn kernel_k_halt_issued_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId)
     requires
         pre.inv(),
         kernel_k_halt_issued(pre, post, cpu_id),
@@ -720,7 +720,7 @@ pub proof fn kernel_k_sti_hlt_implies_inv_preserved(pre: KernelK, post: KernelK,
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
     assert(no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()));
-    cpu_halt_work_wf_preserved_frame(pre, post);
+    halting_invariants_preserved_frame(pre, post);
 }
 
 // Each environment event below happens while a thread is between two of its kernel sections. Its boundary lemma
@@ -1008,7 +1008,7 @@ pub proof fn remote_kernel_k_interrupt_delivered_implies_kernel_step_boundary_fr
         cpu_id != lctx.cpu_id(),
     ensures kernel_step_boundary_framing(pre, post, lctx),
 {
-    assert(post.inv()) by { kernel_k_interrupt_taken_implies_inv_preserved(pre, post, cpu_id, vector); };
+    assert(post.inv()) by { kernel_k_interrupt_delivered_implies_inv_preserved(pre, post, cpu_id, vector); };
     held_kernel_objects_unchanged_reflexive(&pre, &lctx);
     assert(held_owner_rodata_unchanged(pre, post, lctx)) by { reveal(container_thread_wf); reveal(process_thread_wf); reveal(container_process_wf); reveal(container_owned_pages_wf); };
     reveal(cpu_op_wf); reveal(LockedArray::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);
@@ -1023,7 +1023,7 @@ pub proof fn remote_kernel_k_halt_issued_implies_kernel_step_boundary_framing(pr
         cpu_id != lctx.cpu_id(),
     ensures kernel_step_boundary_framing(pre, post, lctx),
 {
-    assert(post.inv()) by { kernel_k_sti_hlt_implies_inv_preserved(pre, post, cpu_id); };
+    assert(post.inv()) by { kernel_k_halt_issued_implies_inv_preserved(pre, post, cpu_id); };
     held_kernel_objects_unchanged_reflexive(&pre, &lctx);
     assert(held_owner_rodata_unchanged(pre, post, lctx)) by { reveal(container_thread_wf); reveal(process_thread_wf); reveal(container_process_wf); reveal(container_owned_pages_wf); };
     reveal(cpu_op_wf); reveal(LockedArray::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);

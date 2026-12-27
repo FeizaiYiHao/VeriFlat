@@ -88,6 +88,6 @@ pub(super) proof fn cpu_online_child_eof(pre: KernelK, post: KernelK, cpu_set_pt
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
-    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(cpu_online_child_eof_transition_framing); cpu_interrupt_state_wf_at(pre.cpu_op.view(), target_cpu_id); assert(post.cpu_op.view().interrupts()[target_cpu_id as int].pending.contains(InterruptVector::Wake)); assert(no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view())); cpu_halt_work_wf_preserved(pre, post); };
+    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(cpu_online_child_eof_transition_framing); cpu_interrupt_state_wf_at(pre.cpu_op.view(), target_cpu_id); assert(post.cpu_op.view().interrupts()[target_cpu_id as int].pending.contains(InterruptVector::Wake)); assert(no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view())); halting_invariants_preserved(pre, post); };
 }
 }
