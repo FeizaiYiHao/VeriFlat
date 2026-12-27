@@ -59,10 +59,12 @@ pub fn ipi_wake_for_work(target: CpuId, Tracked(cpu_op): Tracked<&mut CpuOpArray
 
 /// Halt cpu `cpu_id`, whose last kernel step decided to halt: `sti; hlt` (`veriflat_enable_interrupts_and_halt`), the
 /// environment event `kernel_k_sti_hlt_executed`. It returns after the event that ends the halt, or at once when the cpu
-/// does not halt: a delivery (`kernel_k_interrupt_delivered`), an NMI from any source (a flush NMI in the sender's step,
-/// another one as `kernel_k_halt_ended`; one between the `sti` and the `hlt` makes the handler skip the `hlt`), an SMI
-/// whose handler does not restart the halt, or a vector outside the model (`unexpected_irq`, the spurious vector; both
-/// `kernel_k_halt_ended`). At the return the cpu's interrupt flag is set, it is not halted and no halt is decided; what
+/// does not halt: a delivery (`kernel_k_interrupt_delivered`), an NMI from any source (a flush NMI in the sender's step
+/// when the cpu was halted at that step, as `kernel_k_halt_ended` when the halt began after it, since the remote flushes
+/// run in the sender's Release phase; any other NMI as `kernel_k_halt_ended`; one between the `sti` and the `hlt` makes
+/// the handler skip the `hlt`), an SMI whose handler does not restart the halt, a vector outside the model
+/// (`unexpected_irq`, the spurious vector), or a further instance of a modelled vector that was on its way while an
+/// earlier one was delivered (these three `kernel_k_halt_ended`). At the return the cpu's interrupt flag is set, it is not halted and no halt is decided; what
 /// else changed meanwhile is what those events and other cpus' steps did. Called by the trap layer only, right after a
 /// kernel step of `cpu_id` that decided to halt (`CpuLockedArray::exit_step_wunlock_own_cpu_for_halt`), with no
 /// instruction in between that sets the interrupt flag. Verified code does not call it.

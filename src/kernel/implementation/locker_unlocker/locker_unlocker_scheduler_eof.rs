@@ -25,7 +25,7 @@ pub(super) proof fn scheduler_shard_lock_op_eof(pre: KernelK, post: KernelK, sch
 {
     assert(scheduler_objects_wf(post.sched_mp)) by { reveal(scheduler_objects_wf); };
     assert(scheduler_invariant_fields_unchanged(pre.sched_mp, post.sched_mp)) by { scheduler_lock_op_implies_scheduler_invariant_fields_unchanged(pre.sched_mp, post.sched_mp, sched_ptr, cpu_id); };
-    cpu_op_unchanged_implies_halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view());
+    cpu_op_unchanged_implies_cpus_halting_with_no_vector_pending_were_so_in_same_op(pre.cpu_op.view(), post.cpu_op.view());
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
     assert(post.memory_management_inv()) by { scheduler_pages_wf_preserved_for_page_state_eq(pre.sched_mp, post.sched_mp, pre.pg_arr, post.pg_arr); };
     assert(post.process_management_inv()) by { reveal(container_thread_wf); reveal(container_scheduler_wf); reveal(thread_scheduler_wf); };

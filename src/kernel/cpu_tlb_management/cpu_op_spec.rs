@@ -110,8 +110,9 @@ pub open spec fn cpu_halting_with_no_vector_pending(cpu_op: CpuOpArray, cpu_id: 
 /// or is woken: an Idle cpu inside a kernel step or awake (its next idle-loop iteration looks at its shard), and a halting
 /// cpu with a vector pending (the vector ends or prevents the halt). Not covered at all: a thread on another shard
 /// (stealable, or orphaned), which the rebalance and orphan pulls find in an idle-loop iteration of a cpu of the container;
-/// in the timer build every cpu runs one at its next tick at the latest, in the `no-timer` build a halted cpu does not
-/// resume for such a thread (TrustedBase §6.7).
+/// in the timer build a halted cpu runs one after its next tick at the latest (a cpu that runs a thread pulls only from an
+/// orphan shard, on every `ORPHAN_PULL_TICKS`-th tick), in the `no-timer` build a halted cpu does not resume for such a
+/// thread (TrustedBase §6.7).
 #[verifier::opaque]
 pub open spec fn own_shard_empty_while_halting(cpu_op: CpuOpArray, cpu_arr: CpuLockedArray, sched_mp: SchedulerUnLockedMap) -> bool {
     forall|sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId|

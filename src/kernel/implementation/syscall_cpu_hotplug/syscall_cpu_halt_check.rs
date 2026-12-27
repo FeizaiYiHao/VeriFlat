@@ -17,7 +17,8 @@ pub enum HaltCheckResult {
 /// lock, its offline request cell and its own shard, the Idle cpu checks that its own shard is empty and its request
 /// bit clear (`own_shard_empty_and_no_offline_request`); then it leaves its kernel step with its interrupt flag still
 /// clear, so that the trap layer's `sti; hlt` follows with interrupts off since this step, and a wake-up sent by a
-/// later section that gives it work stays pending and keeps the halt from happening. `Continue` when it found work,
+/// later section that gives it work stays pending and keeps the halt from happening, or ends it when it is still on its
+/// way. `Continue` when it found work,
 /// `Refused` when a killer marked the cpu, without taking the lock. No outcome changes a kernel object or is a U step.
 pub fn cpu_halt_check(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId) -> (ret: HaltCheckResult)
     requires

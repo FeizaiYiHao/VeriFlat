@@ -12,8 +12,9 @@
 //! trampolines; the trap U steps and the step-boundary havoc account for the trampolines' writes.
 //!
 //! TCB model of each cpu's interrupt hardware (`CpuInterruptState`, field `interrupts`): the vectors pending for it
-//! (accepted by its local APIC, or sent and on their way there), its interrupt flag (RFLAGS.IF), and whether it executed
-//! `hlt` and has not resumed; and, beside it, the trap layer's control state `halt_decided`: whether the cpu's last kernel
+//! (accepted by its local APIC, sent and on their way there, or owed by a section that has passed its serialization
+//! point and not yet written the ICR), its interrupt flag (RFLAGS.IF), and whether it executed `hlt` and has not resumed;
+//! and, beside it, the trap layer's control state `halt_decided`: whether the cpu's last kernel
 //! step decided to halt and its `sti; hlt` has not executed yet. The writers are the own-cpu step entry and exits, the IPI
 //! senders (`ipi_wake`, `ipi_wake_for_work`), the remote flushes (their NMI ends a halt), the trusted halt
 //! (`halt_until_interrupt`) and the environment events of `kernel_env_step_spec.rs` (the timer raising its vector, a
@@ -27,8 +28,9 @@
 //!
 //! NMIs are outside this model. They are not maskable, so one can arrive at any instruction, also inside a kernel step.
 //! The remote flushes (`flush_remote_pcid`, `flush_remote_va_range`) send them, and their contracts state their effect
-//! within the sender's step, among it that the target is not halted afterwards; the platform may send others (firmware or
-//! a hypervisor; the glue masks LINT1), and the end of a halt by one of those is the event `kernel_k_halt_ended`. This is
+//! within the sender's step, among it that the target is not halted afterwards (a halt that begins after that step and is
+//! ended by the same NMI ends as `kernel_k_halt_ended`); the platform may send others (firmware or a hypervisor; the glue
+//! masks LINT1), and the end of a halt by one of those is the event `kernel_k_halt_ended`. This is
 //! sound only because the trap layer's NMI handler (`handle_nmi`) serves the flush requests posted to its cpu, does nothing
 //! for any other NMI, returns with `iretq`, and does nothing else: it takes no lock, logs nothing, sends no interrupt,
 //! executes no `cli`, `sti` or EOI (so the interrupt flag and the pending vectors are as the interrupted code left them),
@@ -36,7 +38,8 @@
 //! `veriflat_enable_interrupts_and_halt`, which it can only have done between that `sti` and that `hlt` (a processor need
 //! not hold NMIs back in the STI shadow) or after an SMI handler restarted that halt, it moves the saved `rip` past the
 //! `hlt`, so that `halt_until_interrupt` returns without halting, or after a shorter halt. `kernel_k_sti_hlt_executed`
-//! leaves open whether the cpu halts, so either is one of its outcomes.
+//! leaves open whether the cpu halts, so the skipped `hlt` is one of its outcomes; the end of the shorter halt is
+//! `kernel_k_halt_ended`.
 use vstd::prelude::*;
 use crate::*;
 
@@ -74,29 +77,35 @@ pub ghost struct PendingStore {
 /// step (`CpuOpArray::ipi_running_to_idle`). No other vector is programmed: the glue masks the PICs (after moving their
 /// vectors out of the exception range) and every local interrupt but the timer, never programs the I/O APIC, blocks every
 /// MSI by interrupt remapping (an empty table, compatibility format off), and masks the remapping units' own event
-/// interrupts (TrustedBase §6.7). A vector that arrives anyway, and the local APIC's spurious vector, change no model state:
-/// their handlers (`unexpected_irq`, `spurious_interrupt`) touch nothing the model sees.
+/// interrupts (TrustedBase §6.7). A vector that arrives anyway, and the local APIC's spurious vector, change no model state
+/// but one: they can end a halt (`kernel_k_halt_ended`). Their handlers (`unexpected_irq`, `spurious_interrupt`) touch
+/// nothing else the model sees.
 pub ghost enum InterruptVector {
     Timer,
     Wake,
 }
 
-/// The interrupt hardware of one cpu: the vectors pending for it, each accepted by its local APIC (in its IRR) or sent and
-/// on its way there, at most one instance each (the IRR has one bit per vector: a vector raised again while pending
-/// merges with it; once one is delivered, one more instance can be accepted while the first is in service, which the model
-/// shows as a new raise); its interrupt flag, RFLAGS.IF; and whether it executed `hlt` and has not resumed.
+/// The interrupt hardware of one cpu: the vectors pending for it, each accepted by its local APIC (in its IRR), sent
+/// and on its way there, or owed by a section that has passed its serialization point and not yet written the ICR
+/// (the wake-up sends run in the Release phase). One entry per vector: the IRR has one bit per vector, so a vector
+/// raised again while accepted merges with it, and once one is delivered one more instance can be accepted while
+/// the first is in service, which the model shows as a new raise. Two instances on their way at the same time are
+/// one entry too; when the first is delivered before the second is accepted, the second delivery is no
+/// `kernel_k_interrupt_delivered` (it changes no model state, or is `kernel_k_halt_ended` when it ends a halt). Its
+/// interrupt flag, RFLAGS.IF; and whether it executed `hlt` and has not resumed.
 ///
 /// `interrupt_flag` is the hardware flag before and after every kernel step and every environment event. The instructions
-/// that change it between those points are the `cli` before the instruction that grants the own-cpu lock and the `sti`
-/// after the release that ends a step (each touches only its own cpu, so the step is placed at one instant with it), the
-/// `sti` before a cpu's first kernel step (`kernel_k_interrupts_enabled`) and the `sti` of `sti; hlt`
+/// that change it are parts of steps and events: the `cli` before the instruction that grants the own-cpu lock and the
+/// `sti` after the release that ends a step (each touches only its own cpu, so the step is placed at one instant with it),
+/// the `sti` before a cpu's first kernel step (`kernel_k_interrupts_enabled`) and the `sti` of `sti; hlt`
 /// (`kernel_k_sti_hlt_executed`). The hardware also clears the flag at every gate and at `syscall`, and the trap layer
 /// clears it on its own way out; each such stretch lies inside one event, which begins and ends with the flag set:
 /// `kernel_k_trap_enter` (the gate or `syscall` to the trampoline's `sti`), `kernel_k_interrupt_delivered` in ring 0 (the
 /// handler, to its `iretq`), `kernel_k_trap_return` and `kernel_k_trap_divert` (the `cli` of `restore_frame` to the
 /// return, or to the `sti` on the idle stack); or inside an excursion that writes no model state and is no event: a round
 /// of the own-cpu lock that loses (its `cli`, then `sti`), a ring-3 `int3` (its gate to the `iretq` of `restore_frame`), an
-/// NMI, a machine check (fatal), and the trap layer's console output, which restores the flag.
+/// NMI, a machine check (fatal), and the trap layer's console output, which restores the flag. A cpu that has stopped for
+/// good (`exit_qemu`) is outside these statements (TrustedBase §6.2).
 pub ghost struct CpuInterruptState {
     pub pending: Set<InterruptVector>,
     pub interrupt_flag: bool,

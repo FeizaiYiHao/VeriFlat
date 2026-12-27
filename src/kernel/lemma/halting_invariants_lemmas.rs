@@ -4,7 +4,7 @@ use crate::kernel::*;
 
 verus! {
 /// Every cpu halting with no vector pending in `post` was so in `pre`, and has the same running state.
-pub open spec fn halting_cpus_were_halting_in_same_op(pre: CpuOpArray, post: CpuOpArray) -> bool {
+pub open spec fn cpus_halting_with_no_vector_pending_were_so_in_same_op(pre: CpuOpArray, post: CpuOpArray) -> bool {
     forall|cpu_id: CpuId| #![trigger post.interrupts()[cpu_id as int]]
         index_valid(NUM_CPUS, cpu_id) && cpu_halting_with_no_vector_pending(post, cpu_id)
             ==> cpu_halting_with_no_vector_pending(pre, cpu_id) && post.view()[cpu_id as int] == pre.view()[cpu_id as int]
@@ -35,7 +35,7 @@ pub proof fn no_new_work_for_halting_cpus_implies_halting_invariants_preserved(p
     requires
         own_shard_empty_while_halting(pre.cpu_op.view(), pre.cpu_arr, pre.sched_mp),
         offline_requests_clear_while_halting(pre.cpu_op.view(), pre.cpu_offline_mp),
-        halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()),
+        cpus_halting_with_no_vector_pending_were_so_in_same_op(pre.cpu_op.view(), post.cpu_op.view()),
         forall|cpu_id: CpuId| #![trigger post.cpu_op.view().interrupts()[cpu_id as int]]
             index_valid(NUM_CPUS, cpu_id) && cpu_halting_with_no_vector_pending(post.cpu_op.view(), cpu_id) ==> {
                 &&& post.cpu_op.view().view()[cpu_id as int] is Idle ==> {
@@ -77,7 +77,7 @@ pub proof fn halting_cpus_and_their_work_unchanged_implies_halting_invariants_pr
     requires
         own_shard_empty_while_halting(pre.cpu_op.view(), pre.cpu_arr, pre.sched_mp),
         offline_requests_clear_while_halting(pre.cpu_op.view(), pre.cpu_offline_mp),
-        halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()),
+        cpus_halting_with_no_vector_pending_were_so_in_same_op(pre.cpu_op.view(), post.cpu_op.view()),
         forall|cpu_id: CpuId| #![trigger post.cpu_arr.spec_index(cpu_id)]
             index_valid(NUM_CPUS, cpu_id) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == pre.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn,
         scheduler_invariant_fields_unchanged(pre.sched_mp, post.sched_mp),
@@ -113,19 +113,19 @@ pub proof fn halting_cpus_and_their_work_unchanged_implies_halting_invariants_pr
 }
 
 /// With the running states, the interrupt states and the halt decisions unchanged, every cpu is halting exactly as before.
-pub proof fn cpu_op_unchanged_implies_halting_cpus_were_halting_in_same_op(pre: CpuOpArray, post: CpuOpArray)
+pub proof fn cpu_op_unchanged_implies_cpus_halting_with_no_vector_pending_were_so_in_same_op(pre: CpuOpArray, post: CpuOpArray)
     requires
         post.view() == pre.view(),
         post.interrupts() == pre.interrupts(),
         post.halt_decided() == pre.halt_decided(),
-    ensures halting_cpus_were_halting_in_same_op(pre, post),
+    ensures cpus_halting_with_no_vector_pending_were_so_in_same_op(pre, post),
 {}
 
 /// Only cpu `cpu_id`'s interrupt state changes, to `state`; the running states and the halt decisions stay. The
 /// interrupt-state invariant holds afterwards when `state` meets its clauses for that cpu, and no cpu is newly halting with
 /// no vector pending when that cpu is not. Stated over the cpu operation states alone, so that an event or a remote flush
 /// proves both facts in a small context.
-pub proof fn one_cpu_interrupt_state_changed_implies_cpu_op_facts(pre: CpuOpArray, post: CpuOpArray, cpu_id: CpuId, state: CpuInterruptState)
+pub proof fn one_cpu_interrupt_state_changed_implies_interrupt_state_wf_and_no_new_halting_cpu(pre: CpuOpArray, post: CpuOpArray, cpu_id: CpuId, state: CpuInterruptState)
     requires
         cpu_interrupt_state_wf(pre),
         index_valid(NUM_CPUS, cpu_id),
@@ -139,7 +139,7 @@ pub proof fn one_cpu_interrupt_state_changed_implies_cpu_op_facts(pre: CpuOpArra
         (state.halted || pre.halt_decided()[cpu_id as int]) && state.pending.is_empty() ==> cpu_halting_with_no_vector_pending(pre, cpu_id),
     ensures
         cpu_interrupt_state_wf(post),
-        halting_cpus_were_halting_in_same_op(pre, post),
+        cpus_halting_with_no_vector_pending_were_so_in_same_op(pre, post),
 {
     cpu_interrupt_state_wf_at(pre, cpu_id);
     assert(post.interrupts()[cpu_id as int] == state);
@@ -169,7 +169,7 @@ pub proof fn one_cpu_interrupt_state_changed_implies_cpu_op_facts(pre: CpuOpArra
 /// Every cpu but `cpu_id` keeps its running state, interrupt state and halt decision. The interrupt-state invariant holds
 /// afterwards when cpu `cpu_id` meets its clauses, and no cpu is newly halting with no vector pending when `cpu_id` is not.
 /// Stated over the cpu operation states alone, so that a step's closure proves both facts in a small context.
-pub proof fn other_cpus_unchanged_implies_cpu_op_facts(pre: CpuOpArray, post: CpuOpArray, cpu_id: CpuId)
+pub proof fn other_cpus_unchanged_implies_interrupt_state_wf_and_no_new_halting_cpu(pre: CpuOpArray, post: CpuOpArray, cpu_id: CpuId)
     requires
         cpu_interrupt_state_wf(pre),
         index_valid(NUM_CPUS, cpu_id),
@@ -187,7 +187,7 @@ pub proof fn other_cpus_unchanged_implies_cpu_op_facts(pre: CpuOpArray, post: Cp
     ensures
         cpu_interrupt_state_wf(post),
         (cpu_halting_with_no_vector_pending(post, cpu_id) ==> cpu_halting_with_no_vector_pending(pre, cpu_id) && post.view()[cpu_id as int] == pre.view()[cpu_id as int])
-            ==> halting_cpus_were_halting_in_same_op(pre, post),
+            ==> cpus_halting_with_no_vector_pending_were_so_in_same_op(pre, post),
 {
     assert(cpu_interrupt_state_wf(post)) by {
         reveal(cpu_interrupt_state_wf);
@@ -209,8 +209,10 @@ pub proof fn other_cpus_unchanged_implies_cpu_op_facts(pre: CpuOpArray, post: Cp
     }
 }
 
-/// Neither the running states nor the interrupt states nor the halt decisions change: both facts carry over.
-pub proof fn interrupt_states_unchanged_implies_cpu_op_facts(pre: CpuOpArray, post: CpuOpArray)
+/// Neither the running states nor the interrupt states nor the halt decisions change: the interrupt-state invariant carries
+/// over, and no cpu is newly halting with no vector pending (by
+/// `cpu_op_unchanged_implies_cpus_halting_with_no_vector_pending_were_so_in_same_op`).
+pub proof fn cpu_op_unchanged_implies_interrupt_state_wf_and_no_new_halting_cpu(pre: CpuOpArray, post: CpuOpArray)
     requires
         cpu_interrupt_state_wf(pre),
         post.view() == pre.view(),
@@ -218,9 +220,10 @@ pub proof fn interrupt_states_unchanged_implies_cpu_op_facts(pre: CpuOpArray, po
         post.halt_decided() == pre.halt_decided(),
     ensures
         cpu_interrupt_state_wf(post),
-        halting_cpus_were_halting_in_same_op(pre, post),
+        cpus_halting_with_no_vector_pending_were_so_in_same_op(pre, post),
 {
     reveal(cpu_interrupt_state_wf);
+    cpu_op_unchanged_implies_cpus_halting_with_no_vector_pending_were_so_in_same_op(pre, post);
 }
 
 /// The halting invariants after the own cpu `cpu_id` leaves its kernel step (`wunlock_own_cpu_eof`). Without a halt decision
@@ -347,7 +350,7 @@ pub proof fn two_shards_grow_only_for_cpus_not_halting_implies_halting_invariant
         own_shard_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp),
         offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp),
 {
-    cpu_op_unchanged_implies_halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view());
+    cpu_op_unchanged_implies_cpus_halting_with_no_vector_pending_were_so_in_same_op(pre.cpu_op.view(), post.cpu_op.view());
     wake_raised_and_two_shards_grow_only_for_cpus_not_halting_implies_halting_invariants_preserved(pre, post, sched_ptr, shard_a, shard_b);
 }
 
@@ -360,7 +363,7 @@ pub proof fn wake_raised_and_two_shards_grow_only_for_cpus_not_halting_implies_h
         offline_requests_clear_while_halting(pre.cpu_op.view(), pre.cpu_offline_mp),
         index_valid(NUM_CPUS, shard_a),
         index_valid(NUM_CPUS, shard_b),
-        halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()),
+        cpus_halting_with_no_vector_pending_were_so_in_same_op(pre.cpu_op.view(), post.cpu_op.view()),
         post.cpu_offline_mp == pre.cpu_offline_mp,
         forall|c: CpuId| #![trigger post.cpu_arr.spec_index(c)]
             index_valid(NUM_CPUS, c) && post.cpu_op.view().view()[c as int] is Idle && cpu_halting_with_no_vector_pending(post.cpu_op.view(), c)
@@ -434,7 +437,7 @@ pub proof fn own_cpu_section_implies_halting_invariants_preserved(pre: KernelK, 
         own_shard_empty_while_halting(pre.cpu_op.view(), pre.cpu_arr, pre.sched_mp),
         offline_requests_clear_while_halting(pre.cpu_op.view(), pre.cpu_offline_mp),
         index_valid(NUM_CPUS, local),
-        halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()),
+        cpus_halting_with_no_vector_pending_were_so_in_same_op(pre.cpu_op.view(), post.cpu_op.view()),
         cpu_halting_with_no_vector_pending(post.cpu_op.view(), local) ==> !(post.cpu_op.view().view()[local as int] is Idle)
             && no_offline_request_newly_set(pre.cpu_offline_mp, post.cpu_offline_mp, local),
         forall|c: CpuId| #![trigger post.cpu_arr.spec_index(c)]
@@ -526,7 +529,7 @@ pub proof fn request_bit_set_only_for_cpu_not_halting_implies_halting_invariants
         own_shard_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp),
         offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp),
 {
-    cpu_op_unchanged_implies_halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view());
+    cpu_op_unchanged_implies_cpus_halting_with_no_vector_pending_were_so_in_same_op(pre.cpu_op.view(), post.cpu_op.view());
     offline_table_changed_in_one_cell_implies_no_other_request_newly_set(pre.cpu_offline_mp, post.cpu_offline_mp, flags_ptr, cpu_id);
     assert forall|c: CpuId| #![trigger post.cpu_op.view().interrupts()[c as int]]
         index_valid(NUM_CPUS, c) && cpu_halting_with_no_vector_pending(post.cpu_op.view(), c) implies {
@@ -569,7 +572,7 @@ pub proof fn cpu_op_unchanged_or_wake_raised_implies_cpu_op_conjuncts(pre: Kerne
         store_buffers_empty_in_step_or_off(post.cpu_op.view()),
         cpu_interrupt_state_wf(post.cpu_op.view()),
         pending_stores_covered_by_tlb(post.cpu_op.view(), pre.cpu_hw_cr3_pcid, pre.cpu_tlb),
-        halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()),
+        cpus_halting_with_no_vector_pending_were_so_in_same_op(pre.cpu_op.view(), post.cpu_op.view()),
 {
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), target);
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
