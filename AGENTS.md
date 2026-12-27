@@ -34,7 +34,29 @@ they must point to these canonical sources instead of redefining their rules.
 - Roles. The main agent only plans, talks with the user, and audits. It
   delegates every code, proof, documentation, and verification task to
   subagents, reviews their diffs and run results itself, and keeps only
-  read-only inspection for planning and auditing in its own thread.
+  read-only inspection for planning and auditing in its own thread. Whatever a
+  subagent reports or asks reaches the user only after the main agent has
+  checked it itself against the code, the diffs, and the run records: results,
+  numbers, texts put up for approval, and questions for the user alike. The
+  main agent does not relay a subagent's report or question unchecked, and it
+  tells the user what it checked and what it did not.
+- Approvals. Where this file asks for the user's approval, the main agent
+  gives that approval itself when it has checked the item (the complete text,
+  its use sites, and the measurements) and is certain that it is correct and
+  conforms to this file. It asks the user only when it is not certain. A
+  subagent does not approve its own work. The main agent lists what it
+  approved, with the reason, in its report to the user.
+- Audited code. Audited code is what a person must read to trust the system,
+  as the paper counts it: all spec code reachable from the system call
+  specifications and from the global invariants, and the contracts and bodies
+  of the trusted functions (trusted contracts, trusted code, the machine
+  model); the statements and hypotheses of the top-level theorems count too.
+  Every change to audited code is reviewed independently before the main agent
+  decides on it: a subagent on the Fable model that did not write the change
+  reads it against the code, reports what is wrong, and proposes concrete
+  modifications. The main agent then decides under the Approvals rule, and
+  records in its report which proposals it took and which it declined, with
+  the reason.
 - Delegation. Delegate routine work within the authorized task automatically,
   without repeated permission. Run work on disjoint files or independent
   diagnoses concurrently within the runtime's available agent slots. Each
@@ -53,7 +75,7 @@ they must point to these canonical sources instead of redefining their rules.
   at the model's default reasoning effort and raise it as needed. This policy
   applies only to Codex.
 - Claude model policy. Claude subagents use Opus 5.5 unless the user requests
-  otherwise.
+  otherwise; the independent reviewer of a change to audited code uses Fable.
 - On both platforms, actual model availability, the user's selection, and
   runtime limits take precedence: never silently substitute an unavailable
   model or claim one was used. Neither policy selects or switches the model of
