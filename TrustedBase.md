@@ -422,9 +422,9 @@ Hardware facts:
 
 Glue duties (`boot/kernel/src/`; trusted, checked by no tool):
 - On every cpu, in both APIC modes (`lapic::program`): the local APIC software-enabled with spurious vector 0xff; TPR
-  0; the timer stopped (one-shot, initial count 0, divide by 2), then unmasked with vector 32; LINT0, LINT1 and the
-  error, performance-counter, thermal and CMCI entries masked as far as they exist, except an entry the firmware routed
-  to SMI.
+  0; one EOI for every in-service bit the firmware left; the timer stopped (one-shot, initial count 0, divide by 2), then
+  unmasked with vector 32; LINT0, LINT1 and the error, performance-counter, thermal and CMCI entries masked as far as
+  they exist, except an entry the firmware routed to SMI.
 - `interrupt::init`: the PICs moved to vectors 0xe0-0xef and masked; vector 0xff goes to `spurious_interrupt`, which
   does nothing (no EOI); every other vector from 32 without a handler of its own goes to `unexpected_irq`, which
   signals EOI and changes no model state; every gate is an interrupt gate.
@@ -455,8 +455,9 @@ Platform assumptions (they cannot be programmed away):
   in progress shuts the processor down). No recovery is claimed.
 - P4. Every PCI function lies in the device scope of a remapping unit, so its MSIs and DMA requests go through
   interrupt and DMA remapping.
-- Not assumed: that cpu 0's local APIC holds no pending vector at handover. Nothing can clear its IRR; a stale vector 32
-  is a timer raise, which the model allows at any time, and any other vector goes to `unexpected_irq`.
+- Not assumed: that cpu 0's local APIC holds no pending or in-service vector at handover. The glue clears in-service
+  bits with EOIs; nothing can clear the IRR, but a stale vector 32 is a timer raise, which the model allows at any time,
+  and any other vector goes to `unexpected_irq`.
 
 Deadlockfree item (g) and the timer form of liveness hypothesis (1) rest on HW3, HW5, HW6 and the timer and TPR duties;
 the wake-up of a halted cpu without the timer (feature `no-timer`) rests also on HW2 and P2.
