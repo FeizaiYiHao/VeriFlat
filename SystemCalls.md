@@ -406,8 +406,10 @@ progress, so their pres name `cpu.owning_ctn` directly (R3).
   `!P.zombie`, and `C.parent == Some(P)`.
 - Effect: `C.cpu_offline_requests[target] = true`
   (`kernel_u_cpu_offline_request_changed`); on the child variant from
-  `cpu_and_container_unlocked`, so the step also releases `cpu` and `P`. No IPI is sent: `target` finds
-  the bit at its next `cpu_offline_check` (§4b), whose step consumes it.
+  `cpu_and_container_unlocked`, so the step also releases `cpu` and `P`. In K the caller, while it
+  write-holds `F(C, target)` and before it sets the bit, sends `target` the wake-up IPI unless `target` is its own
+  cpu (`ipi_wake_under_work_lock`: the wake-up vector joins `target`'s pending vectors; no U change), so a halted
+  `target` wakes and finds the bit at its next `cpu_offline_check` (§4b), whose step consumes it.
 
 Stutters:
 - CpuOwnerMismatch: an invalid or foreign `target`; on the child variant also
@@ -511,9 +513,23 @@ bit is kept and `syscall_schedule` handles the kill), or a killer marked
 { StillOff, Resumed, Refused }`, no U step)
 
 One non-blocking attempt of a cpu that went Off, run by the trap layer's `wait_until_online`, which halts between
-attempts. Under `cpu` it re-reads its state and unlocks: `StillOff` while still Off, `Resumed` once
-`syscall_cpu_online` has published Idle (the trap layer then runs its idle loop), `Refused` at once for a
-`being_killed` cpu. No outcome changes the cpu, and U is unchanged in all. Verified code never halts.
+attempts. Under `cpu` it re-reads its state and unlocks: `StillOff` while still Off, leaving its step with its
+interrupt flag clear, so that the trap layer's `sti; hlt` (`halt_until_interrupt`) follows at once and the wake-up IPI
+of a `cpu_online` after this read ends the halt; `Resumed` once `syscall_cpu_online` has published Idle (the trap layer
+then runs its idle loop); `Refused` at once for a `being_killed` cpu. No outcome changes the cpu, and U is unchanged in
+all. Verified code never halts.
+
+**cpu_halt_check** (`cpu_halt_check(cpu_id) -> HaltCheckResult { Halt, Continue, Refused }`, no U step)
+
+The last kernel step of an idle-loop iteration in which every other step (`cpu_offline_check`, `syscall_schedule`,
+`rebalance_pull`, the orphan pull) looked and found nothing. Under `cpu`, its offline request cell and its own shard,
+the Idle cpu checks that the shard is empty and the request bit clear: `Halt` then, leaving its step with its interrupt
+flag clear, so that the trap layer's `sti; hlt` follows at once and a wake-up IPI sent by a later section that gives
+the cpu work keeps the halt from happening or ends it; `Continue` when it found work (the flag set again; the idle loop
+looks again); `Refused` at once for a `being_killed` cpu. No outcome changes a kernel object or is a U step. A section
+that gives a cpu a thread on its own shard or its offline request bit sends the wake-up IPI first, while it write-holds
+that shard or cell (`ipi_wake_under_work_lock`), so the kernel invariant keeps every cpu that may halt with no vector
+pending free of an offline request and, when Idle, of threads on its own shard.
 
 ## 4c. rebalance_pull — one step
 
@@ -540,8 +556,9 @@ shard other than `cpu_id` whose queue is non-empty.
 - Result: `rebalance_pull_syscall_result(u, cpu_id)` is `Pulled { t }` exactly
   when the step pre's non-lock conditions hold; the trace predicate
   `rebalance_pull_syscall_trace` records whether it pulled. After `Pulled` the
-  trap layer runs `syscall_schedule` again; after `Refused` it looks again; after `Nothing` it halts until an
-  IPI or tick (if every step of that idle-loop iteration looked and found nothing) and retries.
+  trap layer runs `syscall_schedule` again; after `Refused` it looks again; after `Nothing` it runs the orphan
+  pull and, when that pulls nothing either, `cpu_halt_check` (§4b), which lets it halt only with its own shard empty
+  and no offline request; a halted cpu runs the loop again after the interrupt that ends the halt.
 
 Stutters (no U step): `Refused` for a `being_killed` cpu, and for an Idle cpu with an empty own shard whose victim head
 `Q[v][0]` is killed; `Nothing` when the cpu is not Idle, `Q[cpu_id]` is non-empty, or every other shard is empty.
@@ -551,7 +568,7 @@ Stutters (no U step): `Refused` for a `being_killed` cpu, and for an Idle cpu wi
 Entry `rebalance_orphan_pull(cpu_id, cursor) -> RebalanceResult` is run by the
 trap layer on a non-Off cpu: on a running cpu before `schedule_from_running` on
 every 16th timer tick from user mode, and on an idle cpu once after
-`rebalance_pull` returns `Nothing`, before it halts. The trap layer keeps a
+`rebalance_pull` returns `Nothing`, before its halt check. The trap layer keeps a
 per-cpu cursor and advances it by one modulo `NUM_CPUS` after every call; the
 model sees the cursor as an argument. It is not a syscall: no `Caller`, and `C`
 is `cpu.owning_ctn`. A cpu `c` serves `C` when it is owned by `C` and not
@@ -1384,7 +1401,10 @@ The Pci payload uses anchor DIDs (§15; Batch 3, workspace run #34166, noninterf
   page-fault entry, else the error) on the wake shard `w`: `cpu_id` when `peer` is in
   `T`'s container, otherwise `peer.last_cpu`; it becomes `SCHEDULED { w }` at
   the tail of `run_queues[w]` of its container. The same wake shard rule
-  applies to the §12 and §13 finish steps. For a CPU payload whose checks pass, the Off CPU
+  applies to the §12 and §13 finish steps. When `w` is not `cpu_id`, the
+  caller sends `w` the wake-up IPI while it write-holds shard `w`, before the
+  enqueue (`ipi_wake_under_work_lock`; no U change), so a halted `w` looks
+  again (§4b, `cpu_halt_check`). For a CPU payload whose checks pass, the Off CPU
   moves to the receiver's container. For a Pci payload whose checks pass, the
   B/D/F leaves the sender's `PT.pci_functions`, enters the receiver's with
   count 0, and its root-table owner becomes the receiver process;
@@ -2169,7 +2189,8 @@ published Off (§4b) and left by the wake-up IPI; `cpu_op_wf` ties it to the
 Off scheduling state. Trusted primitives: `CpuTLB::flush_all_local_pcids`
 (external_body; empties every TLB entry of the calling cpu except
 `KERNEL_DEFAULT_PCID`), `ipi_wake` (external_body; the wake-up IPI, FFI
-`veriflat_send_ipi`, called only through `CpuLockedArray::wake_remote`),
+`veriflat_send_ipi`, called only through `CpuLockedArray::wake_remote`), `ipi_wake_under_work_lock` (external_body;
+the same IPI to a cpu the caller gives work while it write-holds that cpu's shard or offline request cell),
 `CpuLockedArray::wlock_own_cpu_enter_step` (external_body;
 takes the own cpu lock unless it is marked, through the lock-layer
 `wlock_unless_killed_cli`, which executes `cli` under the lock guard when it
@@ -2182,17 +2203,23 @@ variants `RwLock::wlock_unless_killed_cli` / `RwLock::wunlock_sti` and
 `LockedArray::wlock_unless_killed_cli` / `LockedArray::wunlock_sti`
 (external_body; contracts identical to `wlock_unless_killed` / `wunlock`; FFI
 `veriflat_disable_interrupts`, which only executes `cli`, and `veriflat_enable_interrupts`). No verified code halts:
-the trap layer's idle loop and Off wait halt between kernel steps (`veriflat_halt_until_ipi` checks the per-cpu
-`wake_seen` flag, which the loop clears once per iteration and the interrupt handlers set, with interrupts off before
-`sti; hlt`), after an iteration in which every step returned "looked, nothing"; a Refused step makes it look again.
+the trap layer's idle loop and Off wait halt between kernel steps with the trusted `halt_until_interrupt` (`sti; hlt`,
+FFI `veriflat_enable_interrupts_and_halt`), right after `cpu_halt_check` answered `Halt` or `cpu_online_resume`
+answered `StillOff` (§4b); both leave their step with the interrupt flag clear
+(`CpuLockedArray::exit_step_wunlock_own_cpu_for_halt`, which releases without `sti`), so a wake-up IPI sent after
+their look stays pending and ends the halt or keeps it from happening. The interrupt hardware of each cpu (pending
+vectors, interrupt flag, halted) is in `CpuOpArray` (`CpuInterruptState`); the timer raising its vector, a delivery
+and the `sti; hlt` are environment events, and [TrustedBase.md](TrustedBase.md) §6.7 lists the hardware facts, glue
+duties and platform assumptions they rest on.
 
 Cpu running state and kernel-call permission (Batch 4, 2026-10-28, applied):
 `KernelK.cpu_op: Tracked<CpuOpArray>` (`src/cpu/cpu_op.rs`) holds one
 `CpuOpState` per cpu: `Off` (halted in `wait_until_online`), `Idle` (the idle
 loop), `User` (ring 3), `Trap` (the entry and return path, without the own
 cpu lock), and `InStep` (inside a kernel call, holding the own cpu lock). A
-cpu's interrupt flag is clear exactly while it is `InStep`; every other state
-runs with it set. Only TCB code writes it: `KernelK::wlock_own_cpu` (to
+cpu's interrupt flag is clear while it is `InStep`, and outside a step only on
+its way from a step that left it clear to the `sti; hlt` of its idle loop or
+Off wait (`cpu_interrupt_state_wf`); every other state runs with it set. Only TCB code writes it: `KernelK::wlock_own_cpu` (to
 `InStep`; the atomic `CpuLockedArray::wlock_own_cpu_enter_step` executes `cli`
 when the lock is granted), `KernelK::wunlock_own_cpu` (to
 `cpu_op_after_step(state)`: Running to Trap, Idle to Idle, Off to Off; the
@@ -2486,7 +2513,8 @@ The boot-side checks of this boundary are listed in `Methodology.md`.
    rechecks the bit before going Off (§4b), requeueing its running
    thread and deferring to `syscall_schedule` when that thread or its process
    is killed; an offline request sends no IPI, the target finds it at its next
-   check; `syscall_cpu_online` publishes Idle and wakes the target with the
+   check (since the interrupt model it sends the wake-up IPI first, §4a);
+   `syscall_cpu_online` publishes Idle and wakes the target with the
    wake-up IPI while it still holds the target's lock, and the woken cpu only
    returns to the idle loop (re-halting while still Off); there is no
    `Offlining` state.
@@ -3408,8 +3436,11 @@ steps. On branch `proofs` its own steps and the reused §18 process kill steps h
   `C`'s set (`transfer_off_cpu_to_container`, `insert_off`), with `C`'s
   depth; `L`'s request cell is cleared, and the cpu, the cell, and `C`'s set
   are released inside the step. No cpu of `L` is Running: `L` has no thread
-  left. No IPI is sent and no cpu changes state: an Off cpu stays Off in
-  `C` and an Idle cpu stays Idle in `C`; the `cpu_online` path is not used.
+  left. No cpu changes state: an Off cpu stays Off in `C` and an Idle cpu
+  stays Idle in `C`; the `cpu_online` path is not used. Before the move, while
+  it write-holds the cpu's request cell, the killer sends the moved cpu the
+  wake-up IPI (`ipi_wake_under_work_lock`; no U change), since `C`'s shard for
+  it may hold threads and it may be halted.
 - Pages (`kill_container_start_pages_step`): pre no cpu of the array is owned by
   `L`; effect: `prog = { L, Pages }`.
 
