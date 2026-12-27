@@ -3,8 +3,8 @@
 This document lists what the verification of VeriFlat does not check. A verified result holds only if every item below
 behaves as stated. It covers the trusted items inside the verified sources (`src/`), the assumptions on the boot glue,
 the hardware and the environment, the unverified components, and the hypotheses of the theorems on branch `proofs`. The
-items, the counts of §1 and the line numbers of §9 were collected from the code of `interrupt-model` 76a6113df (column
-`main` of §1) and `interrupt-model-proofs` a456f9ecc (column `proofs`: the kernel's trusted items are the same and the
+items, the counts of §1 and the line numbers of §9 were collected from the code of `interrupt-model` 72946fa6b (column
+`main` of §1) and `interrupt-model-proofs` 295eba0ef (column `proofs`: the kernel's trusted items are the same and the
 theorem crates add none); the counts exclude comments. The fixes that landed in c6d56db24 changed trusted contracts
 (§3.2, §3.6) and the trap layer (§6.3), not the set of trusted items. The idle-loop fix of 44f7db668 removed one trusted
 item, `halt_until_ipi` (an `external_body` function and its platform hook `veriflat_halt_until_ipi`): no verified code
