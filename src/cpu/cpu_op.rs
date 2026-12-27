@@ -108,8 +108,8 @@ pub ghost struct CpuInterruptState {
 /// flushes of `cpu_tlb_flush.rs`, the IPI senders, the trusted halt). The unverified boot glue creates it with
 /// `Tracked::assume_new()` in two places: once as the argument of `finish_init_from_boot`, whose `requires` the glue
 /// guarantees (cpu 0 Idle, every other cpu Off, every store buffer empty, every interrupt flag clear, no cpu halted, no halt
-/// decided), and at every call of `halt_until_interrupt`, whose `requires` speak of the kernel's own token at the call
-/// (TrustedBase §4, §6.1).
+/// decided, cpu 0 present; nothing about pending vectors), and at every call of `halt_until_interrupt`, whose `requires`
+/// speak of the kernel's own token at the call (TrustedBase §4, §6.1).
 pub tracked struct CpuOpArray {
     ghost ops: Seq<CpuOpState>,
     ghost store_buffers: Map<CpuId, Set<PendingStore>>,

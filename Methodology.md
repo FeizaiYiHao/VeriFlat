@@ -608,7 +608,7 @@ Batch 3 (workspace run #34166, noninterference run #34165, monolith run
   Idle, an empty own shard. The trap layer halts only right after the
   verified `cpu_halt_check` found neither and decided the halt, and a step
   that gives a cpu such work sends it the wake-up IPI in the same section, in
-  its Release phase, while it still holds the lock under which it wrote the
+  its Release phase, while it holds the lock under which it writes the
   work ([TrustedBase.md](TrustedBase.md) §6.2 has the argument and what it
   rests on). Open:
   - Work that another cpu could take is not covered: a thread on a busy cpu's

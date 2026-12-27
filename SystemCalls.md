@@ -534,7 +534,7 @@ section that gives the cpu work keeps the halt from happening or ends it; `Conti
 again; the idle loop looks again); `Refused` at once for a `being_killed` cpu. No outcome changes a kernel object or is
 a U step. A section that gives a cpu work (a thread on its own shard, its offline request bit, or a new owning
 container whose shard for it may hold threads) sends it the wake-up IPI in the same section, in its Release phase,
-while it still holds the lock under which it wrote the work (`ipi_wake_for_work`), so the kernel invariant keeps every
+while it holds the lock under which it writes the work (`ipi_wake_for_work`), so the kernel invariant keeps every
 cpu that is halted or decided to halt, with no vector pending, free of an offline request and, when Idle, of threads
 on its own shard.
 
