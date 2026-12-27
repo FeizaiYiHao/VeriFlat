@@ -97,6 +97,8 @@ pub unsafe fn exit_qemu(reason: u32, code: u32) -> ! {
         code, high_water / 1024, crate::cpu::remote_flushes(), crate::platform::nmi_flushes(), REMOTE_RUNNING_TO_IDLE_IPIS.load(Relaxed), WAKE_IPIS.load(Relaxed),
         ZOMBIE_THREADS.load(Relaxed), NMI_HALT_SKIPS.load(Relaxed),
     );
+    #[cfg(feature = "nmi-storm")]
+    log::info!("nmi-storm: flush NMIs after wake-up IPIs {}, NMIs right after a halt {}", crate::platform::STORM_NMIS.load(Relaxed), crate::platform::NMIS_AFTER_HALT.load(Relaxed));
     crate::power::log_frequency();
     if ns16550a::ramlog::base() != 0 {
         ns16550a::ramlog::finish(reason, code);

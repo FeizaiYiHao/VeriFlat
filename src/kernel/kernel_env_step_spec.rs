@@ -364,9 +364,9 @@ pub open spec fn kernel_k_dma_issued(pre: KernelK, post: KernelK, bdf: PciBdf, d
 /// The model lets this happen at any time. The glue's timer is one-shot: armed with `TICK` (`start_timer`), it raises its
 /// vector once, when the count runs out, and that vector stays pending until it is delivered; every run of the timer handler
 /// re-arms the timer while `timer_on`, which is set when the cpu starts to run threads and cleared, with the timer stopped,
-/// while it is Off; the timer keeps counting while the cpu is halted (CPUID.06H:EAX.ARAT, which the boot logs, or `hlt`
-/// entering C1 or C1E only). In the `no-timer` build nothing arms it, except that `reset_after=` arms one TSC-deadline
-/// interrupt on cpu 0, whose delivery resets the machine.
+/// while it is Off; the timer keeps counting while the cpu is halted (CPUID.06H:EAX.ARAT, which a timer build requires at
+/// boot). In the `no-timer` build its entry stays masked and nothing arms it, except that `reset_after=` unmasks it on cpu
+/// 0 in TSC-deadline mode for one interrupt, whose delivery resets the machine.
 pub open spec fn kernel_k_timer_raised(pre: KernelK, post: KernelK, cpu_id: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& post == (KernelK { cpu_op: post.cpu_op, ..pre })

@@ -348,14 +348,6 @@ impl XAPIC {
         assert!(offset as usize % 16 == 0 && (offset as usize) < self.mmio_region.len() * 4);
         unsafe { core::ptr::write_volatile(&mut self.mmio_region[offset as usize / 4], value) }
     }
-
-    /// Switches the timer LVT to TSC-deadline mode (bits 18:17 = 10b), keeping its vector and mask.
-    ///
-    /// LOCAL MOD
-    pub fn tsc_deadline_mode(&mut self) {
-        let lvt = self.read(ApicRegister::XAPIC_LVT_TIMER) & !(0b11 << 17);
-        self.write(ApicRegister::XAPIC_LVT_TIMER, lvt | (0b10 << 17));
-    }
 }
 
 impl ApicControl for XAPIC {
@@ -458,9 +450,13 @@ impl ApicControl for XAPIC {
 
     /// Send a generic IPI.
     ///
-    /// LOCAL MOD: waits for the delivery status alone. The loop also left when the ESR read nonzero, but the ESR changes
-    /// only when it is written (SDM 3A §11.5.3), so it read the value of the two clearing writes before the send, 0; both
-    /// are gone with it.
+    /// LOCAL MOD: waits for the delivery status alone. The loop also left when the ESR read nonzero, but a read of the
+    /// ESR returns what its last write latched (SDM 3A §11.5.3), here the second of two clearing writes before the
+    /// send, so it never saw this send's errors; both writes are gone with it. It is not replaced by a check after the
+    /// send: for the IPIs sent here (fixed with a vector of 32 or more, NMI, INIT and STARTUP, whose vector fields are not
+    /// interrupt vectors; physical destination) a Pentium 4 or later APIC reports no send error (Send Accept Error is P6
+    /// and Pentium only, Send Illegal Vector needs a fixed vector below 16) and retries a failed fixed or NMI delivery
+    /// itself (§11.7), so there would be nothing to check and nothing to do.
     unsafe fn send_ipi(&mut self, icr: Icr) {
         // 10.6 ISSUING INTERPROCESSOR INTERRUPTS
         self.write(ApicRegister::XAPIC_ICR1, icr.upper());

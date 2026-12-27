@@ -30,16 +30,24 @@ const X2APIC_MSR_BASE: u32 = 0x800;
 const X2APIC_ID: u32 = 0x802;
 const X2APIC_EOI: u32 = 0x80b;
 const X2APIC_ICR: u32 = 0x830;
-const X2APIC_LVT_TIMER: u32 = 0x832;
 const X2APIC_INIT_COUNT: u32 = 0x838;
+/// IA32_MCG_CAP; its bit 10 (MCG_CMCI_P) reports CMCI.
+const IA32_MCG_CAP: u32 = 0x179;
+const MCG_CMCI_P: u64 = 1 << 10;
 /// SVR: APIC software enable, spurious vector `SPURIOUS_VECTOR`.
 const SVR_VALUE: u32 = 1 << 8 | super::SPURIOUS_VECTOR as u32;
 /// The timer vector (`IRQ_OFFSET + IRQ_TIMER`).
 const TIMER_VECTOR: u32 = (super::IRQ_OFFSET + super::IRQ_TIMER) as u32;
-/// LVT fields: the mask bit, the delivery mode (bits 10:8; 010b is SMI), the timer mode (bits 18:17; 00b is one-shot).
+/// LVT fields: the mask bit, the delivery mode (bits 10:8; 010b is SMI), the timer mode (bits 18:17; 00b is one-shot,
+/// 10b TSC-deadline).
 const LVT_MASKED: u32 = 1 << 16;
 const LVT_DELIVERY_MODE: u32 = 0b111 << 8;
 const LVT_DELIVERY_SMI: u32 = 0b010 << 8;
+const LVT_TIMER_TSC_DEADLINE: u32 = 0b10 << 17;
+/// The vector of the masked error entry: any legal one (16 and up), so that writing the entry cannot itself signal an
+/// illegal-vector error (`program`). The entry stays masked, so the vector is never raised; were it, `unexpected_irq`
+/// would take it.
+const MASKED_ERROR_VECTOR: u32 = 0xfe;
 /// Divide configuration 0000b: the APIC timer counts at half its input clock, the reset value `TICK` was chosen with.
 const DIVIDE_BY_2: u32 = 0;
 /// The largest APIC ID VeriFlat supports.
@@ -64,6 +72,18 @@ unsafe fn probe_apic() -> &'static mut [u32] {
 /// Whether CPUID.01H:ECX[21] reports x2APIC.
 fn cpu_has_x2apic() -> bool {
     core::arch::x86_64::__cpuid(1).ecx & (1 << 21) != 0
+}
+
+/// Whether this CPU reports CMCI, and so an LVT CMCI entry: CPUID.01H:EDX[14] reports the machine-check architecture,
+/// so IA32_MCG_CAP exists, and its MCG_CMCI_P bit is set (Intel SDM Vol. 3B, "CMCI Local APIC Interface").
+fn cpu_has_cmci() -> bool {
+    core::arch::x86_64::__cpuid(1).edx & (1 << 14) != 0 && unsafe { rdmsr(IA32_MCG_CAP) } & MCG_CMCI_P != 0
+}
+
+/// Whether CPUID.06H:EAX[2] (ARAT) reports that the APIC timer runs at a constant rate in every C-state (Intel SDM 3A
+/// §11.5.4).
+fn cpu_has_arat() -> bool {
+    core::arch::x86_64::__cpuid(0).eax >= 6 && core::arch::x86_64::__cpuid(6).eax & (1 << 2) != 0
 }
 
 /// Initializes this CPU's local APIC in the mode the boot CPU chose. On the boot CPU (CPU 0) it runs before the command
@@ -101,6 +121,13 @@ enum LapicRegisters<'a> {
     X2Apic,
 }
 
+impl LapicRegisters<'static> {
+    /// This CPU's local APIC registers, once `init` has run on it.
+    fn current() -> Self {
+        if x2apic_mode() { LapicRegisters::X2Apic } else { LapicRegisters::XApic(xapic()) }
+    }
+}
+
 impl LapicRegisters<'_> {
     unsafe fn read(&self, offset: u32) -> u32 {
         match self {
@@ -116,10 +143,12 @@ impl LapicRegisters<'_> {
         }
     }
 
-    /// Masks the LVT entry at `offset`, unless the firmware routed it to SMI.
+    /// Masks the LVT entry at `offset`, unless it is masked already or the firmware routed it to SMI. A masked entry is
+    /// not rewritten: after INIT every entry of an AP reads masked with vector 0, and writing a vector below 16 with
+    /// delivery mode fixed may signal an illegal-vector error whatever the mask bit (Intel SDM 3A §11.5.2).
     unsafe fn mask_unless_smi(&mut self, offset: u32) {
         let lvt = self.read(offset);
-        if lvt & LVT_DELIVERY_MODE != LVT_DELIVERY_SMI {
+        if lvt & LVT_MASKED == 0 && lvt & LVT_DELIVERY_MODE != LVT_DELIVERY_SMI {
             self.write(offset, lvt | LVT_MASKED);
         }
     }
@@ -130,13 +159,19 @@ impl LapicRegisters<'_> {
 /// most of it, but CPU 0 is as its firmware handed it over. In order: software-enabled with `SPURIOUS_VECTOR` (first:
 /// while the APIC is software-disabled its LVT mask bits cannot be cleared); TPR 0, so that only an in-service vector
 /// can hold a pending one back; an EOI for every in-service bit the firmware left (each EOI clears the highest one), so
-/// that no stale in-service vector holds pending ones back; the timer stopped: one-shot and masked (a change of timer
-/// mode also disarms a TSC deadline), initial count 0, divide by 2; every other local interrupt masked: LINT0 (the
-/// PIC's ExtINT arrives there) and LINT1 (platform NMIs, of no use here), and the error, performance-counter, thermal
-/// and CMCI entries as far as the version register's Max LVT Entry says they exist, except an entry the firmware routed
-/// to SMI (delivery mode 010b, e.g. thermal events), which stays: an SMI is no interrupt of this kernel (TrustedBase
-/// §6.7); last the timer unmasked with `TIMER_VECTOR`, one-shot, still stopped. Nothing can clear a vector the firmware
-/// left pending in the IRR: one at `TIMER_VECTOR` is a timer raise, any other goes to `unexpected_irq`.
+/// that no stale in-service vector holds pending ones back; the error entry masked, first of the LVT entries and with a
+/// legal vector, because writing an LVT entry with a vector below 16 may signal an illegal-vector error, mask bit or not
+/// (Intel SDM 3A §11.5.2), and that error must find its own entry masked; the timer stopped: one-shot and masked (a
+/// change of timer mode also disarms a TSC deadline, §11.5.4.1), initial count 0, divide by 2; every other local
+/// interrupt masked: LINT0 (the PIC's ExtINT arrives there), LINT1 (platform NMIs: the kernel's own NMIs are IPIs,
+/// which no LVT entry masks, and the NMI handler does nothing for any other), and the performance-counter, thermal and
+/// CMCI entries as far as the version register's Max LVT Entry says they exist (CMCI also only where `cpu_has_cmci`),
+/// except an entry the firmware routed to SMI (delivery mode 010b, e.g. thermal events), which stays: an SMI is no
+/// interrupt of this kernel (TrustedBase §6.7); last the timer unmasked with `TIMER_VECTOR`, one-shot, still stopped,
+/// except in a `no-timer` build, where it stays masked (`arm_tsc_deadline` unmasks it for `reset_after=`). Nothing can
+/// clear a vector the firmware left pending in the IRR: it is delivered once interrupts are on, at `TIMER_VECTOR` as a
+/// timer raise, at the wake-up, running-to-idle or spurious vector to that handler, which only acknowledges it (no
+/// request is posted), at any other vector from 32 to `unexpected_irq`.
 unsafe fn program(regs: &mut LapicRegisters) {
     regs.write(XAPIC_SVR, SVR_VALUE);
     regs.write(XAPIC_TPR, 0);
@@ -146,30 +181,36 @@ unsafe fn program(regs: &mut LapicRegisters) {
         }
         regs.write(XAPIC_EOI, 0);
     }
+    let max_lvt = regs.read(XAPIC_VERSION) >> 16 & 0xff;
+    if max_lvt >= 3 {
+        regs.write(XAPIC_LVT_ERROR, LVT_MASKED | MASKED_ERROR_VECTOR);
+    }
     regs.write(XAPIC_LVT_TIMER, LVT_MASKED | TIMER_VECTOR);
     regs.write(XAPIC_TIMER_INIT_COUNT, 0);
     regs.write(XAPIC_TIMER_DIV_CONF, DIVIDE_BY_2);
     regs.mask_unless_smi(XAPIC_LVT_LINT0);
     regs.mask_unless_smi(XAPIC_LVT_LINT1);
-    let max_lvt = regs.read(XAPIC_VERSION) >> 16 & 0xff;
-    if max_lvt >= 3 {
-        regs.write(XAPIC_LVT_ERROR, LVT_MASKED);
-    }
     if max_lvt >= 4 {
         regs.mask_unless_smi(XAPIC_LVT_PMI);
     }
     if max_lvt >= 5 {
         regs.mask_unless_smi(XAPIC_LVT_THERMAL);
     }
-    if max_lvt >= 6 {
+    if max_lvt >= 6 && cpu_has_cmci() {
         regs.mask_unless_smi(XAPIC_LVT_CMCI);
     }
-    regs.write(XAPIC_LVT_TIMER, TIMER_VECTOR);
+    if !cfg!(feature = "no-timer") {
+        regs.write(XAPIC_LVT_TIMER, TIMER_VECTOR);
+    }
 }
 
 /// Boot option `x2apic=on`, on the boot CPU after the command line is read and before any AP starts: switches its
 /// local APIC from xAPIC to x2APIC mode when CPUID reports x2APIC (xAPIC to x2APIC is a legal direct transition), so
-/// that every AP follows. Logs the mode the kernel runs in.
+/// that every AP follows. Logs the mode the kernel runs in. Then checks ARAT (`cpu_has_arat`): the ticks, which the
+/// liveness argument rests on (TrustedBase §6.7, HW6), must go on while a CPU halts, so a timer build stops here on a
+/// CPU without it. `hlt` asks only for C1, but the processor may enter C1E there, and some processors without ARAT stop
+/// the APIC timer in C1E (AMD erratum 400, which Linux works around). A `no-timer` build arms the timer only for
+/// `reset_after=`, so it only warns that the reset may come late.
 pub unsafe fn switch_to_x2apic_if_requested() {
     if !x2apic_mode() && boot::get_command_line().x2apic_on {
         if cpu_has_x2apic() {
@@ -181,13 +222,12 @@ pub unsafe fn switch_to_x2apic_if_requested() {
         }
     }
     log::info!("local APIC mode: {}, boot CPU APIC ID {}", if x2apic_mode() { "x2APIC" } else { "xAPIC" }, current_apic_id());
-    // CPUID.06H:EAX[2] (ARAT): the APIC timer runs at a constant rate in every C-state. Without it the timer may stop in a
-    // deep C-state; the only idle instruction here is `hlt`, which enters C1 (or C1E), so the ticks are expected to go on.
-    let arat = core::arch::x86_64::__cpuid(0).eax >= 6 && core::arch::x86_64::__cpuid(6).eax & (1 << 2) != 0;
-    if arat {
+    if cpu_has_arat() {
         log::info!("APIC timer runs in every C-state (CPUID.06H:EAX.ARAT)");
+    } else if cfg!(feature = "no-timer") {
+        log::warn!("CPUID.06H:EAX.ARAT is clear: the APIC timer may stop while a CPU halts, so a reset_after= reset may come late");
     } else {
-        log::warn!("CPUID.06H:EAX.ARAT is clear: the APIC timer may stop in deep C-states; the ticks rely on `hlt` entering C1 or C1E only");
+        panic!("CPUID.06H:EAX.ARAT is clear: the APIC timer may stop while a CPU halts, and the scheduling tick must not");
     }
 }
 
@@ -220,18 +260,15 @@ pub fn set_timer(cycles: Cycles) {
     }
 }
 
-/// Arms one timer interrupt at TSC value `deadline` by switching this CPU's timer LVT to TSC-deadline mode, for
-/// feature `no-timer` builds booted with `reset_after=`: nothing else arms the timer there, so without it a hung run
-/// would never reset itself. Returns false when CPUID.01H:ECX[24] reports no TSC-deadline mode.
+/// Arms one timer interrupt at TSC value `deadline` by switching this CPU's timer LVT to TSC-deadline mode, unmasked
+/// with `TIMER_VECTOR` (`program` leaves it masked in this build), for feature `no-timer` builds booted with
+/// `reset_after=`: nothing else arms the timer there, so without it a hung run would never reset itself. Returns false
+/// when CPUID.01H:ECX[24] reports no TSC-deadline mode.
 pub fn arm_tsc_deadline(deadline: u64) -> bool {
     if unsafe { core::arch::x86_64::__cpuid(1) }.ecx & (1 << 24) == 0 {
         return false;
     }
-    if x2apic_mode() {
-        unsafe { wrmsr(X2APIC_LVT_TIMER, rdmsr(X2APIC_LVT_TIMER) & !(0b11 << 17) | (0b10 << 17)) };
-    } else {
-        xapic().tsc_deadline_mode();
-    }
+    unsafe { LapicRegisters::current().write(XAPIC_LVT_TIMER, LVT_TIMER_TSC_DEADLINE | TIMER_VECTOR) };
     // SDM 11.5.4.1: a fence orders the LVT write before the IA32_TSC_DEADLINE write.
     unsafe {
         core::arch::x86_64::_mm_mfence();
@@ -247,6 +284,12 @@ pub fn disarm_timer() {
     } else {
         xapic().tsc_set_oneshot(0);
     }
+}
+
+/// Whether `vector` is in service on this CPU: its bit of the in-service register is set.
+pub fn in_service(vector: u8) -> bool {
+    let word = unsafe { LapicRegisters::current().read(XAPIC_ISR0 + (vector as u32 / 32) * 0x10) };
+    word & (1 << (vector % 32)) != 0
 }
 
 /// Acknowledges an interrupt.

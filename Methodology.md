@@ -526,7 +526,14 @@ Batch 3 (workspace run #34166, noninterference run #34165, monolith run
   IOTLB invalidation drains the domain's pending DMA reads and writes (DR,
   DW), so each unit must also report `CAP.DRD` and `CAP.DWD` (bits 55 and
   54). A unit with `ECAP.C = 0` gets every store into a structure it reads
-  written back (`veriflat_iommu_flush_to_memory`).
+  written back (`veriflat_iommu_flush_to_memory`). Each unit's own event
+  interrupts, which interrupt remapping does not cover (fault, invalidation
+  completion, page request, performance monitoring), are masked and read
+  back; interrupt remapping is on with a table of not-present entries and CFI
+  cleared and checked, so no MSI reaches a cpu. The loader fails unless the
+  DMAR device scopes cover every PCI function of its bus scan and every I/O
+  APIC of the MADT and the MCFG names PCI segment 0 alone
+  ([TrustedBase.md](TrustedBase.md) §6.5).
 - Pending writes (K only, not user-visible): `CpuOpArray::store_buffers`
   holds each cpu's issued and uncommitted user stores (`PendingStore`) and
   `IommuTLB::pending_dma` the translated and uncompleted DMA requests
@@ -573,66 +580,42 @@ Batch 3 (workspace run #34166, noninterference run #34165, monolith run
   per IPC round trip. Not done: it changes the lock design (the thread-lock
   ownership rule, the kill protocol, the lock order) and the proofs that rest
   on it.
-- Interrupts are not modelled: the model has no timer and no wake-up of a
-  halted cpu. Every entry from user mode, at `syscall` or an interrupt gate, is
-  the environment event `kernel_k_trap_enter`
-  (`src/kernel/kernel_env_step_spec.rs`), which carries no cause: syscall,
-  fault, timer and IPI entries are one event. A timer tick from user mode is
-  that event followed by whatever kernel step the glue calls (`timer_interrupt`
-  in `boot/kernel/src/syscalls/mod.rs`: the scheduler, and on every
-  `ORPHAN_PULL_TICKS`-th tick the orphan pull first); a tick that arrives in
-  the kernel (a trampoline, the idle loop, or its `hlt`) is no event at all.
-  Halting and being woken have no counterpart: no verified code halts, the
-  trap layer halts in its idle loop and its Off wait (`run_idle`,
-  `wait_until_online`, `veriflat_halt_until_ipi`), and the wake-up IPI of
-  `cpu_online` (`ipi_wake`) is modelled only as its target's move from Off to
-  Idle in `cpu_op`, not as the end of a halt. That every online cpu eventually
-  runs its scheduling entries exists only as hypothesis (1),
-  `timer_ticks_infinitely_often`, of the liveness theorem
-  (`liveness/src/run_fair.rs`, branch `proofs`). NMIs are different: they are
-  used only for remote TLB flushes and are modelled as an effect of the
-  sender's step, in the trusted contracts of `flush_remote_pcid` and
-  `flush_remote_va_range` (`src/cpu/cpu_tlb_def/cpu_tlb_flush.rs`: the
-  target's TLB entries of the PCID or range, and its store buffer); so is the
-  running-to-idle IPI (`ipi_remote_running_to_idle`, `src/cpu/cpu_def.rs`).
-- Hence a missing wake-up cannot be found by verification. An iteration of
-  `run_idle` halts only when the offline check, the schedule step and both
-  pulls looked and found nothing (`Continue`, `Idle`, `Nothing`, `Nothing`)
-  and no interrupt arrived since the iteration began; a step refused on a kill
-  mark returns `Refused` and the loop looks again at once (44f7db668). A
-  halted cpu runs again at its next interrupt: the next tick, or an IPI; in
-  the `no-timer` build only an unrelated interrupt. The cases left open on
-  this revision, each a change that no IPI announces:
-  - an offline request (`cpu_offline_request`, `cpu_offline_request_child`)
-    sets the target's request bit and sends no interrupt; a halted target
-    notices it at its next tick, in the `no-timer` build never, which is why
-    dom0's self-test fails in that build at a wait for a cpu to go Off;
-  - a thread woken onto another cpu's shard: a cross-container IPC wake joins
-    the shard of the peer's `last_cpu`, which may belong to a halted idle cpu;
-  - a thread queued on a busy waker's own shard (a same-container IPC wake, a
-    reply, `new_thread` / `new_process`, a kill or exit that wakes a caller)
-    while other cpus of the container are halted: they could pull it, but
-    nothing wakes them;
-  - `kill_container` moves an Idle cpu of the dying container to the
-    container that takes it over (`transfer_idle_cpu_to_container` in
-    `syscall_kill_container_cpus.rs`) without an interrupt, although that
-    container's shard for the cpu already holds threads;
-  - the same move when other shards of that container hold threads;
-  - orphan shards: a thread left on the shard of a cpu that went Off or left
-    the container waits for an idle pass of one of the container's cpus, and
-    each pass looks at one orphan shard only, the first at or after the cpu's
-    cursor, which advances by one per pass (`orphan_pull` in
-    `boot/kernel/src/syscalls/mod.rs`, `rebalance_orphan_pull_syscall_result`);
-    nothing wakes a halted cpu when a shard becomes orphaned.
-- Model interrupts: a halted cpu state; a pending-wake bit per cpu (a
-  lock-free-visible word, so its sets and clears must sit at commit points);
-  the timer as an environment event; an invariant that a cpu with work is not
-  halted or has a wake pending; the halt decision as a verified step. Then add
-  the wake-up interrupts, starting with the one for an offline request. An
-  offline kick IPI existed: commit b372a2c06 (2026-10-28) removed it, and its
-  message says "ipi_wake / CpuLockedArray::wake_remote replace send_ipi;
-  offline kick IPI removed" ([SystemCalls.md](SystemCalls.md) §15: "The
-  offline kick IPI and `send_ipi` are removed").
+- The interrupt model (branch `interrupt-model`) covers each cpu's interrupt
+  hardware: its pending vectors (the timer and the wake-up IPI), its interrupt
+  flag and whether it is halted, in `CpuOpArray` (`src/cpu/cpu_op.rs`). The
+  timer raising its vector, a delivery, and the `sti; hlt` of the trusted
+  halt `halt_until_interrupt` are environment events
+  (`src/kernel/kernel_env_step_spec.rs`). `KernelK::inv` states that the flag
+  is clear inside a kernel step, and the two halting invariants: an Idle cpu
+  whose own shard holds a thread, and a cpu whose offline request bit is set,
+  do not halt without a vector pending to end the halt. The trap layer halts
+  only right after the verified `cpu_halt_check` found neither and left the
+  flag clear, and a step that gives a cpu such work sends it the wake-up IPI
+  first, under the lock that the target's check also takes. Open:
+  - Work that another cpu could take is not covered: a thread on a busy cpu's
+    own shard that an idle cpu of the container could pull, and threads on
+    orphan shards, of which each idle pass looks at one only, the first at or
+    after the cpu's cursor (`orphan_pull` in `boot/kernel/src/syscalls/mod.rs`,
+    `rebalance_orphan_pull_syscall_result`). A halted cpu finds them at its
+    next tick, in the `no-timer` build only after some other interrupt.
+    Covering them needs a wake-up of some idle cpu of the container (all of
+    them, or a chosen one) and an invariant over every shard.
+  - The model is K-only: U has no interrupt state, the theorem crates do not
+    use it, and liveness hypothesis (1), `timer_ticks_infinitely_often`
+    (`liveness/src/run_fair.rs`, branch `proofs`), stays an assumption, now
+    resting on the hardware facts and glue duties of
+    [TrustedBase.md](TrustedBase.md) §6.7 (a halted cpu has its flag set, so
+    its next timer interrupt ends the halt).
+  - Those hardware facts, glue duties and platform assumptions are checked by
+    no tool. Under QEMU/KVM the NMI handler's skip of a `hlt` it interrupted
+    right after the `sti` runs only in the boot's self-check, on a frame made
+    up for it (KVM delivers no NMI there), and the spurious-vector gate never
+    runs.
+  - NMIs and the running-to-idle IPI stay outside the pending vectors: they
+    are modelled as effects of the sender's step, in the contracts of
+    `flush_remote_pcid` and `flush_remote_va_range`
+    (`src/cpu/cpu_tlb_def/cpu_tlb_flush.rs`) and of
+    `CpuOpArray::ipi_running_to_idle` (`src/cpu/cpu_op.rs`).
 - The `kill_container` move-cpu step (`kill_container_move_cpu_step` in
   `syscall_kill_container_spec.rs`) states no clause on the killer
   container's cpu-set lock, although the exec code takes and releases that

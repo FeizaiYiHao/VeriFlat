@@ -82,8 +82,8 @@ const SYSCALLS_BAR_2M: [usize; 2] = [NR_MAP_PCI_BAR_2M, NR_UNMAP_PCI_BAR_2M];
 
 /// The named checks besides the syscalls, in the order they run, each logged once by [`checked!`] or [`check_skipped`].
 /// `io_high_bar` is skipped without an ivshmem BAR above 4 GiB, `orphan_pull` and `kill_stress` without timer ticks.
-const CHECKS: [&str; 47] = [
-    "debug_null", "pci_info", "pci_attach_unowned", "pci_bar_unowned", "pci_claim_twice", "pci_bar_bad_slot", "io_read", "iommu_io",
+const CHECKS: [&str; 48] = [
+    "debug_null", "halt_wake", "pci_info", "pci_attach_unowned", "pci_bar_unowned", "pci_claim_twice", "pci_bar_bad_slot", "io_read", "iommu_io",
     "unmap_4k_io", "unmap_pci_bar_ram", "io_unmap", "io_high_bar", "page_fault_case0", "page_fault_case1", "page_fault_case2",
     "page_fault_case3", "page_fault_case4", "page_fault_case5", "pager", "ring3_exception", "exit_process", "io_send",
     "pci_bar_send_mapped", "pci_claim_child", "share_pcid_isolation", "pci_claim_after_kill", "orphan_pull", "exit_container",
@@ -262,6 +262,10 @@ static TICK_PROBE_CPU: AtomicUsize = AtomicUsize::new(usize::MAX);
 static TICK_PROBE_RUNS: AtomicU64 = AtomicU64::new(0);
 /// TSC cycles dom0 spins without a syscall while probing for timer ticks (ticks come every 10 ms).
 const TICK_PROBE_SPIN: u64 = 2_000_000_000;
+/// The online/offline cycles of `test_halt_wake`, many more with feature `nmi-storm` (boot/run.sh `NMI_STORM=1`), and the
+/// most TSC cycles it waits between bringing the CPUs online and asking them to go Off.
+const HALT_WAKE_CYCLES: usize = if cfg!(feature = "nmi-storm") { 10_000 } else { 20 };
+const HALT_WAKE_SPREAD: u64 = 300_000;
 
 extern "C" {
     /// The first and one-past-last bytes of dom0's loaded image (linker-defined).
@@ -1318,6 +1322,33 @@ fn timer_ticks() -> bool {
     false
 }
 
+/// Halts and wake-ups of idle CPUs, while every CPU but dom0's is Off: `HALT_WAKE_CYCLES` times, dom0 brings CPUs 1-3
+/// online, waits a random time below `HALT_WAKE_SPREAD` TSC cycles, asks each to go Off and waits until it is. An online
+/// CPU finds no work and halts in its idle loop, an Off one halts in its Off wait, and on a `no-timer` kernel only the
+/// wake-up IPI of the offline request makes a halted CPU look at the request: a lost wake-up leaves dom0's wait to time
+/// out. The random wait lets the request come while the CPU is still waking, on its way to its halt, or halted. With the
+/// kernel feature `nmi-storm`, every wake-up IPI is followed by a flush NMI to the same CPU (`platform::storm_flush_nmi`).
+fn test_halt_wake() {
+    let cpus = NCPUS.load(Ordering::SeqCst).min(4);
+    for _ in 0..HALT_WAKE_CYCLES {
+        for cpu in 1..cpus {
+            ok(NR_CPU_ONLINE, unsafe { sys_cpu_online(cpu) });
+        }
+        let start = unsafe { core::arch::x86_64::_rdtsc() };
+        let spread = (start ^ (start >> 9)) % HALT_WAKE_SPREAD;
+        while unsafe { core::arch::x86_64::_rdtsc() } - start < spread {
+            core::hint::spin_loop();
+        }
+        for cpu in 1..cpus {
+            ok(NR_CPU_OFFLINE_REQUEST, unsafe { sys_cpu_offline_request(cpu) });
+        }
+        for cpu in 1..cpus {
+            wait_off(cpu);
+        }
+    }
+    checked!("halt_wake", "{} online/offline cycles of CPUs 1-{}", HALT_WAKE_CYCLES, cpus - 1);
+}
+
 /// With timer ticks: CPU 3 of the child container goes Off while one of the container's two threads runs there, which
 /// leaves that thread on CPU 3's run queue; CPU 2 stays busy with the other thread, so only its periodic orphan pull
 /// takes the stranded thread over, and both threads must run again.
@@ -1395,6 +1426,7 @@ pub extern "C" fn _start() -> ! {
         unsafe { sys_debug_exit(1) };
     }
     checked!("debug_null");
+    test_halt_wake();
     let has_1g = test_memory();
     test_iommu();
     test_io();
