@@ -411,7 +411,7 @@ verus! {
 
     /// As `release_cpu_and_finish_syscall`, for an Idle or Off cpu that keeps its interrupt flag clear: the trap layer
     /// halts it next (`halt_until_interrupt`).
-    pub fn release_cpu_and_finish_syscall_interrupts_off(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, cpu_lock_perm: Tracked<LockPerm>)
+    pub fn release_cpu_and_finish_syscall_for_halt(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, cpu_lock_perm: Tracked<LockPerm>)
         requires
             index_valid(NUM_CPUS, cpu_id),
             old(krnl).inv(),
@@ -449,7 +449,7 @@ verus! {
             cpu_id == old(lctx).cpu_id(),
             old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
             !(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running),
-            old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Idle ==> cpu_has_no_own_work(old(krnl).cpu_arr, old(krnl).sched_mp, old(krnl).cpu_offline_mp, cpu_id),
+            old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Idle ==> own_shard_empty_and_no_offline_request(old(krnl).cpu_arr, old(krnl).sched_mp, old(krnl).cpu_offline_mp, cpu_id),
         ensures
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), final(krnl)),
@@ -470,7 +470,7 @@ verus! {
             final(krnl).all_objects_unlocked(final(lctx)),
             final(steps).snapshot_k() == *final(krnl),
             final(krnl).cpu_op.view().view() == old(krnl).cpu_op.view().view().update(cpu_id as int, cpu_op_after_step(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state)),
-            final(krnl).cpu_op.view().irq() == old(krnl).cpu_op.view().irq(),
+            final(krnl).cpu_op.view().interrupts() == old(krnl).cpu_op.view().interrupts(),
             final(lctx).kernel_call_perm() is None,
     {
         assert(old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid)) by {
@@ -483,7 +483,7 @@ verus! {
             assert(!cpu.being_killed()) by { thread_cpu_wf_killed_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); reveal(LockedMap::typed_lock_map_aligned); };
         }
         let tracked cpu_lock_perm = cpu_lock_perm.get();
-        krnl.wunlock_own_cpu_interrupts_off(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
+        krnl.wunlock_own_cpu_for_halt(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };

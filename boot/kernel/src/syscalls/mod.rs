@@ -83,7 +83,7 @@ use veriflat_monolith::kernel::implementation::syscall_alloc_quota::syscall_retu
 use veriflat_monolith::kernel::implementation::syscall_alloc_quota::syscall_return_quota_1g::{syscall_return_quota_1g, syscall_return_thread_quota_1g};
 use veriflat_monolith::kernel::implementation::syscall_cpu_hotplug::syscall_cpu_offline_check::{cpu_offline_check, OfflineCheckResult};
 use veriflat_monolith::kernel::implementation::syscall_cpu_hotplug::syscall_cpu_online_resume::{cpu_online_resume, OnlineResumeResult};
-use veriflat_monolith::kernel::implementation::syscall_cpu_hotplug::syscall_cpu_halt_prepare::{cpu_halt_prepare, HaltPrepareResult};
+use veriflat_monolith::kernel::implementation::syscall_cpu_hotplug::syscall_cpu_halt_check::{cpu_halt_check, HaltCheckResult};
 use veriflat_monolith::cpu::cpu_ipi::halt_until_interrupt;
 use veriflat_monolith::kernel::implementation::syscall_cpu_hotplug::syscall_cpu_offline_request::syscall_cpu_offline_request;
 use veriflat_monolith::kernel::implementation::syscall_cpu_hotplug::syscall_cpu_offline_request_child::syscall_cpu_offline_request_child;
@@ -619,10 +619,11 @@ fn orphan_pull(cpu_id: usize) -> RebalanceResult {
     ret
 }
 
-/// Wake-up IPI (`platform::veriflat_send_ipi`, sent by `cpu_online`). It ends a `hlt`, the one of
-/// [`wait_until_online`] or of the idle loop. One sent after `cpu_online_resume` read the CPU Off is still pending at the
-/// `sti; hlt` that follows (that step leaves interrupts off), so it ends the halt at once. An offline request sends no
-/// IPI: its target notices the request at its next timer tick or syscall.
+/// Wake-up IPI (`platform::veriflat_send_ipi`): sent by `cpu_online` (`ipi_wake`), and by every kernel step that gives a
+/// CPU work, a thread on its shard or its offline request bit (`ipi_wake_under_work_lock`). It ends a `hlt`, the one of
+/// [`wait_until_online`] or of the idle loop. One sent after the CPU's last step looked (`cpu_online_resume` read it Off,
+/// or `cpu_halt_check` found no work) is still pending at the `sti; hlt` that follows (that step leaves interrupts off),
+/// so it keeps the halt from happening.
 pub fn wake_interrupt(_regs: &mut Registers) {
     interrupt::end_of_interrupt();
 }
@@ -1174,7 +1175,7 @@ fn schedule_from_running() {
 /// Every step answers through its result: Refused when a killer's mark kept it from looking (this CPU's own lock is
 /// marked, or the thread it would take is), Idle / Nothing / Continue (offline check) when it looked and found nothing.
 /// A Refused step makes the loop look again at once: the killer drops the mark, or dequeues the marked thread, without
-/// waking this CPU. After an iteration in which every step looked and found nothing, `cpu_halt_prepare` ends one more
+/// waking this CPU. After an iteration in which every step looked and found nothing, `cpu_halt_check` ends one more
 /// kernel step with interrupts left off, and the loop halts at once with `sti; hlt` (`halt_until_interrupt`): an interrupt
 /// raised after that step is still pending there and ends the halt.
 fn run_idle() {
@@ -1232,10 +1233,10 @@ fn run_idle() {
         // Every step looked and found nothing: one more step checks the own shard and the offline request and, finding
         // neither, ends with interrupts off; then `sti; hlt` at once. Work given to this CPU after that check comes with a
         // wake-up IPI, which stays pending until the `sti; hlt` and ends it.
-        match cpu_halt_prepare(k, Tracked::assume_new(), Tracked::assume_new(), cpu_id) {
-            HaltPrepareResult::Ready => halt_until_interrupt(cpu_id, Tracked::assume_new()),
-            HaltPrepareResult::LookAgain => {}
-            HaltPrepareResult::Refused => core::hint::spin_loop(),
+        match cpu_halt_check(k, Tracked::assume_new(), Tracked::assume_new(), cpu_id) {
+            HaltCheckResult::Halt => halt_until_interrupt(cpu_id, Tracked::assume_new()),
+            HaltCheckResult::Continue => {}
+            HaltCheckResult::Refused => core::hint::spin_loop(),
         }
     }
 }

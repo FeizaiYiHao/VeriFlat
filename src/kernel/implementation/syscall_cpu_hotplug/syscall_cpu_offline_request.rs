@@ -109,7 +109,7 @@ pub fn syscall_cpu_offline_request(krnl: &mut KernelK, Tracked(lctx): Tracked<&m
     // request cell, makes it run its offline check, which waits for the cell.
     if target_cpu_id != cpu_id {
         let ghost pre_send = *krnl;
-        ipi_raise_wake(target_cpu_id, Ghost(KernelObjId::CpuOfflineFlag(flags_ptr, target_cpu_id)), Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
+        ipi_wake_under_work_lock(target_cpu_id, Ghost(KernelObjId::CpuOfflineFlag(flags_ptr, target_cpu_id)), Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
         proof { cpu_op_wake_raised_implies_inv_preserved(pre_send, *krnl, target_cpu_id); }
     }
     let ghost request_pre = *krnl;

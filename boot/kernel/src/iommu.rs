@@ -77,6 +77,9 @@ const GCMD_REG: usize = 0x18;
 const GSTS_REG: usize = 0x1c;
 const RTADDR_REG: usize = 0x20;
 const FSTS_REG: usize = 0x34;
+const FECTL_REG: usize = 0x38;
+const IECTL_REG: usize = 0xa0;
+const PECTL_REG: usize = 0xe0;
 const IQH_REG: usize = 0x80;
 const IQT_REG: usize = 0x88;
 const IQA_REG: usize = 0x90;
@@ -91,6 +94,7 @@ const CAP_ND_16_BIT: u64 = 6;
 const ECAP_C: u64 = 1 << 0;
 const ECAP_QI: u64 = 1 << 1;
 const ECAP_IR: u64 = 1 << 3;
+const ECAP_PRS: u64 = 1 << 29;
 const ECAP_SMTS: u64 = 1 << 43;
 
 /// TE, SRTP, QIE, IRE, SIRTP: GSTS reports them as TES, RTPS, QIES, IRES, IRTPS at the same positions.
@@ -129,6 +133,10 @@ const QI_WAIT_SW: u64 = 1 << 5;
 const QI_WAIT_STATUS_DATA_SHIFT: u32 = 32;
 const QI_PENDING: u32 = 0;
 const QI_DONE: u32 = 1;
+
+/// Bit 31 (IM) of the fault-event, invalidation-event and page-request-event control registers: the unit raises no
+/// interrupt for that event.
+const EVENT_CONTROL_IM: u32 = 1 << 31;
 
 const FSTS_PFO: u32 = 1 << 0;
 const FSTS_PPF: u32 = 1 << 1;
@@ -310,6 +318,18 @@ fn init_unit(unit: usize, base: u64, root_table: u64) {
     assert!(ecap & ECAP_IR != 0, "VT-d does not support interrupt remapping");
 
     assert!(root_table & !RTADDR_RTA_MASK == 0, "VT-d root table {:#x} is not a 4 KiB-aligned 48-bit address", root_table);
+
+    // The unit's own event interrupts are not subject to interrupt remapping (VT-d 5.1), so mask every one the unit has,
+    // whatever the firmware left: fault events (a device's DMA fault), invalidation completion (exists with ECAP.QI) and page
+    // requests (exists with ECAP.PRS). Faults are still recorded; invalidations complete through status writes.
+    let mut event_controls = [Some(FECTL_REG), Some(IECTL_REG), None];
+    if ecap & ECAP_PRS != 0 {
+        event_controls[2] = Some(PECTL_REG);
+    }
+    for reg in event_controls.into_iter().flatten() {
+        write32(base, reg, EVENT_CONTROL_IM);
+        assert!(read32(base, reg) & EVENT_CONTROL_IM != 0, "VT-d at {:#x}: event control register {:#x} stays unmasked", base, reg);
+    }
 
     // Queued invalidation, before the first invalidation: an empty queue (IQT = 0; IQH reads 0 while
     // QIES is 0) at `QUEUES[unit]`, with stale queue errors cleared (FSTS is write-1-to-clear).

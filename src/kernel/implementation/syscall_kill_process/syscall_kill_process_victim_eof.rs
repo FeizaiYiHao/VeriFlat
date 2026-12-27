@@ -230,7 +230,7 @@ pub(crate) proof fn kill_dequeue_scheduled_eof(pre: KernelK, post: KernelK, vict
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
     };
-    assert(idle_cpus_that_may_halt_have_empty_shards(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && cpus_that_may_halt_have_no_offline_request(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(kill_dequeue_scheduled_eof_transition_framing); let q = pre.sched_mp.spec_index(sched_ptr).shard(shard).queue.view(); assert(q.remove_value(victim_ptr).len() <= q.len()) by { match q.index_of_first(victim_ptr) { Some(i) => { q.index_of_first_ensures(victim_ptr); }, None => {} } }; assert(post.sched_mp.spec_index(sched_ptr).shard(shard).queue.view().len() <= q.len()); cpu_halt_work_wf_preserved_changed_shard(pre, post, sched_ptr, shard); };
+    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(kill_dequeue_scheduled_eof_transition_framing); let q = pre.sched_mp.spec_index(sched_ptr).shard(shard).queue.view(); assert(q.remove_value(victim_ptr).len() <= q.len()) by { match q.index_of_first(victim_ptr) { Some(i) => { q.index_of_first_ensures(victim_ptr); }, None => {} } }; assert(post.sched_mp.spec_index(sched_ptr).shard(shard).queue.view().len() <= q.len()); cpu_halt_work_wf_preserved_changed_shard(pre, post, sched_ptr, shard); };
 }
 
 /// The killed thread taken out of its endpoint's queue keeps the kernel invariant.
@@ -366,7 +366,7 @@ pub(crate) proof fn kill_mark_running_victim_cpu_eof(pre: KernelK, post: KernelK
     };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
-    assert(idle_cpus_that_may_halt_have_empty_shards(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && cpus_that_may_halt_have_no_offline_request(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(kill_mark_running_victim_cpu_eof_transition_framing); cpus_that_may_halt_did_when_unchanged(pre.cpu_op.view(), post.cpu_op.view()); cpu_halt_work_wf_preserved_frame(pre, post); };
+    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(kill_mark_running_victim_cpu_eof_transition_framing); cpu_op_unchanged_implies_no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()); cpu_halt_work_wf_preserved_frame(pre, post); };
 }
 
 /// The killed thread whose remote cpu was forced to idle on the default page table keeps the kernel invariant.
@@ -424,6 +424,6 @@ pub(crate) proof fn kill_cpu_to_idle_eof(pre: KernelK, post: KernelK, victim_ptr
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
-    assert(idle_cpus_that_may_halt_have_empty_shards(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && cpus_that_may_halt_have_no_offline_request(post.cpu_op.view(), post.cpu_offline_mp)) by { cpu_interrupt_state_wf_at(pre.cpu_op.view(), remote_cpu_id); thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, victim_ptr); cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, remote_cpu_id); assert(cpus_that_may_halt_did(pre.cpu_op.view(), post.cpu_op.view())); cpu_halt_work_wf_preserved_frame(pre, post); };
+    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { cpu_interrupt_state_wf_at(pre.cpu_op.view(), remote_cpu_id); thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, victim_ptr); cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, remote_cpu_id); assert(no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view())); cpu_halt_work_wf_preserved_frame(pre, post); };
 }
 } // verus!

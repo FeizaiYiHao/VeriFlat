@@ -342,20 +342,20 @@ impl KernelK {
                 reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
             };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
-            wunlock_own_cpu_eof(*old(self), *self, cpu_id, true);
+            wunlock_own_cpu_eof(*old(self), *self, cpu_id, false);
         }
     }
 
     /// As `wunlock_own_cpu`, but the own Idle or Off cpu `cpu_id` keeps its interrupt flag clear: the trap layer halts it
     /// next (`halt_until_interrupt`).
-    pub fn wunlock_own_cpu_interrupts_off(&mut self, cpu_id: CpuId, Tracked(lctx): Tracked<&mut LocalContext>, lock_perm: Tracked<LockPerm>)
+    pub fn wunlock_own_cpu_for_halt(&mut self, cpu_id: CpuId, Tracked(lctx): Tracked<&mut LocalContext>, lock_perm: Tracked<LockPerm>)
         requires
             old(self).inv(),
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == old(lctx).cpu_id(),
             old(self).cpu_op.view().view()[cpu_id as int] is InStep || old(self).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None,
             !(old(self).cpu_arr.spec_index(cpu_id).view().view().view().state is Running),
-            old(self).cpu_arr.spec_index(cpu_id).view().view().view().state is Idle ==> cpu_has_no_own_work(old(self).cpu_arr, old(self).sched_mp, old(self).cpu_offline_mp, cpu_id),
+            old(self).cpu_arr.spec_index(cpu_id).view().view().view().state is Idle ==> own_shard_empty_and_no_offline_request(old(self).cpu_arr, old(self).sched_mp, old(self).cpu_offline_mp, cpu_id),
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
@@ -372,7 +372,7 @@ impl KernelK {
             typed_lock_maps_aligned(final(self), final(lctx)),
             *final(self) == (KernelK { cpu_arr: final(self).cpu_arr, cpu_op: final(self).cpu_op, ..*old(self) }),
             final(self).cpu_op.view().view() == old(self).cpu_op.view().view().update(cpu_id as int, cpu_op_after_step(old(self).cpu_arr.spec_index(cpu_id).view().view().view().state)),
-            final(self).cpu_op.view().irq() == old(self).cpu_op.view().irq(),
+            final(self).cpu_op.view().interrupts() == old(self).cpu_op.view().interrupts(),
             final(self).cpu_arr.entries_unchanged_except(&old(self).cpu_arr, cpu_id),
             final(self).cpu_arr.inv(),
             final(self).cpu_arr.lock_id_by_index(cpu_id) == old(self).cpu_arr.lock_id_by_index(cpu_id),
@@ -404,7 +404,7 @@ impl KernelK {
             };
         }
         assert(self.cpu_arr.spec_index(cpu_id).view().wlocked_by(&*lctx)) by { reveal(LockedArray::typed_lock_map_aligned); };
-        self.cpu_arr.exit_step_wunlock_own_cpu_interrupts_off(cpu_id, Tracked(self.cpu_op.borrow_mut()), Tracked(&mut *lctx), lock_perm);
+        self.cpu_arr.exit_step_wunlock_own_cpu_for_halt(cpu_id, Tracked(self.cpu_op.borrow_mut()), Tracked(&mut *lctx), lock_perm);
         proof {
             assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedArray::typed_lock_map_aligned); };
             assert(lctx.no_locks_held() ==> self.all_objects_unlocked(lctx)) by { if lctx.no_locks_held() { no_locks_held_implies_all_objects_unlocked(&*self, &*lctx); } };
@@ -414,7 +414,7 @@ impl KernelK {
                 reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
             };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
-            wunlock_own_cpu_eof(*old(self), *self, cpu_id, false);
+            wunlock_own_cpu_eof(*old(self), *self, cpu_id, true);
         }
     }
 

@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 use crate::*;
-use super::syscall_ipc_wake::ipc_wake_shard_cpu;
+use super::syscall_ipc_wake::ipc_wake_peer_cpu;
 use super::syscall_ipc_queue::ipc_schedule_transit_peer;
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_endpoint_eof::ipc_finish_transit_eof;
@@ -122,7 +122,7 @@ pub(super) fn ipc_finish_pages_transit(
     let Tracked(peer_scheduler_lock_perm) = krnl.wlock_scheduler_shard(peer_sched_ptr, wake_cpu_id, Tracked(&mut *lctx));
     // The peer goes onto another cpu's shard, and that cpu may be halted: the wake-up vector, sent while this cpu holds the
     // shard, makes it look at the shard after this section.
-    ipc_wake_shard_cpu(krnl, Tracked(&*lctx), cpu_id, peer_sched_ptr, wake_cpu_id);
+    ipc_wake_peer_cpu(krnl, Tracked(&*lctx), cpu_id, peer_sched_ptr, wake_cpu_id);
     proof { thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, peer_sched_ptr, wake_cpu_id, peer_thrd_ptr); }
     let ghost old_peer_thread_lock_id = krnl.thrd_mp.lock_id_by_key(peer_thrd_ptr);
     let ghost locked_k = *krnl;

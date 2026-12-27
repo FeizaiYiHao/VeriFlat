@@ -237,7 +237,7 @@ proof fn publish_staged_container_root_eof_pcid_holders_kept(
 
 /// Part of `publish_staged_container_root_eof_process_thread_wf`, in its own query: every thread a process owns after the
 /// publish is in the thread map, names that process, and sits in its thread list.
-proof fn publish_staged_container_root_eof_process_thread_owned(
+proof fn publish_staged_container_root_eof_owned_thrds_linked(
     pre: KernelK, post: KernelK, parent_ctn_ptr: RwLockContainerPtr, current_thrd_ptr: RwLockThreadPtr, container_page: PagePtr,
     pcid_allocator_page: PagePtr, allocator_4k_page: PagePtr, allocator_2m_page: PagePtr, allocator_1g_page: PagePtr,
     scheduler_page: PagePtr, cpu_set_page: PagePtr, process_page: PagePtr, pagetable_page: PagePtr, l4_page: PagePtr, thread_page: PagePtr,
@@ -289,7 +289,7 @@ proof fn publish_staged_container_root_eof_process_thread_owned(
 /// Part of `publish_staged_container_root_eof_process_thread_wf`, in its own query: a thread carrying a kill mark after the
 /// publish is write-held, not waiting for a reply, and, unless dangling, its process carries the mark and is write-held by
 /// the same thread.
-proof fn publish_staged_container_root_eof_process_thread_killed(
+proof fn publish_staged_container_root_eof_killed_thrds_held(
     pre: KernelK, post: KernelK, parent_ctn_ptr: RwLockContainerPtr, current_thrd_ptr: RwLockThreadPtr, container_page: PagePtr,
     pcid_allocator_page: PagePtr, allocator_4k_page: PagePtr, allocator_2m_page: PagePtr, allocator_1g_page: PagePtr,
     scheduler_page: PagePtr, cpu_set_page: PagePtr, process_page: PagePtr, pagetable_page: PagePtr, l4_page: PagePtr, thread_page: PagePtr,
@@ -355,12 +355,12 @@ pub(super) proof fn publish_staged_container_root_eof_process_thread_wf(
         ),
     ensures process_thread_wf(post.prc_mp, post.thrd_mp),
 {
-    publish_staged_container_root_eof_process_thread_owned(
+    publish_staged_container_root_eof_owned_thrds_linked(
         pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
         allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
         allocator_quota_4k, process_quota_4k,
     );
-    publish_staged_container_root_eof_process_thread_killed(
+    publish_staged_container_root_eof_killed_thrds_held(
         pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
         allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
         allocator_quota_4k, process_quota_4k,

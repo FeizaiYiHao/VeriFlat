@@ -186,12 +186,12 @@ proof fn kill_container_cpus_eof_memory_and_tlb(
         post.cpu_offline_mp.spec_index(flags_ptr).inv(),
         post.subsystems_inv(),
         post.process_management_inv(),
-        !cpu_may_halt_unwoken(pre.cpu_op.view(), moved),
+        !cpu_halting(pre.cpu_op.view(), moved),
     ensures post.inv(),
 {
     reveal(kill_container_cpus_eof_transition_framing);
     assert(post.memory_management_inv()) by { assert(cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr)) by { reveal(cpu_set_pages_wf); }; };
-    assert(idle_cpus_that_may_halt_have_empty_shards(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && cpus_that_may_halt_have_no_offline_request(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(kill_container_cpus_eof_transition_framing); cpus_that_may_halt_did_when_unchanged(pre.cpu_op.view(), post.cpu_op.view()); offline_requests_set_only_if_was_except_one(pre.cpu_offline_mp, post.cpu_offline_mp, flags_ptr, moved); cpu_halt_work_wf_preserved_local(pre, post, moved); };
+    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(kill_container_cpus_eof_transition_framing); cpu_op_unchanged_implies_no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()); offline_table_changed_in_one_cell_implies_no_other_request_newly_set(pre.cpu_offline_mp, post.cpu_offline_mp, flags_ptr, moved); cpu_halt_work_wf_preserved_local(pre, post, moved); };
     assert(post.inv()) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match);
         reveal(cpu_tlb_wf); reveal(cpu_structure_cache_wf);
@@ -233,7 +233,7 @@ pub(crate) proof fn kill_container_cpus_eof(
         post.cpu_offline_mp.perms_wf(),
         post.cpu_offline_mp.spec_index(flags_ptr).inv(),
         !pre.cpu_arr.spec_index(moved).view().wlocked_by_thread(moved),
-        !cpu_may_halt_unwoken(pre.cpu_op.view(), moved),
+        !cpu_halting(pre.cpu_op.view(), moved),
     ensures post.inv(),
 {
     kill_container_cpus_eof_subsystems_inv(pre, post, source, target, source_set, target_set, flags_ptr, moved, depth, closed);

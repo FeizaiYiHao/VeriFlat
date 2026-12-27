@@ -40,7 +40,7 @@ impl CpuTLB {
                     ==> final(self).spec_index((c, p)) == old(self).spec_index((c, p)) && final(self).structure_cache((c, p)) == old(self).structure_cache((c, p)),
             final(cpu_op).view() == old(cpu_op).view(),
             final(cpu_op).store_buffers() == old(cpu_op).store_buffers().insert(cpu_id, Set::<PendingStore>::empty()),
-            final(cpu_op).irq() == old(cpu_op).irq(),
+            final(cpu_op).interrupts() == old(cpu_op).interrupts(),
     {
         unsafe { veriflat_remote_flush_pcid(cpu_id, pcid); }
         self.cpu_tlbs = Ghost(self.cpu_tlbs.view().insert((cpu_id, pcid), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }));
@@ -112,7 +112,7 @@ impl CpuTLB {
                     ==> final(self).spec_index((c, p)) == old(self).spec_index((c, p)) && final(self).structure_cache((c, p)) == old(self).structure_cache((c, p)),
             final(cpu_op).view() == old(cpu_op).view(),
             final(cpu_op).store_buffers() == old(cpu_op).store_buffers().insert(cpu_id, Set::<PendingStore>::empty()),
-            final(cpu_op).irq() == old(cpu_op).irq(),
+            final(cpu_op).interrupts() == old(cpu_op).interrupts(),
     {
         unsafe { veriflat_remote_flush_va_range(cpu_id, pcid, start_va, len, stride_2m); }
         let ghost old_tlb = self.cpu_tlbs.view().index((cpu_id, pcid));
