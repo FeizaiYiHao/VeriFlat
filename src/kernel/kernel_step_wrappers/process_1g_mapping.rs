@@ -202,7 +202,7 @@ broadcast proof fn kernel_owned_1g_page_implies_u_iommu_4k_mapping_outside_its_f
         let head = page_ptr2page_index(addr);
         process_iommu_table_wf_process_at(k.prc_mp, k.it_mp, p);
         if k.it_mp.spec_index(it).view().mapping_4k().dom().contains(v) {
-            page_mappings_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, v);
+            page_mappings_iommu_table_wf_table_at(k.it_mp, k.pg_arr, it, v);
             hugepage_1g_wf_head_at(k.pg_arr, head);
             let a = k.it_mp.spec_index(it).view().mapping_4k().spec_index(v).addr;
             let idx = page_ptr2page_index(a);
