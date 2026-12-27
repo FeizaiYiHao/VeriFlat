@@ -58,9 +58,12 @@ pub const IST_IRQ: usize = 2;
 /// covers machine checks there. IRQs use no IST: from user mode the CPU pushes their frame at
 /// TSS.rsp0, the frame top of the running thread, so the trampoline completes the frame in that
 /// thread's own slot like `sys_entry` and then switches to the kernel stack; in the kernel they arrive
-/// anywhere outside a kernel step and outside a trampoline's stretch on a thread slot (interrupts are
-/// on exactly there) and push their frame on the current stack. Their handler keeps interrupts off
-/// for a kernel frame, so IRQs nest at most one deep.
+/// only where interrupts are on and push their frame on the current stack. Interrupts are off inside a
+/// kernel step; from a gate until the trampoline or the handler turns them on, which for a kernel frame
+/// is its `iretq`; from the `cli` of `restore_frame` or `resume_current_frame` to the return to ring 3,
+/// or to the `sti` of its diversion to the idle loop; in a console write; from a step that left them
+/// off for the halt to its `sti; hlt`; and on each CPU before its first `sti` at boot. Their handler
+/// keeps interrupts off for a kernel frame, so IRQs nest at most one deep.
 pub const IST_NMI: usize = IST_IRQ;
 
 /// The global IDT.
@@ -371,11 +374,12 @@ unsafe extern "C" fn wake(regs: &mut Registers) {
     crate::syscalls::wake_interrupt(regs);
 }
 
-/// Any other vector from 32 up. None is programmed (`lapic::init` masks every other local interrupt, `init` masks the PIC,
-/// the I/O APIC is never programmed, interrupt remapping blocks every MSI); one that arrives anyway is acknowledged.
+/// Any other vector from 32 up. None is programmed (`lapic::program` masks every other local interrupt, `init` masks the
+/// PIC, the I/O APIC is never programmed, interrupt remapping blocks every MSI); one that arrives anyway is acknowledged
+/// first, as every handler of a vector that sets an in-service bit does, and then logged.
 unsafe extern "C" fn unexpected_irq(_regs: &mut Registers) {
-    log::warn!("CPU {}: unexpected IRQ", crate::cpu::get_cpu_id());
     end_of_interrupt();
+    log::warn!("CPU {}: unexpected IRQ", crate::cpu::get_cpu_id());
 }
 
 /// The spurious-interrupt vector (`SPURIOUS_VECTOR`): the local APIC dispenses it instead of an interrupt that was masked
@@ -428,8 +432,8 @@ pub unsafe fn init() {
     // Disable the 8259 PICs: initialize them with vector bases outside the exception range (ICW1 edge-triggered, cascade,
     // ICW4 needed; ICW2 the base; ICW3 slave on IRQ 2; ICW4 8086 mode), then mask every input. Port 0x80 writes give each
     // PIC time between the initialization words. ICW1 clears the mask register, so the inputs are open until the last two
-    // writes; that does no harm: interrupts are off on this CPU until its first thread, and `lapic::init`, before then,
-    // masks LINT0, the only way of the master PIC's output to a CPU (ExtINT).
+    // writes; that does no harm: interrupts are off on this CPU until its first `sti` (`syscalls::enter_first_thread`), and
+    // `lapic::program`, before then, masks LINT0, the only way of the master PIC's output to a CPU (ExtINT).
     for (port, value) in [
         (PIC1_COMMAND, 0x11),
         (PIC2_COMMAND, 0x11),

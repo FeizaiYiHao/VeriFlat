@@ -86,8 +86,28 @@ fn cpu_has_arat() -> bool {
     core::arch::x86_64::__cpuid(0).eax >= 6 && core::arch::x86_64::__cpuid(6).eax & (1 << 2) != 0
 }
 
+/// Checks ARAT (`cpu_has_arat`) on this CPU, `cpu_id`: the ticks, which the liveness argument rests on (TrustedBase
+/// §6.7, HW6), must go on while a CPU halts, so a timer build stops on a CPU without it. `hlt` asks only for C1, but the
+/// processor may enter C1E there, and some processors without ARAT stop the APIC timer in C1E (AMD erratum 400, which
+/// Linux works around). A `no-timer` build arms the timer only on CPU 0 and only for `reset_after=`, so it only warns.
+/// Every CPU runs the check as it comes up: CPU 0 in `switch_to_x2apic_if_requested`, once the command line is read (so
+/// that the RAM log of `ramlog=` is attached and records the panic), every other CPU in `init`.
+fn check_arat(cpu_id: usize) {
+    if cpu_has_arat() {
+        if cpu_id == 0 {
+            log::info!("APIC timer runs in every C-state (CPUID.06H:EAX.ARAT)");
+        }
+    } else if cfg!(feature = "no-timer") {
+        let effect = if cpu_id == 0 { ", so a reset_after= reset may come late" } else { "; this build does not arm it" };
+        log::warn!("CPU {}: CPUID.06H:EAX.ARAT is clear: the APIC timer may stop while the CPU halts{}", cpu_id, effect);
+    } else {
+        panic!("CPU {}: CPUID.06H:EAX.ARAT is clear: the APIC timer may stop while the CPU halts, and the scheduling tick must not", cpu_id);
+    }
+}
+
 /// Initializes this CPU's local APIC in the mode the boot CPU chose. On the boot CPU (CPU 0) it runs before the command
-/// line is read, so it only follows the firmware's mode; `switch_to_x2apic_if_requested` applies `x2apic=on` later.
+/// line is read, so it only follows the firmware's mode; `switch_to_x2apic_if_requested` applies `x2apic=on` later and
+/// checks ARAT. Every other CPU checks ARAT here (`check_arat`).
 pub unsafe fn init() {
     let cpu = cpu::get_current();
     let base = rdmsr(msr::IA32_APIC_BASE);
@@ -96,8 +116,11 @@ pub unsafe fn init() {
             log::info!("local APIC handed over in x2APIC mode: the kernel stays in x2APIC mode");
             X2APIC.store(true, Ordering::Relaxed);
         }
-    } else if !x2apic_mode() {
-        assert!(base & APIC_BASE_EXTD == 0, "CPU {} is in x2APIC mode while the boot CPU uses xAPIC mode", cpu.id);
+    } else {
+        check_arat(cpu.id);
+        if !x2apic_mode() {
+            assert!(base & APIC_BASE_EXTD == 0, "CPU {} is in x2APIC mode while the boot CPU uses xAPIC mode", cpu.id);
+        }
     }
     if x2apic_mode() {
         init_x2apic(cpu.id);
@@ -206,11 +229,8 @@ unsafe fn program(regs: &mut LapicRegisters) {
 
 /// Boot option `x2apic=on`, on the boot CPU after the command line is read and before any AP starts: switches its
 /// local APIC from xAPIC to x2APIC mode when CPUID reports x2APIC (xAPIC to x2APIC is a legal direct transition), so
-/// that every AP follows. Logs the mode the kernel runs in. Then checks ARAT (`cpu_has_arat`): the ticks, which the
-/// liveness argument rests on (TrustedBase §6.7, HW6), must go on while a CPU halts, so a timer build stops here on a
-/// CPU without it. `hlt` asks only for C1, but the processor may enter C1E there, and some processors without ARAT stop
-/// the APIC timer in C1E (AMD erratum 400, which Linux works around). A `no-timer` build arms the timer only for
-/// `reset_after=`, so it only warns that the reset may come late.
+/// that every AP follows. Logs the mode the kernel runs in. Then checks ARAT on the boot CPU (`check_arat`; every AP
+/// checks it in `init`).
 pub unsafe fn switch_to_x2apic_if_requested() {
     if !x2apic_mode() && boot::get_command_line().x2apic_on {
         if cpu_has_x2apic() {
@@ -222,13 +242,7 @@ pub unsafe fn switch_to_x2apic_if_requested() {
         }
     }
     log::info!("local APIC mode: {}, boot CPU APIC ID {}", if x2apic_mode() { "x2APIC" } else { "xAPIC" }, current_apic_id());
-    if cpu_has_arat() {
-        log::info!("APIC timer runs in every C-state (CPUID.06H:EAX.ARAT)");
-    } else if cfg!(feature = "no-timer") {
-        log::warn!("CPUID.06H:EAX.ARAT is clear: the APIC timer may stop while a CPU halts, so a reset_after= reset may come late");
-    } else {
-        panic!("CPUID.06H:EAX.ARAT is clear: the APIC timer may stop while a CPU halts, and the scheduling tick must not");
-    }
+    check_arat(0);
 }
 
 /// Enters x2APIC mode on this CPU if it is not in it already and programs its local APIC as the xAPIC path does

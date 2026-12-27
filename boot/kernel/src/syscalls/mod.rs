@@ -21,20 +21,27 @@
 //! and the fatal-exception path may run with either base and use [`cpu::cpu_id_without_gs`] instead.
 //!
 //! Interrupts are off while this CPU holds its own CPU lock inside a kernel step: the verified kernel's own-CPU lock executes `cli`
-//! when it is granted and `sti` after its release (`platform::veriflat_disable_interrupts`, `platform::veriflat_enable_interrupts`).
-//! Elsewhere (ring 3, the trampolines on the kernel stack, the idle loop, an Off CPU) they are on, except from a gate to the save of
-//! the frame: `syscall` and the interrupt gates clear IF in hardware, and `sys_entry`, the IRQ trampolines (for frames from ring 3),
-//! and the exception paths of a ring-3 frame ([`exit_faulting_thread`], [`forward_page_fault`]) execute `sti` only once the frame is
-//! in the thread's slot and `rsp` is on the kernel stack; a ring-3 breakpoint returns with them off. [`resume_current_frame`] and
+//! before each attempt on the lock word and `sti` after its release (`platform::veriflat_disable_interrupts`,
+//! `platform::veriflat_enable_interrupts`). Outside a step, apart from the trap layer's short stretches below, they are off in two
+//! places only: from a step that exits for the halt (`cpu_halt_check` answering Halt, `cpu_online_resume` answering StillOff),
+//! which releases without `sti`, to the `sti; hlt` of `halt_until_interrupt` that follows at once; and on each CPU from reset to
+//! its first `sti` at boot, before its idle loop ([`enter_first_thread`]) or its Off wait ([`enter_off_cpu`]). Elsewhere (ring 3,
+//! the trampolines on the kernel stack, the idle loop and the Off wait between steps, a `hlt`) they are on. The short stretches:
+//! from a gate to the save of the frame, `syscall` and the interrupt gates clear IF in hardware, and `sys_entry`, the IRQ
+//! trampolines (for frames from ring 3), and the exception paths of a ring-3 frame ([`exit_faulting_thread`],
+//! [`forward_page_fault`]) execute `sti` only once the frame is in the thread's slot and `rsp` is on the kernel stack; a ring-3 breakpoint returns with them off. [`resume_current_frame`] and
 //! [`restore_frame`] execute `cli` first (the former then enters the latter just after its `cli`), so `rsp` never points into a thread
 //! page while interrupts are on, and the last check and the return to ring 3 are one step. An interrupt taken in the kernel keeps IF
-//! clear in its handler, which only acknowledges, re-arms the timer, or sets a flag.
+//! clear in its handler, which only acknowledges, re-arms the timer, or sets a flag. A console write keeps IF clear while it holds the
+//! serial lock (`console::get_writer`).
 //!
 //! A running-to-idle IPI (`platform::veriflat_ipi_running_to_idle`) makes this CPU abandon its
-//! thread at another CPU's request. It is a maskable IPI, so this CPU takes it anywhere outside a
-//! kernel step: in ring 3, in a trampoline, in [`run_idle`], or at a `hlt`. The requester holds and
-//! marked this CPU's lock, so this CPU is not inside a step and a step that would lock its own CPU
-//! returns at once. The IPI loads the kernel page table and sets `Cpu::running_to_idle_pending`;
+//! thread at another CPU's request. It is a maskable IPI, so this CPU takes it where interrupts are
+//! on. The requester holds and marked this CPU's lock, so this CPU is not inside a step and a step
+//! that would lock its own CPU returns at once; and this CPU runs a thread, so it is neither halted
+//! nor on its way from a step that left interrupts off to the `sti; hlt`: it takes the IPI in ring 3,
+//! in a trampoline, or in [`run_idle`] right after the step that chose that thread. The IPI loads the
+//! kernel page table and sets `Cpu::running_to_idle_pending`;
 //! the next exit through [`restore_frame`] diverts to the idle loop instead of ring 3. The handler
 //! does not acknowledge: this CPU acknowledges when it enters its idle loop, after it has left the
 //! trap path of the thread it ran, and clears the flag there (`platform::acknowledge_running_to_idle`).
@@ -193,9 +200,13 @@ pub unsafe fn init_cpu() {
 // rcx and r11 are taken by `syscall` (user rip and rflags); r10 is clobbered.
 
 /// cpu_op states (model of this TCB). The verified model keeps each CPU in one of five states, and
-/// this file makes the transitions. Interrupts are off exactly in InStep:
-/// - Off: halted in [`wait_until_online`], interrupts on.
-/// - Idle: the [`run_idle`] loop and its `hlt`, interrupts on.
+/// this file makes the transitions. Interrupts are off in InStep; outside it, apart from the trap
+/// layer's short stretches (module text), only from a step that exits for the halt to the `sti; hlt`
+/// that follows, and before a CPU's first `sti` at boot (CPU 0 Idle, the APs Off):
+/// - Off: [`wait_until_online`]: between attempts of `cpu_online_resume` and halted at its `hlt`,
+///   interrupts on; from an attempt that answers StillOff, which leaves them off, to its `sti; hlt`.
+/// - Idle: the [`run_idle`] loop between steps and halted at its `hlt`, interrupts on; from
+///   `cpu_halt_check` answering Halt, which leaves them off, to its `sti; hlt`.
 /// - User: ring 3, interrupts on.
 /// - Trap: the trampoline without this CPU's own lock, interrupts on. User to Trap at `sys_entry`
 ///   and the interrupt gates, which clear IF until the `sti` that follows the save of the frame in
@@ -205,8 +216,9 @@ pub unsafe fn init_cpu() {
 ///   or when a syscall returns CpuIdle into [`run_idle`]. A running-to-idle IPI is acknowledged
 ///   only there, in [`run_idle`], once the trap path is left.
 /// - InStep: the verified kernel holds this CPU's own lock, interrupts off, from its `wlock_cpu` of
-///   this CPU (the lock executes `cli` when granted) until its unlock (the lock releases
-///   and executes `sti`).
+///   this CPU (the lock executes `cli` before each attempt, and `sti` after one that fails) until its
+///   unlock (the lock releases and executes `sti`, except at the exit for the halt, which leaves them
+///   off).
 ///
 /// The running-to-idle IPI moves a CPU whose lock the killer holds from User or Trap to Idle; the
 /// wake IPI moves an Off CPU to Idle after `cpu_online` published it Idle.
@@ -552,8 +564,8 @@ extern "C" fn running_to_idle_entry() -> ! {
 }
 
 /// Runs the idle loop on the boot CPU until a thread is chosen, then enters it. Called once
-/// after the verified kernel is initialized. The boot CPU runs with interrupts off until here; the
-/// idle loop runs with them on.
+/// after the verified kernel is initialized. The boot CPU runs with interrupts off until the `sti`
+/// here, its first; the idle loop runs with them on between its steps.
 pub unsafe fn enter_first_thread() -> ! {
     cpu::assert_user_fp_ready();
     start_timer();
@@ -564,8 +576,10 @@ pub unsafe fn enter_first_thread() -> ! {
 }
 
 /// Parks a started AP: it is Off in the verified model until `cpu_online` wakes it, then runs the
-/// idle loop and enters the thread it finds. The AP trampoline turned interrupts off; an Off CPU
-/// runs with them on, so its halts end at the wake IPI.
+/// idle loop and enters the thread it finds. The AP trampoline turned interrupts off; the `sti` here,
+/// the AP's first, turns them on, and the Off wait keeps them on between its attempts of
+/// `cpu_online_resume` (one that answers StillOff leaves them off for the `sti; hlt` that follows,
+/// whose halt the wake IPI ends).
 pub unsafe fn enter_off_cpu() -> ! {
     cpu::assert_user_fp_ready();
     platform::veriflat_enable_interrupts();
@@ -591,8 +605,9 @@ fn start_timer() {
 }
 
 /// LAPIC timer tick. From user mode it preempts the running thread, after an orphan pull on every
-/// [`ORPHAN_PULL_TICKS`]-th such tick; in the kernel, where it arrives outside a step (in a trampoline,
-/// the idle loop, or its `hlt`), it only re-arms the timer; a tick at the `hlt` ends it and the idle loop looks again.
+/// [`ORPHAN_PULL_TICKS`]-th such tick; in the kernel, where it arrives only with interrupts on (in a
+/// trampoline, the idle loop between steps, or its `hlt`), it only re-arms the timer; a tick at the `hlt` ends it and
+/// the idle loop looks again.
 pub fn timer_interrupt(regs: &mut Registers) {
     interrupt::end_of_interrupt();
     crate::boot::check_reset_deadline();
@@ -1159,15 +1174,16 @@ fn schedule_from_running() {
     }
 }
 
-/// The idle loop of a CPU without a running thread; it runs with interrupts on. Returns once the CPU
-/// runs a thread and `frame_top` is on that thread's slot. A forced running-to-idle transition ends here:
-/// through [`restore_frame`], or from a syscall or tick whose step found this CPU marked.
+/// The idle loop of a CPU without a running thread; between its kernel steps it runs with interrupts
+/// on, except from a `cpu_halt_check` that answered Halt to the `sti; hlt` that follows. Returns once
+/// the CPU runs a thread and `frame_top` is on that thread's slot. A forced running-to-idle transition
+/// ends here: through [`restore_frame`], or from a syscall or tick whose step found this CPU marked.
 ///
 /// This is the only place that acknowledges a running-to-idle IPI
 /// (`platform::acknowledge_running_to_idle`): on entry, where this CPU has left the trap path of the
-/// thread it ran, and at the top of every iteration, for an IPI that lands inside this loop, between
-/// steps or at the `hlt`. The acknowledgement clears `running_to_idle_pending` together with the owed
-/// flag; the handler sets both, so outside it they are equal and the entry needs no other clear. Until
+/// thread it ran, and at the top of every iteration, for an IPI that lands inside this loop between
+/// steps (not at the `hlt`: the sender marked this CPU while it ran a thread). The acknowledgement
+/// clears `running_to_idle_pending` together with the owed flag; the handler sets both, so outside it they are equal and the entry needs no other clear. Until
 /// the acknowledgement, and until the sender drops its mark after it, every step here returns Refused at once, so the
 /// loop does not reach its halt before it acknowledges. An IPI that lands after the step that switched to a thread sets `running_to_idle_pending`, so
 /// [`restore_frame`] diverts back here and the entry acknowledges.
