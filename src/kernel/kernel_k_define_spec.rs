@@ -142,7 +142,8 @@ impl KernelK{
         // a page's mappings agree with the page-table and IOMMU-table leaves
         &&& page_mappings_pagetable_wf(self.pt_mp, self.pt_lower.view(), self.pg_arr)
         &&& container_process_page_pagetable_wf(self.ctn_mp, self.prc_mp, self.pt_mp, self.pg_arr)
-        &&& page_mappings_iommu_table_wf(self.ctn_mp, self.prc_mp, self.it_mp, self.pg_arr)
+        &&& page_mappings_iommu_table_wf(self.it_mp, self.pg_arr)
+        &&& container_process_page_iommu_table_wf(self.ctn_mp, self.prc_mp, self.it_mp, self.pg_arr)
         // pages that hold kernel objects or table nodes agree with those objects
         &&& container_pages_wf(self.ctn_mp, self.pg_arr)
         &&& process_pages_wf(self.prc_mp, self.pg_arr)
