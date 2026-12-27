@@ -14,6 +14,7 @@ impl IommuTable {
     {
         forall|i: int|
             #![trigger self.mapping_4k().dom().contains(range.view().spec_index(i))]
+            #![trigger range.view().spec_index(i)]
             #![trigger self.spec_resolve_mapping_4k_l1(spec_va2index(range.view().spec_index(i)).0, spec_va2index(range.view().spec_index(i)).1, spec_va2index(range.view().spec_index(i)).2, spec_va2index(range.view().spec_index(i)).3)]
             0 <= i < range.len ==> {
                 let va = range.view().spec_index(i);
