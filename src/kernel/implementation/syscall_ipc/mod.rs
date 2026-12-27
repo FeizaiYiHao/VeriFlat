@@ -38,6 +38,7 @@ mod syscall_ipc_endpoint_lock_copy;
 mod syscall_ipc_endpoint_release;
 mod syscall_ipc_endpoint_spec;
 mod syscall_ipc_endpoint_eof;
+mod syscall_ipc_wake;
 mod syscall_ipc_pages;
 mod syscall_ipc_pages_helpers;
 mod syscall_ipc_pages_check;
