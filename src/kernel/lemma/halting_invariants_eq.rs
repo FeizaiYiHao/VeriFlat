@@ -31,7 +31,7 @@ pub open spec fn no_offline_request_newly_set(pre: CpuOfflineFlagsUnLockedMap, p
 /// The two halting invariants of `inv()` carry over to `post` when every cpu halting in `post` was halting in `pre`, in
 /// the same running state, with the same owning container, no shard of it newly nonempty and no request bit of
 /// it newly set.
-pub proof fn cpu_halt_work_wf_preserved(pre: KernelK, post: KernelK)
+pub proof fn halting_invariants_preserved(pre: KernelK, post: KernelK)
     requires
         own_shards_empty_while_halting(pre.cpu_op.view(), pre.cpu_arr, pre.sched_mp),
         offline_requests_clear_while_halting(pre.cpu_op.view(), pre.cpu_offline_mp),
@@ -73,7 +73,7 @@ pub proof fn cpu_halt_work_wf_preserved(pre: KernelK, post: KernelK)
 /// The halting invariants carry over when the halting cpus, their owners, the schedulers and the offline request tables
 /// are as before (the interrupt state of a cpu inside a kernel step, or of a cpu that just received a vector, may
 /// differ).
-pub proof fn cpu_halt_work_wf_preserved_frame(pre: KernelK, post: KernelK)
+pub proof fn halting_invariants_preserved_frame(pre: KernelK, post: KernelK)
     requires
         own_shards_empty_while_halting(pre.cpu_op.view(), pre.cpu_arr, pre.sched_mp),
         offline_requests_clear_while_halting(pre.cpu_op.view(), pre.cpu_offline_mp),
@@ -109,7 +109,7 @@ pub proof fn cpu_halt_work_wf_preserved_frame(pre: KernelK, post: KernelK)
             assert(post.cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().view() == pre.cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().view());
         }
     }
-    cpu_halt_work_wf_preserved(pre, post);
+    halting_invariants_preserved(pre, post);
 }
 
 /// A cpu whose running state and interrupt state are unchanged is halting exactly as before; so is every cpu when
@@ -219,7 +219,7 @@ pub proof fn own_cells_clear_implies_own_shard_empty_and_no_offline_request(k: K
 /// The halting invariants carry over a section that changes shards `shard_a` and `shard_b` of scheduler `sched_ptr` and
 /// nothing else they read, apart from cpu entries that keep their owning container: each changed shard does not grow, or
 /// its cpu is not halting (it is inside a kernel step, or a vector is pending for it).
-pub proof fn cpu_halt_work_wf_preserved_changed_shards(pre: KernelK, post: KernelK, sched_ptr: RwLockSchedulerPtr, shard_a: CpuId, shard_b: CpuId)
+pub proof fn halting_invariants_preserved_changed_shards(pre: KernelK, post: KernelK, sched_ptr: RwLockSchedulerPtr, shard_a: CpuId, shard_b: CpuId)
     requires
         own_shards_empty_while_halting(pre.cpu_op.view(), pre.cpu_arr, pre.sched_mp),
         offline_requests_clear_while_halting(pre.cpu_op.view(), pre.cpu_offline_mp),
@@ -242,12 +242,12 @@ pub proof fn cpu_halt_work_wf_preserved_changed_shards(pre: KernelK, post: Kerne
         offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp),
 {
     cpu_op_unchanged_implies_no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view());
-    cpu_halt_work_wf_preserved_changed_shards_woke(pre, post, sched_ptr, shard_a, shard_b);
+    halting_invariants_preserved_changed_shards_wake_raised(pre, post, sched_ptr, shard_a, shard_b);
 }
 
-/// `cpu_halt_work_wf_preserved_changed_shards` when the section may also have raised vectors: every cpu halting
+/// `halting_invariants_preserved_changed_shards` when the section may also have raised vectors: every cpu halting
 /// afterwards was halting before, and each changed shard's cpu is not halting afterwards or the shard did not grow.
-pub proof fn cpu_halt_work_wf_preserved_changed_shards_woke(pre: KernelK, post: KernelK, sched_ptr: RwLockSchedulerPtr, shard_a: CpuId, shard_b: CpuId)
+pub proof fn halting_invariants_preserved_changed_shards_wake_raised(pre: KernelK, post: KernelK, sched_ptr: RwLockSchedulerPtr, shard_a: CpuId, shard_b: CpuId)
     requires
         own_shards_empty_while_halting(pre.cpu_op.view(), pre.cpu_arr, pre.sched_mp),
         offline_requests_clear_while_halting(pre.cpu_op.view(), pre.cpu_offline_mp),
@@ -293,11 +293,11 @@ pub proof fn cpu_halt_work_wf_preserved_changed_shards_woke(pre: KernelK, post: 
             }
         }
     }
-    cpu_halt_work_wf_preserved(pre, post);
+    halting_invariants_preserved(pre, post);
 }
 
-/// `cpu_halt_work_wf_preserved_changed_shards` for one changed shard.
-pub proof fn cpu_halt_work_wf_preserved_changed_shard(pre: KernelK, post: KernelK, sched_ptr: RwLockSchedulerPtr, shard_cpu: CpuId)
+/// `halting_invariants_preserved_changed_shards` for one changed shard.
+pub proof fn halting_invariants_preserved_changed_shard(pre: KernelK, post: KernelK, sched_ptr: RwLockSchedulerPtr, shard_cpu: CpuId)
     requires
         own_shards_empty_while_halting(pre.cpu_op.view(), pre.cpu_arr, pre.sched_mp),
         offline_requests_clear_while_halting(pre.cpu_op.view(), pre.cpu_offline_mp),
@@ -315,13 +315,13 @@ pub proof fn cpu_halt_work_wf_preserved_changed_shard(pre: KernelK, post: Kernel
         own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp),
         offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp),
 {
-    cpu_halt_work_wf_preserved_changed_shards(pre, post, sched_ptr, shard_cpu, shard_cpu);
+    halting_invariants_preserved_changed_shards(pre, post, sched_ptr, shard_cpu, shard_cpu);
 }
 
 /// The halting invariants carry over a section of the own cpu `local`, which is not halting after it (it is inside
 /// its kernel step): whatever the section did to `local`'s entry, run queues and request bits, every other cpu keeps its
 /// owning container, gains no run queue and no request bit, and is halting only if it was before.
-pub proof fn cpu_halt_work_wf_preserved_local(pre: KernelK, post: KernelK, local: CpuId)
+pub proof fn halting_invariants_preserved_local(pre: KernelK, post: KernelK, local: CpuId)
     requires
         own_shards_empty_while_halting(pre.cpu_op.view(), pre.cpu_arr, pre.sched_mp),
         offline_requests_clear_while_halting(pre.cpu_op.view(), pre.cpu_offline_mp),
@@ -349,7 +349,7 @@ pub proof fn cpu_halt_work_wf_preserved_local(pre: KernelK, post: KernelK, local
         assert(no_shard_newly_nonempty(pre.sched_mp, post.sched_mp, cpu_id));
         assert(no_offline_request_newly_set(pre.cpu_offline_mp, post.cpu_offline_mp, cpu_id));
     }
-    cpu_halt_work_wf_preserved(pre, post);
+    halting_invariants_preserved(pre, post);
 }
 
 /// A scheduler map changed only in shard `changed_cpu` of scheduler `sched_ptr`, which keeps its container, gains no run
@@ -399,7 +399,7 @@ pub proof fn offline_table_changed_in_one_cell_implies_no_other_request_newly_se
 
 /// The halting invariants carry over a section that changes only cell `cpu_id` of offline request table `flags_ptr`
 /// among what they read: the bit is clear afterwards, or the cpu is not halting.
-pub proof fn cpu_halt_work_wf_preserved_request_cell(pre: KernelK, post: KernelK, flags_ptr: RwLockCpuOfflineFlagsPtr, cpu_id: CpuId)
+pub proof fn halting_invariants_preserved_request_cell(pre: KernelK, post: KernelK, flags_ptr: RwLockCpuOfflineFlagsPtr, cpu_id: CpuId)
     requires
         own_shards_empty_while_halting(pre.cpu_op.view(), pre.cpu_arr, pre.sched_mp),
         offline_requests_clear_while_halting(pre.cpu_op.view(), pre.cpu_offline_mp),
@@ -433,7 +433,7 @@ pub proof fn cpu_halt_work_wf_preserved_request_cell(pre: KernelK, post: KernelK
             assert(no_offline_request_newly_set(pre.cpu_offline_mp, post.cpu_offline_mp, c));
         }
     }
-    cpu_halt_work_wf_preserved(pre, post);
+    halting_invariants_preserved(pre, post);
 }
 
 /// `post` is `pre`, or `pre` with the wake-up vector raised on cpu `target` (`ipi_wake_under_work_lock`).

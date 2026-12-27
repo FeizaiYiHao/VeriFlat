@@ -272,7 +272,7 @@ pub(super) proof fn ipc_block_current_eof(
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by {
         reveal(pending_stores_covered_by_tlb); store_buffers_empty_in_step_or_off_at(pre.cpu_op.view(), cpu_id);
     };
-    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(ipc_block_current_eof_transition_framing); cpu_op_unchanged_implies_no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()); cpu_halt_work_wf_preserved_frame(pre, post); };
+    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(ipc_block_current_eof_transition_framing); cpu_op_unchanged_implies_no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()); halting_invariants_preserved_frame(pre, post); };
 }
 
 /// The cpu and emptied-thread relations close after the transition.
@@ -425,7 +425,7 @@ pub(super) proof fn ipc_schedule_waiting_peer_eof(
     cpu_op_unchanged_or_wake_raised_implies_cpu_op_conjuncts(pre, post, wake_cpu_id);
     ipc_schedule_waiting_peer_eof_process(pre, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, peer_result, thread_id);
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
-    cpu_halt_work_wf_preserved_changed_shards_woke(pre, post, peer_sched_ptr, wake_cpu_id, wake_cpu_id);
+    halting_invariants_preserved_changed_shards_wake_raised(pre, post, peer_sched_ptr, wake_cpu_id, wake_cpu_id);
 }
 
 /// Records the rendezvous step fields between the syscall's snapshot and the scheduled state.

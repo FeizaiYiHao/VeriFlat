@@ -799,7 +799,7 @@ fn kill_container_move_cpu_commit(
     // halted: the wake-up vector, sent while this cpu holds its request cell, makes it look again.
     let ghost pre_send = *krnl;
     ipi_wake_under_work_lock(cpu_i, Ghost(KernelObjId::CpuOfflineFlag(flags_ptr, cpu_i)), Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
-    proof { cpu_op_wake_raised_implies_inv_preserved(pre_send, *krnl, cpu_i); }
+    proof { ipi_wake_under_work_lock_implies_inv_preserved(pre_send, *krnl, cpu_i); }
     let ghost locked = *krnl;
     let ghost locked_lctx = *lctx;
     {

@@ -20,7 +20,7 @@ pub(super) fn ipc_wake_peer_cpu(krnl: &mut KernelK, Tracked(lctx): Tracked<&Loca
     if wake_cpu_id != cpu_id {
         let ghost pre_send = *krnl;
         ipi_wake_under_work_lock(wake_cpu_id, Ghost(KernelObjId::SchedulerShard(sched_ptr, wake_cpu_id)), Tracked(krnl.cpu_op.borrow_mut()), Tracked(lctx));
-        proof { cpu_op_wake_raised_implies_inv_preserved(pre_send, *krnl, wake_cpu_id); }
+        proof { ipi_wake_under_work_lock_implies_inv_preserved(pre_send, *krnl, wake_cpu_id); }
     }
 }
 }

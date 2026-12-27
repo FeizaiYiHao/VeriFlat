@@ -42,7 +42,7 @@ pub(super) proof fn wlock_cpu_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, ho
     wlock_cpu_eof_subsystems(pre, post, cpu_id, holder, entered);
     wlock_cpu_eof_process_and_tlb(pre, post, cpu_id, holder, entered);
     assert(no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()));
-    cpu_halt_work_wf_preserved_frame(pre, post);
+    halting_invariants_preserved_frame(pre, post);
 }
 
 /// Part of `wlock_cpu_eof`: the cpu subsystem, its hardware cr3/pcid word and the store buffers.
@@ -172,7 +172,7 @@ pub(super) proof fn wunlock_cpu_eof(pre: KernelK, post: KernelK, cpu_id: CpuId)
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
     cpu_op_unchanged_implies_no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view());
-    cpu_halt_work_wf_preserved_frame(pre, post);
+    halting_invariants_preserved_frame(pre, post);
 }
 
 /// Closes `inv()` after `wunlock_own_cpu` or `wunlock_own_cpu_for_halt`: the own cpu left its kernel step, so its
