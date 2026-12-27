@@ -619,10 +619,11 @@ fn orphan_pull(cpu_id: usize) -> RebalanceResult {
     ret
 }
 
-/// Wake-up IPI (`platform::veriflat_send_ipi`, sent by `cpu_online`). It ends a `hlt`, the one of
-/// [`wait_until_online`] or of the idle loop. One sent after `cpu_online_resume` read the CPU Off is still pending at the
-/// `sti; hlt` that follows (that step leaves interrupts off), so it ends the halt at once. An offline request sends no
-/// IPI: its target notices the request at its next timer tick or syscall.
+/// Wake-up IPI (`platform::veriflat_send_ipi`): sent by `cpu_online` (`ipi_wake`), and by every kernel step that gives a
+/// CPU work, a thread on its shard or its offline request bit (`ipi_raise_wake`). It ends a `hlt`, the one of
+/// [`wait_until_online`] or of the idle loop. One sent after the CPU's last step looked (`cpu_online_resume` read it Off,
+/// or `cpu_halt_prepare` found no work) is still pending at the `sti; hlt` that follows (that step leaves interrupts off),
+/// so it keeps the halt from happening.
 pub fn wake_interrupt(_regs: &mut Registers) {
     interrupt::end_of_interrupt();
 }

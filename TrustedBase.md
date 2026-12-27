@@ -7,22 +7,25 @@ branch `proofs`. The items were collected from the code of `main` 44f7db668 and 
 exclude comments. The fixes that landed in c6d56db24 changed trusted contracts (§3.2, §3.6) and the trap layer (§6.3),
 not the set of trusted items. The idle-loop fix of 44f7db668 removed one trusted item, `halt_until_ipi` (an
 `external_body` function and its platform hook `veriflat_halt_until_ipi`): no verified code halts, and the trap layer
-alone decides to halt (§6.2). A changed contract or a new trusted item needs the owner's approval
+alone decides to halt (§6.2). The interrupt model (branch `interrupt-model`, not yet approved) adds five trusted items
+(§3.6), the platform hook `veriflat_sti_hlt`, three environment events (§5), and the hardware facts, glue duties and
+platform assumptions of §6.7; the trap layer still alone decides to halt, through the trusted `halt_until_interrupt`,
+and only right after a verified step that found no work (§6.2). A changed contract or a new trusted item needs the owner's approval
 ([style-and-discipline.md](.codex/skills/veriflat-proof/references/style-and-discipline.md), "Proof discipline").
 
 ## 1. Counts
 
 | Kind | `main` | `proofs` |
 |---|---|---|
-| `#[verifier::external_body]` | 167: 149 exec functions, 14 proof functions, 4 structs | 167, the same items |
+| `#[verifier::external_body]` | 172: 152 exec functions, 16 proof functions, 4 structs | 172, the same items |
 | `#[verifier::external]` | 1 (`LockCell::new_wlocked_for_retype`) | 1 |
 | `uninterp spec fn` | 9 | 9 |
 | `assume_new` in `src/` | 65 on 53 lines: 61 `Tracked::assume_new`, 4 `Ghost::assume_new` | 65 |
-| `assume_new` in the boot glue (`boot/kernel/src/`) | 62 on 32 lines: 48 `Tracked`, 14 `Ghost` | 62 |
+| `assume_new` in the boot glue (`boot/kernel/src/`) | 66 on 35 lines: 52 `Tracked`, 14 `Ghost` | 66 |
 | `assume(...)`, `admit()`, `assume_specification`, `external_fn_specification` | 0 | 0 |
 | Boot-only constructors sealed by `requires false` | 5 | 5 |
-| Platform hooks declared in `src/` (`extern "C"`) | 11 | 11 |
-| Environment events (`kernel_k_*` in `src/kernel/kernel_env_step_spec.rs`) | 13 | 13 |
+| Platform hooks declared in `src/` (`extern "C"`) | 12 | 12 |
+| Environment events (`kernel_k_*` in `src/kernel/kernel_env_step_spec.rs`) | 16 | 16 |
 | Trusted items in the theorem crates | - (not on `main`) | 0 of every kind above |
 
 Every `assume_new` in `src/` lies in an `external_body` function except one line: the three `Ghost::assume_new()` of
@@ -33,12 +36,12 @@ checks.
 The counts can be re-derived with `git grep` from the repository root:
 
 ```sh
-git grep -h -E '^\s*#\[verifier(::|\()external_body' -- src | wc -l                   # 167
+git grep -h -E '^\s*#\[verifier(::|\()external_body' -- src | wc -l                   # 172
 git grep -h -E '^\s*#\[verifier(::|\()external(\]|\))' -- src | wc -l                 # 1
 git grep -h -E '\buninterp\s+spec\s+fn' -- src | grep -v -E '^\s*//' | wc -l          # 9
 git grep -h -E '\bassume_new\b' -- src | grep -v -E '^\s*//' | wc -l                  # 53 lines
 git grep -h -E '\bassume_new\b' -- src | grep -v -E '^\s*//' | grep -o assume_new | wc -l   # 65
-git grep -h -E '\bassume_new\b' -- boot | grep -v -E '^\s*//' | grep -o assume_new | wc -l  # 62
+git grep -h -E '\bassume_new\b' -- boot | grep -v -E '^\s*//' | grep -o assume_new | wc -l  # 66
 git grep -h -E '\b(assume|admit)\s*\(|assume_specification|external_fn_specification' -- src boot | grep -v -E '^\s*//' | wc -l  # 0
 ```
 
@@ -179,16 +182,19 @@ These turn owned page permissions into kernel objects and back. The approved lis
 
 The cells themselves are `static` items with `unsafe impl Sync` outside `verus!` in the same files.
 
-### 3.6 CPU, interrupts and TLBs (15 `external_body`)
+### 3.6 CPU, interrupts and TLBs (20 `external_body`)
 
 | Item | File | Trusted to |
 |---|---|---|
 | `CpuLockedArray::wlock_own_cpu_enter_step` | `src/cpu/cpu_def.rs` | take the own cpu lock unless it is marked, clear the interrupt flag under the lock guard, move the kernel-call permission into `LocalContext`, set `cpu_op` to `InStep` |
 | `CpuLockedArray::exit_step_wunlock_own_cpu` | same | the inverse: `cpu_op` to the resting state, permission back, release, then set the interrupt flag |
-| `CpuOpArray::enter_step`, `exit_step` (proof) | `src/cpu/cpu_op.rs` | the ghost `cpu_op` change of those two; the locked instruction that grants the lock drains the cpu's store buffer |
-| `CpuOpArray::ipi_running_to_idle`, `mark_idle_after_wake` (proof) | same | the remote cpu moves to its idle loop (running-to-idle IPI, draining its store buffer; wake-up IPI from `wait_until_online`) |
+| `CpuLockedArray::exit_step_wunlock_own_cpu_interrupts_off` | same | as `exit_step_wunlock_own_cpu`, but no `sti` follows the release: the interrupt flag stays clear for the `sti; hlt` of `halt_until_interrupt` |
+| `CpuOpArray::enter_step`, `exit_step`, `exit_step_interrupts_off` (proof) | `src/cpu/cpu_op.rs` | the ghost `cpu_op` change of those three, with the interrupt state: flag clear and not halted at the entry, flag set at the exit, flag unchanged at the exit without `sti`; the locked instruction that grants the lock drains the cpu's store buffer |
+| `CpuOpArray::ipi_running_to_idle`, `mark_idle_after_wake`, `wake_raised` (proof) | same | the remote cpu moves to its idle loop (running-to-idle IPI, draining its store buffer, its interrupt state unchanged: the IPI is one synchronous step outside the pending set; wake-up IPI from `wait_until_online`, the wake-up vector pending); the wake-up vector joins a cpu's pending vectors |
 | `ipi_remote_running_to_idle_raw` | `src/cpu/atomic_pcid_cr3.rs` | the running-to-idle IPI (`veriflat_ipi_running_to_idle`): the marked target loads the default cr3, diverts its next trap exit to the idle loop, resets and disables its extended registers without saving them, and acknowledges in its idle loop; the caller spins for the acknowledgement; returns the target's `TrapFramePerm`. It requires the Acquire phase: it opens the section that later clears the mark (`unkill`), never the section that set it, so every own-cpu acquisition the target makes while marked lies between a recorded state that shows the mark and the end of that section |
-| `ipi_wake` | `src/cpu/cpu_ipi.rs` | the wake-up IPI (`veriflat_send_ipi`) releases an Off cpu from `wait_until_online` into its idle loop |
+| `ipi_wake` | `src/cpu/cpu_ipi.rs` | the wake-up IPI (`veriflat_send_ipi`) releases an Off cpu from `wait_until_online` into its idle loop; the wake-up vector joins its pending vectors |
+| `ipi_raise_wake` | same | the wake-up IPI to a cpu the caller gives work while it write-holds that cpu's shard or offline request cell: the wake-up vector joins the target's pending vectors (sent, on its way or accepted); nothing else changes |
+| `halt_until_interrupt` | same | `sti; hlt` (`veriflat_sti_hlt`), called by the trap layer only, right after a step of the same cpu that left the interrupt flag clear; its model effect is the event `kernel_k_sti_hlt` (§5); it returns after the event that ends the halt or keeps it from happening (§6.7, HW3) |
 | `CpuTLB::write_cr3_pcid` | `src/cpu/cpu_tlb_def.rs` | the cr3 write; the walker may refill the new PCID only from present entries of the table `cr3` roots |
 | `flush_remote_pcid`, `flush_remote_va_range` | `src/cpu/cpu_tlb_def/cpu_tlb_flush.rs` | INVPCID single-context / individual-address flushes run by the target cpu in its NMI handler, which drains its store buffer |
 | `flush_local_va_range`, `flush_all_local_pcids` | same | the local INVPCID flushes of a range, and of every non-default PCID before the cpu goes Off |
@@ -234,9 +240,9 @@ The table-page items are in §3.4. The boot checks the IOMMU model depends on ar
 ### 3.10 Unverified Rust inside `src/`
 
 Code outside `verus!` blocks is compiled but not verified:
-- the 11 platform hooks declared `extern "C"` and implemented by the boot glue (§6.2):
+- the 12 platform hooks declared `extern "C"` and implemented by the boot glue (§6.2):
   `veriflat_disable_interrupts`, `veriflat_enable_interrupts` (`src/locks/lock_inner_t.rs`),
-  `veriflat_ipi_running_to_idle` (`src/cpu/atomic_pcid_cr3.rs`), `veriflat_send_ipi` (`src/cpu/cpu_ipi.rs`), `veriflat_remote_flush_pcid`, `veriflat_local_flush_all_pcids`,
+  `veriflat_ipi_running_to_idle` (`src/cpu/atomic_pcid_cr3.rs`), `veriflat_send_ipi`, `veriflat_sti_hlt` (`src/cpu/cpu_ipi.rs`), `veriflat_remote_flush_pcid`, `veriflat_local_flush_all_pcids`,
   `veriflat_local_flush_va_range`, `veriflat_remote_flush_va_range` (`src/cpu/cpu_tlb_def/cpu_tlb_flush.rs`),
   `veriflat_iommu_invalidate_domain`, `veriflat_iommu_invalidate_iotlb_domain`, `veriflat_iommu_flush_to_memory`
   (`src/iommu/iotlb.rs`);
@@ -259,7 +265,9 @@ The boot glue builds the initial kernel state and hands it to verified code. Not
   overlap); the default page table, needflush cells and cr3/pcid words; every cpu unlocked, unmarked, holding its
   kernel-call permission, cpu 0 Idle and the others Off, FP off; empty TLBs, paging-structure caches, IOTLBs,
   context cache, pending DMA and store buffers; every `cpu_regs` entry equal to the root thread's initial
-  registers, every `cpu_fp` entry `fp_init_state()`, and `fp_components()` one of the two sets of §3.7.
+  registers, every `cpu_fp` entry `fp_init_state()`, and `fp_components()` one of the two sets of §3.7; in `cpu_op`, no
+  vector pending, no cpu halted, and cpu 0's interrupt flag counted as set (the glue sets it in `enter_first_thread`
+  before cpu 0's first kernel step; a delivery the model allows earlier happens at that `sti`).
 - The loader's PCI scan (`boot/aloader/src/pci.rs`, unverified) records a memory BAR only when its sizing readback is
   one run of ones up to bit 63 (a power-of-two size of at least 16 bytes) and its base is a multiple of its size
   (`check_memory_bar`), the two facts the glue's `check_bar_slots` asserts; any other BAR register, and a 64-bit BAR
@@ -292,9 +300,12 @@ file). Trusted: that hardware, user code and the trap glue do nothing else, and 
 | `kernel_k_trap_return_values_written` | the trap glue writes a syscall's return values (rax, rdx, rsi) into the frame |
 | `kernel_k_user_store_issued`, `kernel_k_user_store_committed` | a user store enters the cpu's store buffer through a writable TLB entry; the buffer writes it to memory |
 | `kernel_k_dma_issued`, `kernel_k_dma_completed` | a device issues a DMA request translated through its domain's IOTLB entry; the request completes |
+| `kernel_k_timer_raised` | a cpu's local APIC timer raises the timer vector, at any time; it joins the cpu's pending vectors |
+| `kernel_k_interrupt_taken` | a cpu with its interrupt flag set, not in user mode, takes a pending vector (the APIC dispatches it, the cpu enters its gate): the vector leaves the pending set and the cpu is no longer halted |
+| `kernel_k_sti_hlt` | an Idle or Off cpu with its flag clear executes `sti; hlt`: the flag is set and the cpu halts if no vector is pending, in one event (§6.7, HW2 and P2) |
 
-The IPI effects on a remote cpu (`CpuOpArray::ipi_running_to_idle`, `mark_idle_after_wake`) are trusted proof
-functions (§3.6); their framing lemmas are in the same file.
+The IPI effects on a remote cpu (`CpuOpArray::ipi_running_to_idle`, `mark_idle_after_wake`, `wake_raised`) are trusted
+proof functions (§3.6); their framing lemmas are in the same file. What the three interrupt events rest on is in §6.7.
 
 ## 6. Boot glue, trap layer and hardware assumptions
 
@@ -315,19 +326,20 @@ hooks, and runs the trap and idle paths.
 
 ### 6.2 Platform hooks
 
-The 11 hooks of §3.10 are implemented in `boot/kernel/src/platform.rs` and `boot/kernel/src/iommu.rs`: interrupt
+The 12 hooks of §3.10 are implemented in `boot/kernel/src/platform.rs` and `boot/kernel/src/iommu.rs`: interrupt
 flag control (`veriflat_disable_interrupts` is `cli` only), the running-to-idle IPI handler and its acknowledgement,
-the wake-up IPI, the NMI-based remote TLB flushes and local INVPCID flushes, and the VT-d queued invalidations and
+the wake-up IPI, the `sti; hlt` of the halt, the NMI-based remote TLB flushes and local INVPCID flushes, and the VT-d queued invalidations and
 cache write-backs. Each is trusted to do what the matching `external_body` contract states.
 
-The halt is glue, not a hook: `veriflat_halt_until_ipi` (`boot/kernel/src/platform.rs`) is called only by the idle loop
-(`run_idle`) and the Off wait (`wait_until_online`) in `boot/kernel/src/syscalls/mod.rs`, between kernel steps. Each
-iteration of either loop clears the cpu's `wake_seen` flag once, first; the interrupt handlers set it; the loop retries
-at once when an idle-loop entry returns `Refused` (a killer's mark kept it from looking: `ScheduleResult`,
-`RebalanceResult`, `OfflineCheckResult`, `OnlineResumeResult`), and halts only after every entry of the iteration
-looked and found nothing, checking `wake_seen` with interrupts off before `sti; hlt`. Trusted, not verified: that this
-loses no wake-up that some IPI announces; a change that no IPI announces (an offline request, a thread queued for a
-halted cpu) waits for the next interrupt ([Methodology.md](Methodology.md), "Open items").
+The halt is the trusted `halt_until_interrupt` (§3.6), whose hook `veriflat_sti_hlt` executes `sti; hlt`. The trap
+layer calls it only from the idle loop (`run_idle`, when `cpu_halt_prepare` answered Ready) and from the Off wait
+(`wait_until_online`, when `cpu_online_resume` answered StillOff) in `boot/kernel/src/syscalls/mod.rs`, right after that
+kernel step, which left the interrupt flag clear (`exit_step_wunlock_own_cpu_interrupts_off`), with no instruction in
+between that sets the flag. A step that gives a cpu work (a thread on its shard, its offline request bit) sends it the
+wake-up IPI first (`ipi_raise_wake`), while it write-holds the lock that the target's last step also takes, so the
+vector is pending at the target's `sti; hlt` or the target's step saw the work; that is proved (the invariant in
+`src/kernel/cpu_tlb_management/cpu_op_spec.rs`), up to the facts of §6.7. Trusted: that the trap layer halts nowhere
+else (the glue's other `hlt` is the terminal `spin_forever`, with interrupts off).
 
 ### 6.3 Trap path and registers
 
@@ -371,6 +383,79 @@ The kernel and the loader preset the Accessed and Dirty bits of every present pa
 walker never writes a table word the proof owns. Further assumed: 8-byte page-table writes are atomic for the
 walker, the walker reads only present entries of the table it runs, and paging-structure caches are dropped by the
 same INVPCID flushes as the TLB entries.
+
+### 6.7 Interrupt hardware and platform
+
+The interrupt model (`CpuIrqState` and the module text of `src/cpu/cpu_op.rs`, the trusted items of §3.6, the events
+`kernel_k_timer_raised`, `kernel_k_interrupt_taken` and `kernel_k_sti_hlt` of §5) is faithful only under the hardware
+facts, glue duties and platform assumptions below. Sections are those of the Intel SDM Vol. 3A (order 253668-080US)
+unless said otherwise; the target machines are Intel. Under QEMU/KVM the boots test the glue's side only: KVM delivers
+no NMI in an STI shadow and never dispenses the spurious vector, so neither the NMI handler's skip of the `hlt` nor the
+spurious gate runs in a test.
+
+Hardware facts:
+- HW1. A fixed interrupt accepted by a cpu's local APIC while its interrupt flag is clear stays in its IRR until the
+  flag is set and its priority class is above the processor priority; further instances of the same vector merge into
+  that IRR bit, and one more can be accepted while one is in service (§11.8.4). In the model an IPI is pending from the
+  sender's ICR write on: on its way, or accepted.
+- HW2. After an `sti` that sets the flag, no maskable interrupt is delivered before the next instruction completes
+  (§6.8.1); a `hlt` executed with a deliverable interrupt pending resumes at once, with the saved `rip` after the `hlt`
+  (Vol. 2, HLT). An NMI may be delivered between the `sti` and the `hlt` (§6.8.1: NMIs "may" be inhibited there); the
+  NMI handler then skips the `hlt` (below).
+- HW3. `hlt` ends on a deliverable maskable interrupt, an NMI, an SMI unless the SMI handler restarts the halt, INIT
+  or RESET; after an interrupt or an NMI the saved `rip` is the instruction after the `hlt` (Vol. 2, HLT).
+- HW4. NMIs are delivered whatever the interrupt flag; further NMIs are held while an NMI handler runs, until its
+  `iretq` (§6.7.1).
+- HW5. A fixed IPI to a software-enabled local APIC is accepted in finite time (a failed delivery is retried,
+  §11.7); a vector in a cpu's IRR is delivered in finite time once the flag is set, given the glue duties below (TPR 0,
+  EOI first).
+- HW6. A one-shot local APIC timer armed with a nonzero count raises its vector once, when the count runs out, and a
+  write of 0 to its initial count stops it (§11.5.4); it keeps counting in the C-state that `hlt` enters (CPUID.06H:EAX
+  ARAT, which the boot logs, or `hlt` entering C1 or C1E only).
+- HW7. The sender's stores before an IPI are visible to the target's handler: in x2APIC mode the glue's `mfence;
+  lfence` before the ICR write orders them, and in xAPIC mode the ICR write is an uncached store, ordered after them
+  (§11.12.3).
+- HW8. The spurious vector is dispensed only for an interrupt that was masked between its request and its
+  acknowledgement (§11.9); it sets no in-service bit.
+
+Glue duties (`boot/kernel/src/`; trusted, checked by no tool):
+- On every cpu, in both APIC modes (`lapic::program`): the local APIC software-enabled with spurious vector 0xff; TPR
+  0; the timer stopped (one-shot, initial count 0, divide by 2), then unmasked with vector 32; LINT0, LINT1 and the
+  error, performance-counter, thermal and CMCI entries masked as far as they exist, except an entry the firmware routed
+  to SMI.
+- `interrupt::init`: the PICs moved to vectors 0xe0-0xef and masked; vector 0xff goes to `spurious_interrupt`, which
+  does nothing (no EOI); every other vector from 32 without a handler of its own goes to `unexpected_irq`, which
+  signals EOI and changes no model state; every gate is an interrupt gate.
+- `iommu::init_unit`: interrupt remapping on every unit with an empty table and compatibility format off, so every MSI
+  is blocked; the units' fault, invalidation and page-request event interrupts masked (they bypass interrupt
+  remapping). The I/O APIC is never programmed.
+- The premises of leaving the in-service register, EOI and priorities out of the model: every source is
+  edge-triggered (the timer and fixed IPIs); TPR stays 0; the handlers of the timer, wake-up and running-to-idle vectors
+  signal EOI first, before anything that may run long or reach the `sti; hlt` of the idle loop. An in-service vector
+  then only orders deliveries, and the model may let any pending vector be delivered whenever the flag is set.
+- The timer handler re-arms the timer while `timer_on`; the Off wait stops the timer.
+- The NMI handler (`handle_nmi`) serves the flush requests posted to its cpu, does nothing for any other NMI, takes no
+  lock, logs nothing, sends no interrupt, executes no `cli`, `sti` or EOI, and writes the interrupted state in one case
+  only: a ring-0 `rip` at the `hlt` of `veriflat_sti_hlt` moves past it, so that the halt is skipped (HW2).
+- The trap layer halts only as §6.2 states.
+- Every cpu sets CR4.MCE once its IDT is loaded.
+
+Platform assumptions (they cannot be programmed away):
+- P1. After boot no INIT, SIPI or SMI delivery-mode IPI is sent to a cpu (the glue sends INIT and SIPI only in
+  `boot_ap`, before the verified kernel's first step).
+- P2. SMM leaves the state the kernel sees as it found it (registers, the memory the kernel uses, the local APIC, VT-d
+  and PCI programming); an SMI at a `hlt` returns to the halt or to the instruction after it; and no SMI is delivered
+  between the `sti` and the `hlt` of `veriflat_sti_hlt`, or RSM returns there with that STI's interrupt shadow still
+  in effect (otherwise a pending interrupt could be taken before the `hlt`, the race the NMI handler removes for NMIs).
+- P3. A machine check is fatal: the `machine_check` handler logs it and stops the machine (a machine check while one is
+  in progress shuts the processor down). No recovery is claimed.
+- P4. Every PCI function lies in the device scope of a remapping unit, so its MSIs and DMA requests go through
+  interrupt and DMA remapping.
+- Not assumed: that cpu 0's local APIC holds no pending vector at handover. Nothing can clear its IRR; a stale vector 32
+  is a timer raise, which the model allows at any time, and any other vector goes to `unexpected_irq`.
+
+Deadlockfree item (g) and the timer form of liveness hypothesis (1) rest on HW3, HW5, HW6 and the timer and TPR duties;
+the wake-up of a halted cpu without the timer (feature `no-timer`) rests also on HW2 and P2.
 
 ## 7. Unverified components
 
@@ -489,8 +574,8 @@ id, with at least one holder edge), the wanted id at most the object's id, and `
 (`deadlockfree/src/lib.rs`, items (a)-(g)): step atomicity (`kernel_step_boundary_raw`); the lock words of §3.1
 implement their contracts; the NMI handler serves every flush request without taking a lock; the target of
 `ipi_remote_running_to_idle_raw` takes the IPI and acknowledges; the IOMMU completes every queued invalidation;
-interrupts are delivered; the trap layer's halt (`veriflat_halt_until_ipi`, between kernel steps only) returns on an
-IPI. Argued in prose, not verified: the spin locks are not
+interrupts are delivered; the trap layer's halt (`halt_until_interrupt`, between kernel steps only) returns after the
+event that ends it (§6.7, HW3). Argued in prose, not verified: the spin locks are not
 fair, so no theorem says that a given waiter eventually wins.
 
 ### 8.5 pagesafety
@@ -529,5 +614,5 @@ phases of `LocalContext.lock_phase`; "ends Acquire" means the contract requires 
 Checked and not listed: the own cpu's `state` and current objects, offline request flags, needflush flags, PCID
 counters and allocator, quotas, caches, pools and scheduler shards are read only under their locks; reader slots, write
 bits and the L2 window-lock bit are read lock-free only by spinning waiters (the hardware ignores the window-lock
-bit); `cpu_op` and `KillerInfo` are ghost; the trap layer's flags (`wake_seen`, `PRESENT_CPUS`, the started flags) do
+bit); `cpu_op` and `KillerInfo` are ghost; the trap layer's flags (`timer_on`, `PRESENT_CPUS`, the started flags) do
 not reach the model.

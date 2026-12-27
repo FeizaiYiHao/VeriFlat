@@ -29,7 +29,8 @@ pub fn ipi_wake(target: CpuId, Tracked(cpu_op): Tracked<&mut CpuOpArray>, perm: 
 }
 
 /// Wake-up IPI to cpu `target`, which this thread does not hold: an ICR write (`veriflat_send_ipi`) whose effect is that the
-/// wake-up vector joins the target's pending vectors; nothing else changes. A section sends it when it gives `target` work
+/// wake-up vector joins the target's pending vectors (it is on its way to the target's local APIC, or accepted there);
+/// nothing else changes. A section sends it when it gives `target` work
 /// (a run queue entry on `target`'s shard, or `target`'s offline request bit), before the write that makes the work
 /// visible, while it write-holds `ordering_lock`: that shard or that request cell, which the target's look
 /// (`cpu_halt_prepare`) also takes. So the target's look either ends before this section takes the lock, and the vector
@@ -57,8 +58,10 @@ pub fn ipi_raise_wake(target: CpuId, Ghost(ordering_lock): Ghost<KernelObjId>, T
 
 /// Halt cpu `cpu_id` until an interrupt arrives: `sti; hlt` (`veriflat_sti_hlt`), which enables interrupts and halts as one
 /// event, the environment event `kernel_k_sti_hlt`: the cpu halts when no vector is pending at that instant, and a vector
-/// pending then is delivered at once instead. It returns after the delivery that ends the halt (`kernel_k_interrupt_taken`,
-/// or an NMI). Called by the trap layer only, right after a kernel step of `cpu_id` that left its interrupt flag clear
+/// pending then is delivered at once instead. It returns after any event that ends the `hlt` or keeps it from halting: a
+/// delivery (`kernel_k_interrupt_taken`), an NMI from any source (also one between the `sti` and the `hlt`, whose handler
+/// skips the `hlt`), an SMI whose handler does not restart the halt, or a vector outside the model (`unexpected_irq`); all
+/// but the first change no model state, and the cpu's next step entry clears `halted`. Called by the trap layer only, right after a kernel step of `cpu_id` that left its interrupt flag clear
 /// (`CpuLockedArray::exit_step_wunlock_own_cpu_interrupts_off`), with no instruction in between that sets the flag; the
 /// `requires` state that and are assumed by that caller. It changes no kernel object, and verified code does not call it.
 // TCB: `sti; hlt` in the boot glue.

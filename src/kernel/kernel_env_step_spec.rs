@@ -361,7 +361,12 @@ pub open spec fn kernel_k_dma_issued(pre: KernelK, post: KernelK, bdf: PciBdf, d
 }
 
 /// The local APIC timer of cpu `cpu_id` raises the timer vector: it joins the cpu's pending vectors; nothing else changes.
-/// The timer may do so at any time (its count and period are not modelled; in the `no-timer` build it never does).
+/// The model lets this happen at any time. The glue's timer is one-shot: armed with `TICK` (`start_timer`), it raises its
+/// vector once, when the count runs out, and that vector stays pending until it is delivered; every run of the timer handler
+/// re-arms the timer while `timer_on`, which is set when the cpu starts to run threads and cleared, with the timer stopped,
+/// while it is Off; the timer keeps counting while the cpu is halted (CPUID.06H:EAX.ARAT, which the boot logs, or `hlt`
+/// entering C1 or C1E only). In the `no-timer` build nothing arms it, except that `reset_after=` arms one TSC-deadline
+/// interrupt on cpu 0, whose delivery resets the machine.
 pub open spec fn kernel_k_timer_raised(pre: KernelK, post: KernelK, cpu_id: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& post == (KernelK { cpu_op: post.cpu_op, ..pre })
@@ -373,8 +378,10 @@ pub open spec fn kernel_k_timer_raised(pre: KernelK, post: KernelK, cpu_id: CpuI
 }
 
 /// Cpu `cpu_id`, with its interrupt flag set and outside user mode (an interrupt from user mode is first the trap entry,
-/// `kernel_k_trap_enter`), takes the pending vector `vector`: it leaves the pending vectors, the cpu is no longer halted,
-/// and its handler runs to its `iretq`; nothing else changes.
+/// `kernel_k_trap_enter`), takes the pending vector `vector`: the local APIC dispatches it (from the IRR to the ISR) and the
+/// cpu enters its gate; it leaves the pending vectors and the cpu is no longer halted; nothing else changes. What the
+/// handler does next is ordinary trap-layer code, not part of this event (from user mode: kernel steps, then the trap
+/// return).
 pub open spec fn kernel_k_interrupt_taken(pre: KernelK, post: KernelK, cpu_id: CpuId, vector: IrqVector) -> bool {
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& pre.cpu_op.view().irq()[cpu_id as int].pending.contains(vector)
@@ -390,7 +397,9 @@ pub open spec fn kernel_k_interrupt_taken(pre: KernelK, post: KernelK, cpu_id: C
 
 /// Cpu `cpu_id`, Idle or Off with its interrupt flag clear, executes `sti; hlt` (`halt_until_interrupt`): the flag is set
 /// and, in the same event, the cpu halts if no vector is pending; with a vector pending it does not halt and takes that
-/// vector next. Nothing else changes.
+/// vector next. Nothing else changes. It is one event because nothing that matters is delivered between the `sti` and the
+/// `hlt`: no maskable interrupt (the STI shadow), no NMI after which the `hlt` still executes (the NMI handler moves
+/// an interrupted `rip` at that `hlt` past it, `handle_nmi`), and no SMI (platform assumption, TrustedBase §6.7).
 pub open spec fn kernel_k_sti_hlt(pre: KernelK, post: KernelK, cpu_id: CpuId) -> bool {
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& pre.cpu_op.view().view().spec_index(cpu_id as int) is Idle || pre.cpu_op.view().view().spec_index(cpu_id as int) is Off

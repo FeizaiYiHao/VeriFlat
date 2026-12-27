@@ -13,22 +13,30 @@
 //! `ipi_remote_running_to_idle_raw` (to Idle), `ipi_wake` (to Idle), and the boot trampolines; the trap U steps and the
 //! step-boundary havoc account for the trampolines' writes.
 //!
-//! TCB model of each cpu's interrupt hardware (`CpuIrqState`, field `irq`): the vectors its local APIC holds pending, its
-//! interrupt flag, and whether it is halted. The only writers are the primitives that execute `cli` / `sti` (the own-cpu
-//! enter and exits), the IPI senders (`ipi_wake`, `ipi_raise_wake`), the trusted halt (`halt_until_interrupt`) and the
-//! environment events of `kernel_env_step_spec.rs` (the timer raising its vector, a delivery). Abstracted, as hardware
-//! assumptions: the in-service register, priorities and EOI (TPR stays 0 and every handler acknowledges first, so they
-//! only order deliveries, and the model lets any pending vector be delivered); the short stretches of the trap layer
-//! outside kernel steps where the flag is clear (a delivery the model allows there happens at the next `sti` or `iretq`);
-//! the timer's count and period (the timer may raise its vector at any time).
+//! TCB model of each cpu's interrupt hardware (`CpuIrqState`, field `irq`): the vectors pending for it (accepted by its
+//! local APIC, or sent and on their way there), its interrupt flag, and whether it is halted. The only writers are the
+//! primitives that execute `cli` / `sti` (the own-cpu enter and exits), the IPI senders (`ipi_wake`, `ipi_raise_wake`) and
+//! the environment events of `kernel_env_step_spec.rs` (the timer raising its vector, a delivery, the `sti; hlt` of the
+//! trusted halt `halt_until_interrupt`). Abstracted: the local APIC's in-service register, priorities and EOI. The model
+//! lets any pending vector be delivered whenever the flag is set; the real deliveries are among those because every source
+//! is edge-triggered, the glue keeps TPR at 0, and every handler of a vector that sets an in-service bit signals EOI before
+//! anything that may run long or reach the `sti; hlt` of the idle loop, so in-service vectors only order deliveries
+//! (TrustedBase §6.7). Also abstracted: the short stretches of the trap layer outside kernel steps where the flag is clear
+//! (a delivery the model allows there happens at the next `sti` or `iretq`), and the timer's count (the model lets the timer
+//! raise its vector at any time; `kernel_k_timer_raised` says when the glue's timer does).
 //!
-//! NMIs are outside this model. They are not maskable, so one can arrive at any instruction, also inside a kernel step;
-//! they are sent only by the remote flushes (`flush_remote_pcid`, `flush_remote_va_range`), whose contracts state their
-//! effect within the sender's step, and an NMI that ends a `hlt` is recorded at the cpu's next step entry
-//! (`CpuOpArray::enter_step`). This is sound only because the trap layer's NMI handler (`handle_nmi`) serves the flush
-//! requests posted to its cpu and returns with `iretq`, and does nothing else: it takes no lock, logs nothing, sends no
-//! interrupt, executes no `cli`, `sti` or EOI (so the interrupt flag, the pending vectors and the halt state are as the
-//! interrupted code left them), and touches no kernel object and no state of the interrupted code.
+//! NMIs are outside this model. They are not maskable, so one can arrive at any instruction, also inside a kernel step.
+//! The remote flushes (`flush_remote_pcid`, `flush_remote_va_range`) send them, and their contracts state their effect
+//! within the sender's step; the platform may send others (a BMC or the chipset; the glue masks LINT1). An NMI that ends a
+//! `hlt` is recorded at the cpu's next step entry (`CpuOpArray::enter_step`). This is sound only because the trap layer's
+//! NMI handler (`handle_nmi`) serves the flush requests posted to its cpu, does nothing for any other NMI, returns with
+//! `iretq`, and does nothing else: it takes no lock, logs nothing, sends no interrupt, executes no `cli`, `sti` or EOI (so
+//! the interrupt flag, the pending vectors and the halt state are as the interrupted code left them), and touches no kernel
+//! object and no state of the interrupted code but one: when it interrupted ring 0 at the `hlt` of `veriflat_sti_hlt`,
+//! which it can only have done between that `sti` and that `hlt` (a processor need not hold NMIs back in the STI shadow),
+//! it moves the saved `rip` past the `hlt`, so that `halt_until_interrupt` returns without halting and a vector pending
+//! then is delivered at once. In the model that is `kernel_k_sti_hlt` followed by that delivery, or, with no vector
+//! pending, a halt that the NMI ended.
 use vstd::prelude::*;
 use crate::*;
 
@@ -59,17 +67,24 @@ pub ghost struct PendingStore {
     pub frame: PAddr,
 }
 
-/// The maskable interrupt vectors of this system: the scheduling tick, the wake-up IPI and the running-to-idle IPI. No
-/// device interrupt reaches a cpu (the PIC is masked, the IOAPIC is not programmed, MSIs are blocked by interrupt
-/// remapping).
+/// The maskable interrupt vectors of this system that can be pending: the scheduling tick and the wake-up IPI. The
+/// running-to-idle IPI has a vector too, but it is one synchronous trusted step outside the pending set: its sender
+/// (`ipi_remote_running_to_idle_raw`) waits until the target took it and acknowledged, and the target, which runs its victim
+/// thread, is neither inside a kernel step nor halted, so its other deliveries meanwhile can be ordered after the sender's
+/// step (`CpuOpArray::ipi_running_to_idle`). No other vector is programmed: the glue masks the PICs (after moving their
+/// vectors out of the exception range) and every local interrupt but the timer, never programs the I/O APIC, blocks every
+/// MSI by interrupt remapping (an empty table, compatibility format off), and masks the remapping units' own event
+/// interrupts (TrustedBase §6.7). A vector that arrives anyway, and the local APIC's spurious vector, change no model state:
+/// their handlers (`unexpected_irq`, `spurious_interrupt`) touch nothing the model sees.
 pub ghost enum IrqVector {
     Timer,
     Wake,
-    RunningToIdle,
 }
 
-/// The interrupt hardware of one cpu: the vectors its local APIC holds pending (at most one instance each), its
-/// interrupt flag, and whether it executed `hlt` and waits for an interrupt.
+/// The interrupt hardware of one cpu: the vectors pending for it, each accepted by its local APIC (in its IRR) or sent and
+/// on its way there, at most one instance each (the IRR has one bit per vector: a vector raised again while pending
+/// merges with it; once one is delivered, one more instance can be accepted while the first is in service, which the model
+/// shows as a new raise); its interrupt flag; and whether it executed `hlt` and waits for an interrupt.
 pub ghost struct CpuIrqState {
     pub pending: Set<IrqVector>,
     pub interrupts_on: bool,
