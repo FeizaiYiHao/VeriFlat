@@ -19,7 +19,33 @@ proof fn ipc_copy_endpoint_reference_eof_thread_endpoint_descriptors(
     ensures thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp),
 {
     reveal(ipc_copy_endpoint_reference_eof_transition_framing);
-    assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp)) by { reveal(thread_endpoint_descriptors_wf); };
+    reveal(thread_endpoint_descriptors_wf);
+    // Descriptor slot -> endpoint: only the receiver's slot `target_edp_idx` is new; every other slot is as before.
+    assert forall|t: RwLockThreadPtr, edp_idx: EndpointIdx|
+        #![trigger post.thrd_mp.spec_index(t).view().edp_descriptors.view().spec_index(edp_idx as int)]
+        post.thrd_mp.dom().contains(t) && edp_idx_valid(edp_idx)
+            && post.thrd_mp.spec_index(t).view().edp_descriptors.view().spec_index(edp_idx as int) is Some implies {
+            let edp_ptr = post.thrd_mp.spec_index(t).view().edp_descriptors.view().spec_index(edp_idx as int)->Some_0;
+            &&& post.edp_mp.dom().contains(edp_ptr)
+            &&& post.edp_mp.spec_index(edp_ptr).view().owning_thrds.view().contains((t, edp_idx))
+        } by {
+        if t != receiver_thrd_ptr || edp_idx != target_edp_idx {
+            assert(post.thrd_mp.spec_index(t).view().edp_descriptors.view().spec_index(edp_idx as int)
+                == pre.thrd_mp.spec_index(t).view().edp_descriptors.view().spec_index(edp_idx as int));
+        }
+    };
+    // Endpoint -> descriptor slot: only the payload endpoint gains the pair `(receiver, target_edp_idx)`.
+    assert forall|e: RwLockEndpointPtr, t: RwLockThreadPtr, edp_idx: EndpointIdx|
+        #![trigger post.edp_mp.spec_index(e).view().owning_thrds.view().contains((t, edp_idx))]
+        post.edp_mp.dom().contains(e) && post.edp_mp.spec_index(e).view().owning_thrds.view().contains((t, edp_idx)) implies {
+            &&& post.thrd_mp.dom().contains(t)
+            &&& edp_idx_valid(edp_idx)
+            &&& post.thrd_mp.spec_index(t).view().edp_descriptors.view().spec_index(edp_idx as int) == Some(e)
+        } by {
+        if e != payload_edp_ptr || t != receiver_thrd_ptr || edp_idx != target_edp_idx {
+            assert(pre.edp_mp.spec_index(e).view().owning_thrds.view().contains((t, edp_idx)));
+        }
+    };
 }
 
 /// The thread and endpoint subsystem invariants close after the receiver's descriptor slot is bound to the payload endpoint.

@@ -139,8 +139,10 @@ hypotheses of the theorems on `proofs`, with counts.
   could deliver such an NMI, cannot boot the kernel (no INVPCID or PCID). NMIs
   (remote TLB flushes) and the running-to-idle IPI stay outside the pending
   vectors, modelled as effects of the sender's step.
-- A machine check is fatal: its handler logs it and stops the machine (tested
-  under KVM with the QEMU monitor's `mce`); before the boot sets CR4.MCE, or
+- A machine check is fatal: its handler logs it and ends the machine through
+  QEMU's exit device or a `ramlog=` reset, or else stops its own cpu for good,
+  after which nothing is claimed (tested under KVM with the QEMU monitor's
+  `mce`); before the boot sets CR4.MCE, or
   during a second one, the processor shuts down
   ([TrustedBase.md](TrustedBase.md) §6.7, P3). The boot refuses a machine
   whose DMAR device scopes miss a PCI function or an I/O APIC, or whose MCFG
@@ -207,9 +209,11 @@ hypotheses of the theorems on `proofs`, with counts.
 - The debug and information syscalls of the trap layer (`NR_DEBUG_PRINT`,
   `NR_DEBUG_EXIT`, `NR_DEBUG_DMA_DEVICE`, `NR_DEBUG_DMA_PROBE`, `NR_DEBUG_NULL`,
   `NR_PCI_INFO`, `NR_PCI_BAR` in `boot/kernel/src/syscalls/mod.rs`) are outside
-  the verified model and check no caller: any thread of any container can stop
-  or reset the machine (`NR_DEBUG_EXIT`), start the DMA test device's probe, and
-  read the loader's PCI and BAR records.
+  the verified model and check no caller: any thread of any container can end
+  the machine (`NR_DEBUG_EXIT`: QEMU's exit device, a `ramlog=` reset, or else
+  its cpu stops for good while the others go on, and nothing is claimed from
+  then on, [TrustedBase.md](TrustedBase.md) §6.2), start the DMA test device's
+  probe, and read the loader's PCI and BAR records.
 
 ## License
 
