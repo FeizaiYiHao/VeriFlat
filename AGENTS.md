@@ -34,7 +34,12 @@ they must point to these canonical sources instead of redefining their rules.
 - Roles. The main agent only plans, talks with the user, and audits. It
   delegates every code, proof, documentation, and verification task to
   subagents, reviews their diffs and run results itself, and keeps only
-  read-only inspection for planning and auditing in its own thread.
+  read-only inspection for planning and auditing in its own thread. Whatever a
+  subagent reports or asks reaches the user only after the main agent has
+  checked it itself against the code, the diffs, and the run records: results,
+  numbers, texts put up for approval, and questions for the user alike. The
+  main agent does not relay a subagent's report or question unchecked, and it
+  tells the user what it checked and what it did not.
 - Delegation. Delegate routine work within the authorized task automatically,
   without repeated permission. Run work on disjoint files or independent
   diagnoses concurrently within the runtime's available agent slots. Each
