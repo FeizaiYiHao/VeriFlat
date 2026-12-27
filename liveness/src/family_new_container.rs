@@ -106,7 +106,7 @@ pub proof fn new_container_holds_implies_next_pre(u: KernelU, c: CpuId)
         off_cpus_unlocked(u),
     ensures new_container_next_pre(u, c),
 {
-    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
+    reveal(kernel_u_cpu_ownership_wf);
     let tp = u.cpu_arr[c as int].current_thrd->Some_0;
     assert(u.thrd_mp.dom().contains(tp));
     let prog = table_progress(u, c);
@@ -118,7 +118,7 @@ pub proof fn new_container_holds_implies_next_pre(u: KernelU, c: CpuId)
         reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_pre_at); reveal(share_4k_locked);
         assert(table_mapping(u, c).dom().contains(rec.range.view()[prog->Share4k_shared as int]));
     } else {
-        reveal(new_container_exit_step_pre);
+        reveal(kernel_u_endpoint_ownership_wf); reveal(new_container_exit_step_pre);
     }
 }
 
