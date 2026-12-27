@@ -12,8 +12,8 @@ use core::slice;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use super::x86_xapic::{
-    XAPIC, XAPIC_LVT_CMCI, XAPIC_LVT_ERROR, XAPIC_LVT_LINT0, XAPIC_LVT_LINT1, XAPIC_LVT_PMI, XAPIC_LVT_THERMAL, XAPIC_LVT_TIMER,
-    XAPIC_SVR, XAPIC_TIMER_DIV_CONF, XAPIC_TIMER_INIT_COUNT, XAPIC_TPR, XAPIC_VERSION,
+    XAPIC, XAPIC_EOI, XAPIC_ISR0, XAPIC_LVT_CMCI, XAPIC_LVT_ERROR, XAPIC_LVT_LINT0, XAPIC_LVT_LINT1, XAPIC_LVT_PMI,
+    XAPIC_LVT_THERMAL, XAPIC_LVT_TIMER, XAPIC_SVR, XAPIC_TIMER_DIV_CONF, XAPIC_TIMER_INIT_COUNT, XAPIC_TPR, XAPIC_VERSION,
 };
 use x86::apic::{ApicControl, ApicId, DeliveryMode, DeliveryStatus, DestinationMode, DestinationShorthand, Icr, Level, TriggerMode};
 use x86::msr::{self, rdmsr, wrmsr};
@@ -125,20 +125,27 @@ impl LapicRegisters<'_> {
     }
 }
 
-/// Puts this CPU's local APIC into the state that the interrupt model of the verified kernel rests on (`src/cpu/cpu_op.rs`,
-/// TrustedBase §6.7), whatever reset or the firmware left: an AP comes from INIT, which resets most of it, but CPU 0 is as
-/// its firmware handed it over. In order: software-enabled with `SPURIOUS_VECTOR` (first: while the APIC is
-/// software-disabled its LVT mask bits cannot be cleared); TPR 0, so that only an in-service vector can hold a pending one
-/// back; the timer stopped: one-shot and masked (a change of timer mode also disarms a TSC deadline), initial count 0, divide
-/// by 2; every other local interrupt masked: LINT0 (the PIC's ExtINT arrives there) and LINT1 (platform NMIs, of no use
-/// here), and the error, performance-counter, thermal and CMCI entries as far as the version register's Max LVT Entry says
-/// they exist, except an entry the firmware routed to SMI (delivery mode 010b, e.g. thermal events), which stays: an SMI is
-/// no interrupt of this kernel (TrustedBase §6.7); last the timer unmasked with `TIMER_VECTOR`, one-shot, still stopped.
-/// Nothing can clear a vector the firmware left pending in the IRR: one at `TIMER_VECTOR` is a timer raise, any other goes
-/// to `unexpected_irq`.
+/// Puts this CPU's local APIC into the state that the interrupt model of the verified kernel rests on
+/// (`src/cpu/cpu_op.rs`, TrustedBase §6.7), whatever reset or the firmware left: an AP comes from INIT, which resets
+/// most of it, but CPU 0 is as its firmware handed it over. In order: software-enabled with `SPURIOUS_VECTOR` (first:
+/// while the APIC is software-disabled its LVT mask bits cannot be cleared); TPR 0, so that only an in-service vector
+/// can hold a pending one back; an EOI for every in-service bit the firmware left (each EOI clears the highest one), so
+/// that no stale in-service vector holds pending ones back; the timer stopped: one-shot and masked (a change of timer
+/// mode also disarms a TSC deadline), initial count 0, divide by 2; every other local interrupt masked: LINT0 (the
+/// PIC's ExtINT arrives there) and LINT1 (platform NMIs, of no use here), and the error, performance-counter, thermal
+/// and CMCI entries as far as the version register's Max LVT Entry says they exist, except an entry the firmware routed
+/// to SMI (delivery mode 010b, e.g. thermal events), which stays: an SMI is no interrupt of this kernel (TrustedBase
+/// §6.7); last the timer unmasked with `TIMER_VECTOR`, one-shot, still stopped. Nothing can clear a vector the firmware
+/// left pending in the IRR: one at `TIMER_VECTOR` is a timer raise, any other goes to `unexpected_irq`.
 unsafe fn program(regs: &mut LapicRegisters) {
     regs.write(XAPIC_SVR, SVR_VALUE);
     regs.write(XAPIC_TPR, 0);
+    for _ in 0..256 {
+        if (0..8).all(|i| regs.read(XAPIC_ISR0 + i * 0x10) == 0) {
+            break;
+        }
+        regs.write(XAPIC_EOI, 0);
+    }
     regs.write(XAPIC_LVT_TIMER, LVT_MASKED | TIMER_VECTOR);
     regs.write(XAPIC_TIMER_INIT_COUNT, 0);
     regs.write(XAPIC_TIMER_DIV_CONF, DIVIDE_BY_2);
