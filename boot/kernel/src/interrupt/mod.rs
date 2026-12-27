@@ -379,9 +379,15 @@ unsafe extern "C" fn unexpected_irq(_regs: &mut Registers) {
 }
 
 /// The spurious-interrupt vector (`SPURIOUS_VECTOR`): the local APIC dispenses it instead of an interrupt that was masked
-/// between its request and its acknowledgement (Intel SDM 3A §11.9). It sets no in-service bit, so the handler does
-/// nothing and in particular does not acknowledge it.
-unsafe extern "C" fn spurious_interrupt(_regs: &mut Registers) {}
+/// between its request and its acknowledgement (Intel SDM 3A §11.9). That sets no in-service bit, so the handler does
+/// not acknowledge it (an EOI would end some other vector's service). Only an interrupt really sent with vector 0xff,
+/// which nothing is programmed to send, sets that bit; the handler acknowledges such a one, which would otherwise stay
+/// in service and, in the highest priority class, hold every other vector back on this CPU for good.
+unsafe extern "C" fn spurious_interrupt(_regs: &mut Registers) {
+    if lapic::in_service(SPURIOUS_VECTOR) {
+        end_of_interrupt();
+    }
+}
 
 /// An interrupt.
 #[derive(Copy, Clone, Debug)]
@@ -421,8 +427,9 @@ impl TryFrom<usize> for Interrupt {
 pub unsafe fn init() {
     // Disable the 8259 PICs: initialize them with vector bases outside the exception range (ICW1 edge-triggered, cascade,
     // ICW4 needed; ICW2 the base; ICW3 slave on IRQ 2; ICW4 8086 mode), then mask every input. Port 0x80 writes give each
-    // PIC time between the initialization words. Interrupts are off here, and `lapic::init` masks LINT0, where the master PIC's
-    // output arrives (ExtINT).
+    // PIC time between the initialization words. ICW1 clears the mask register, so the inputs are open until the last two
+    // writes; that does no harm: interrupts are off on this CPU until its first thread, and `lapic::init`, before then,
+    // masks LINT0, the only way of the master PIC's output to a CPU (ExtINT).
     for (port, value) in [
         (PIC1_COMMAND, 0x11),
         (PIC2_COMMAND, 0x11),
