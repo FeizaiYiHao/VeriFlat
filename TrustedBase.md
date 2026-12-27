@@ -198,7 +198,7 @@ The cells themselves are `static` items with `unsafe impl Sync` outside `verus!`
 | `CpuLockedArray::exit_step_wunlock_own_cpu` | same | the inverse: `cpu_op` to the resting state, permission back, release, then set the interrupt flag |
 | `CpuLockedArray::exit_step_wunlock_own_cpu_for_halt` | same | as `exit_step_wunlock_own_cpu`, but no `sti` follows the release: the interrupt flag stays clear, and the cpu has decided to halt, for the `sti; hlt` of `halt_until_interrupt` |
 | `CpuOpArray::enter_step`, `exit_step`, `exit_step_for_halt` (proof) | `src/cpu/cpu_op.rs` | the ghost `cpu_op` change of those three, with the interrupt state: at the entry the flag clear, not halted and no halt decided, and the cpu present (`cpu_present`); at the exit the flag set; at the exit without `sti` the flag unchanged and the halt decided; the locked instruction that grants the lock drains the cpu's store buffer |
-| `CpuOpArray::ipi_running_to_idle`, `mark_idle_after_wake`, `ipi_wake_for_work` (proof) | same | the remote cpu moves to its idle loop (running-to-idle IPI, draining its store buffer, its interrupt state unchanged: the IPI is one synchronous step outside the pending set; wake-up IPI from `wait_until_online` to a present cpu, the wake-up vector pending); the wake-up vector joins the pending vectors of a cpu that is present, and nothing changes for one that is not |
+| `CpuOpArray::ipi_running_to_idle`, `mark_idle_after_wake`, `ipi_wake_for_work` (proof) | same | the remote cpu moves to its idle loop (running-to-idle IPI, draining its store buffer, its interrupt state and halt decision unchanged: the IPI is one synchronous step outside the pending set; the wake-up IPI that releases a present cpu from `wait_until_online`, the wake-up vector pending); the wake-up vector joins the pending vectors of a cpu that is present, and nothing changes for one that is not |
 | `cpu_present` (uninterpreted) | same | whether a processor with this cpu id exists and was started at boot (the trap layer's started flag, fixed once `smp::start_aps` has returned); an id without one stays Off for good, and the glue sends it no IPI and refuses to online it (§6.1, §6.2) |
 | `ipi_remote_running_to_idle_raw` | `src/cpu/atomic_pcid_cr3.rs` | the running-to-idle IPI (`veriflat_ipi_running_to_idle`): the marked target loads the default cr3, diverts its next trap exit to the idle loop, resets and disables its extended registers without saving them, and acknowledges in its idle loop; the caller spins for the acknowledgement; returns the target's `TrapFramePerm`. It requires the Acquire phase: it opens the section that later clears the mark (`unkill`), never the section that set it, so every own-cpu acquisition the target makes while marked lies between a recorded state that shows the mark and the end of that section |
 | `ipi_wake` | `src/cpu/cpu_ipi.rs` | the wake-up IPI (`veriflat_send_ipi`), sent in the Release phase to an Off cpu that is present (`cpu_present`, required), releases it from `wait_until_online` into its idle loop; the wake-up vector joins its pending vectors |
@@ -345,10 +345,11 @@ hooks, and runs the trap and idle paths.
   context of this cpu holding no lock, in the Acquire phase, `KernelK::inv`, all objects unlocked by this context,
   typed lock maps aligned, and a step snapshot equal to the kernel.
 - Every verified entry but `finish_init_from_boot`, which takes no cpu lock, is called with the interrupt flag set:
-  a syscall or page-fault entry after the `sti` of its trampoline, a timer tick's steps only for a tick from user mode,
-  after the same `sti`, and the entries of the idle loop and the Off wait after the boot `sti`
-  (`kernel_k_interrupts_enabled`), the `sti` of the previous step's exit, or the return of `halt_until_interrupt`, never
-  between a step that decided to halt and its `sti; hlt`. The own-cpu lock relies on this: a round that loses the lock
+  a syscall or page-fault entry, and the end of a thread whose ring-3 exception ends it, after the `sti` of its
+  trampoline or exception path, a timer tick's steps only for a tick from user mode, after the same `sti`, and the
+  entries of the idle loop and the Off wait after the boot `sti` (`kernel_k_interrupts_enabled`), the `sti` of the
+  previous step's exit, the `sti` on the idle stack that ends a diverted trap exit (`kernel_k_trap_divert`), or the
+  return of `halt_until_interrupt`, never between a step that decided to halt and its `sti; hlt`. The own-cpu lock relies on this: a round that loses the lock
   executes `sti` after its `cli`, and `wlock_own_cpu_enter_step` states that a refused attempt leaves `cpu_op`
   unchanged.
 - `halt_until_interrupt` gets a `CpuOpArray` created with `Tracked::assume_new()`, a second token besides the kernel's
@@ -378,9 +379,9 @@ wait (`wait_until_online`, when `cpu_online_resume` answered StillOff) in `boot/
 that kernel step, which left the interrupt flag clear and decided the halt (`exit_step_wunlock_own_cpu_for_halt`), with
 no instruction in between that sets the flag. A step that gives a cpu work (a thread on its own shard, its offline
 request bit, or a new owning container whose shard for it may hold threads) sends it the wake-up IPI
-(`ipi_wake_for_work`) in the same section, in its Release phase, so after its last acquisition, while it still holds
-the lock under which it wrote the work: the shard, the request cell, or, for `kill_container`'s move of a cpu that is
-not Off, the moved cpu's own lock. The target's `cpu_halt_check` takes its cpu lock, its request cell and its own shard
+(`ipi_wake_for_work`) in the same section, in its Release phase, so after its last acquisition, while it holds the
+lock under which it writes the work (each such section sends before that write): the shard, the request cell, or, for
+`kill_container`'s move of a cpu that is not Off, the moved cpu's own lock. The target's `cpu_halt_check` takes its cpu lock, its request cell and its own shard
 and leaves with the flag clear, so its look either ends before the section took that lock, and the vector then finds
 the flag clear until the `sti; hlt`, or starts after the section released it and sees the work.
 
@@ -601,7 +602,7 @@ thread next enters the kernel through a path that schedules (the wake-up handler
 |---|---|---|---|
 | Loader | `boot/aloader/` (with `crt0.asm`, `multiboot2_header.asm`, `linker.ld`) | 3,484 | multiboot loader: memory map, PCI scan and BAR report, DMAR scope check, kernel and dom0 ELF load, initial page tables |
 | ELF parser | `boot/aelf/` | 607 | ELF loading for the loader |
-| Kernel glue | `boot/kernel/` (with `ap_start.asm`) | 7,066 | boot, cpu bring-up, GDT/IDT/TSS, LAPIC/IOAPIC, timer, trap and syscall entry, idle loop, platform hooks, IOMMU driver, debug syscalls |
+| Kernel glue | `boot/kernel/` (with `ap_start.asm`) | 7,071 | boot, cpu bring-up, GDT/IDT/TSS, LAPIC/IOAPIC, timer, trap and syscall entry, idle loop, platform hooks, IOMMU driver, debug syscalls |
 | Support crates | `boot/astd/`, `boot/vsys/`, `boot/ns16550a/`, `boot/kernel-logger/` | 619, 863, 365, 105 | library code, the syscall ABI of user programs, serial driver, logger |
 | dom0 | `boot/dom0/` | 4,763 | the root process of the root container, in user mode: a hello line, one self-test per syscall, and the FP, segment-selector, zombie, kill stress and halt-wake tests |
 | Boot scripts | `boot/run.sh`, `boot/run-all.sh`, `boot/tools/` | | QEMU boot of one or every boot variant, the guest-log check and the image checks of §2 |
