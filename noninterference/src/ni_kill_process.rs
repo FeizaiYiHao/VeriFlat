@@ -1599,14 +1599,14 @@ pub proof fn kill_process_endpoint_released_step_iso(old_u: KernelU, new_u: Kern
         kernel_u_killed_thread_last_descriptor_released(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released); reveal(kernel_u_endpoint_ownership_wf);
+    reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released);
     let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != old_u.thrd_mp[t]);
     assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies isolated(new_u, a, b) by {
         let thread = old_u.thrd_mp[t];
         let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
-        assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies memory_iso(new_u, a, b) by {
-            process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
-            memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+        assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies isolated(new_u, a, b) by {
+            assert(new_u.thrd_mp.dom() =~= old_u.thrd_mp.dom() && new_u.ctn_mp.dom() =~= old_u.ctn_mp.dom() && new_u.prc_mp.dom() =~= old_u.prc_mp.dom());
+            thread_exit_holders_shrunk_implies_isolated_preserved(old_u, new_u, a, b);
         };
         if !isolated(new_u, a, b) { assert(dropped =~= Set::<int>::empty()); }
     };
@@ -2683,7 +2683,7 @@ pub proof fn kill_process_zombify_step_iso(old_u: KernelU, new_u: KernelU, cpu_i
 
 /// A step that keeps the memory view of `b` and after which every entry of the memory view of `a` is one it had before preserves
 /// `memory_iso`.
-proof fn memory_view_of_one_side_shrunk_implies_memory_iso_preserved(old_u: KernelU, new_u: KernelU, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn memory_view_of_one_side_shrunk_implies_memory_iso_preserved(old_u: KernelU, new_u: KernelU, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         memory_iso(old_u, a, b), memory_view(new_u, b) == memory_view(old_u, b),
         forall|x: (RwLockProcessPtr, VAddr)| #![trigger memory_view(new_u, a).pt_4k.dom().contains(x)]

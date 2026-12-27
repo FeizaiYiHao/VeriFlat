@@ -2,6 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_call_spec::*, syscall_ipc_caller_pcid_spec::*, syscall_ipc_page_fault_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_spec::*};
 use crate::ni_thread_exit::endpoint_gains_threads_of_holder_domain_implies_endpoint_iso_preserved;
+use crate::ni_thread_exit::endpoint_holders_kept_and_queues_dequeued_implies_endpoint_iso_preserved;
 
 verus! {
 /// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
@@ -240,12 +241,48 @@ pub proof fn ipc_rendezvous_step_implies_domain_view_is_post_view(u: KernelU, n:
         domain_view(n, b) == ipc_rendezvous_post_view(domain_view(u, b), cpu_id, ep_idx, waiting_state, payload,
             ipc_rendezvous_post_view_inputs(u, n, cpu_id, ep_idx, waiting_state, payload, b)),
 {
-    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
-    assert(domain_view(n, b) =~~= ipc_rendezvous_post_view(domain_view(u, b), cpu_id, ep_idx, waiting_state, payload,
-        ipc_rendezvous_post_view_inputs(u, n, cpu_id, ep_idx, waiting_state, payload, b))) by {
-        reveal(ipc_rendezvous_post_view); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry); reveal(kernel_u_ipc_rendezvous_changed);
-        reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_pci_ownership_wf);
-    };
+    ipc_rendezvous_step_implies_view_threads_and_endpoints_are_post_view(u, n, cpu_id, ep_idx, waiting_state, payload, b);
+    ipc_rendezvous_step_implies_view_other_fields_are_post_view(u, n, cpu_id, ep_idx, waiting_state, payload, b);
+    assert(domain_view(n, b) =~~= ipc_rendezvous_post_view(domain_view(u, b), cpu_id, ep_idx, waiting_state, payload, ipc_rendezvous_post_view_inputs(u, n, cpu_id, ep_idx, waiting_state, payload, b)));
+}
+
+/// The threads, endpoints, and held endpoints of the view of `b` after the step are those of its post view (one part of
+/// `ipc_rendezvous_step_implies_domain_view_is_post_view`).
+proof fn ipc_rendezvous_step_implies_view_threads_and_endpoints_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState,
+    payload: IpcPayload, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_rendezvous_step_pre(u, cpu_id, ep_idx, waiting_state, payload), ipc_rendezvous_step(u, n, cpu_id, ep_idx, waiting_state, payload),
+    ensures ({
+        let w = domain_view(n, b);
+        let v = ipc_rendezvous_post_view(domain_view(u, b), cpu_id, ep_idx, waiting_state, payload, ipc_rendezvous_post_view_inputs(u, n, cpu_id, ep_idx, waiting_state, payload, b));
+        w.threads =~= v.threads && w.endpoints =~= v.endpoints && w.held_endpoints =~~= v.held_endpoints
+    }),
+{
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step); reveal(ipc_rendezvous_post_view); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry); reveal(kernel_u_ipc_rendezvous_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_pci_ownership_wf);
+}
+
+/// The containers, processes, attached PCI functions, cpus, kernel L4 end, and BAR table of the view of `b` after the step are those of its post view (one part of
+/// `ipc_rendezvous_step_implies_domain_view_is_post_view`).
+proof fn ipc_rendezvous_step_implies_view_other_fields_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState,
+    payload: IpcPayload, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_rendezvous_step_pre(u, cpu_id, ep_idx, waiting_state, payload), ipc_rendezvous_step(u, n, cpu_id, ep_idx, waiting_state, payload),
+        ({
+            let w = domain_view(n, b);
+            let v = ipc_rendezvous_post_view(domain_view(u, b), cpu_id, ep_idx, waiting_state, payload, ipc_rendezvous_post_view_inputs(u, n, cpu_id, ep_idx, waiting_state, payload, b));
+            w.threads =~= v.threads && w.endpoints =~= v.endpoints && w.held_endpoints =~~= v.held_endpoints
+        }),
+    ensures ({
+        let w = domain_view(n, b);
+        let v = ipc_rendezvous_post_view(domain_view(u, b), cpu_id, ep_idx, waiting_state, payload, ipc_rendezvous_post_view_inputs(u, n, cpu_id, ep_idx, waiting_state, payload, b));
+        w.containers =~= v.containers && w.processes =~= v.processes && w.pci_attached =~~= v.pci_attached && w.cpus =~= v.cpus && w.kernel_l4_end == v.kernel_l4_end && w.pci_bars == v.pci_bars
+    }),
+{
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step); reveal(ipc_rendezvous_post_view); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry); reveal(kernel_u_ipc_rendezvous_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_pci_ownership_wf);
 }
 
 /// Equal views of `b` and the same rendezvous, taken by a cpu of `b` in both states with the same peer, handed-over cpu, and,
@@ -433,6 +470,7 @@ pub proof fn ipc_call_handoff_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: C
     reveal(kernel_u_ipc_call_handoff_changed); reveal(kernel_u_endpoint_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+    endpoint_holders_kept_and_queues_dequeued_implies_endpoint_iso_preserved(old_u, new_u, a, b);
 }
 
 /// Accepting a call on a running thread of `a` touches only itself, the endpoint it holds, and the calling
@@ -503,6 +541,7 @@ pub proof fn ipc_accept_call_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: Cp
     reveal(kernel_u_ipc_accept_call_changed); reveal(kernel_u_endpoint_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+    endpoint_holders_kept_and_queues_dequeued_implies_endpoint_iso_preserved(old_u, new_u, a, b);
 }
 
 /// A reply handoff from a running thread of `a` touches only its cpu, itself, the endpoint it holds, and its
@@ -1151,6 +1190,7 @@ pub proof fn ipc_pages_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: Cp
     reveal(ipc_pages_enter_step_pre); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry); reveal(ipc_pages_enter_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+    endpoint_holders_kept_and_queues_dequeued_implies_endpoint_iso_preserved(old_u, new_u, a, b);
 }
 
 /// Locking the page tables of a pages rendezvous on a cpu of `a` locks tables of `a` and of its peer outside `b`.
@@ -1213,18 +1253,147 @@ pub proof fn ipc_pages_lock_tables_step_implies_domain_view_is_post_view(u: Kern
         ipc_pages_lock_tables_step_pre(u, cpu_id, ep_idx, tables), ipc_pages_lock_tables_step(u, n, cpu_id, tables),
     ensures domain_view(n, b) == ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b)),
 {
-    let w = domain_view(n, b);
-    let p = ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b));
-    assert(w.processes =~= p.processes && w.pci_attached =~~= p.pci_attached) by {
-        reveal(ipc_pages_lock_tables_post_view); reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_lock_tables_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
-    };
-    assert(w.containers =~~= p.containers && w.endpoints =~~= p.endpoints && w.cpus =~~= p.cpus) by {
-        reveal(ipc_pages_lock_tables_post_view); reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_lock_tables_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
-    };
-    assert(w.threads =~~= p.threads && w.held_endpoints =~~= p.held_endpoints) by {
-        reveal(ipc_pages_lock_tables_post_view); reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_lock_tables_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
-    };
-    assert(w =~~= p) by { reveal(ipc_pages_lock_tables_post_view); reveal(ipc_pages_lock_tables_step); };
+    ipc_pages_lock_tables_step_implies_view_containers_are_post_view(u, n, cpu_id, ep_idx, tables, b);
+    ipc_pages_lock_tables_step_implies_view_threads_are_post_view(u, n, cpu_id, ep_idx, tables, b);
+    ipc_pages_lock_tables_step_implies_view_processes_are_post_view(u, n, cpu_id, ep_idx, tables, b);
+    ipc_pages_lock_tables_step_implies_view_pci_attached_are_post_view(u, n, cpu_id, ep_idx, tables, b);
+    ipc_pages_lock_tables_step_implies_view_other_fields_are_post_view(u, n, cpu_id, ep_idx, tables, b);
+    assert(domain_view(n, b) =~~= ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b)));
+}
+
+/// The containers, endpoints, and cpus of the view of `b` after the step are those of its post view (one part of
+/// `ipc_pages_lock_tables_step_implies_domain_view_is_post_view`).
+proof fn ipc_pages_lock_tables_step_implies_view_containers_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, tables: IpcPagesPhase,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_pages_lock_tables_step_pre(u, cpu_id, ep_idx, tables), ipc_pages_lock_tables_step(u, n, cpu_id, tables),
+    ensures ({
+        let w = domain_view(n, b);
+        let v = ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b));
+        w.containers =~~= v.containers && w.endpoints =~~= v.endpoints && w.cpus =~~= v.cpus
+    }),
+{
+    reveal(ipc_pages_lock_tables_post_view); reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_lock_tables_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
+}
+
+/// The threads and held endpoints of the view of `b` after the step are those of its post view (one part of
+/// `ipc_pages_lock_tables_step_implies_domain_view_is_post_view`).
+proof fn ipc_pages_lock_tables_step_implies_view_threads_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, tables: IpcPagesPhase,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_pages_lock_tables_step_pre(u, cpu_id, ep_idx, tables), ipc_pages_lock_tables_step(u, n, cpu_id, tables),
+        ({
+            let w = domain_view(n, b);
+            let v = ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b));
+            w.containers =~~= v.containers && w.endpoints =~~= v.endpoints && w.cpus =~~= v.cpus
+        }),
+    ensures ({
+        let w = domain_view(n, b);
+        let v = ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b));
+        w.threads =~~= v.threads && w.held_endpoints =~~= v.held_endpoints
+    }),
+{
+    reveal(ipc_pages_lock_tables_post_view); reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_lock_tables_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
+}
+
+/// The processes of the view of `b` after the step are those of its post view (one part of
+/// `ipc_pages_lock_tables_step_implies_domain_view_is_post_view`).
+proof fn ipc_pages_lock_tables_step_implies_view_processes_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, tables: IpcPagesPhase,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_pages_lock_tables_step_pre(u, cpu_id, ep_idx, tables), ipc_pages_lock_tables_step(u, n, cpu_id, tables),
+        ({
+            let w = domain_view(n, b);
+            let v = ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b));
+            w.containers =~~= v.containers && w.endpoints =~~= v.endpoints && w.cpus =~~= v.cpus
+        }),
+        ({
+            let w = domain_view(n, b);
+            let v = ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b));
+            w.threads =~~= v.threads && w.held_endpoints =~~= v.held_endpoints
+        }),
+    ensures ({
+        let w = domain_view(n, b);
+        let v = ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b));
+        w.processes =~~= v.processes
+    }),
+{
+    reveal(ipc_pages_lock_tables_post_view); reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_lock_tables_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
+}
+
+/// The attached PCI functions of the view of `b` after the step are those of its post view (one part of
+/// `ipc_pages_lock_tables_step_implies_domain_view_is_post_view`).
+proof fn ipc_pages_lock_tables_step_implies_view_pci_attached_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, tables: IpcPagesPhase,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_pages_lock_tables_step_pre(u, cpu_id, ep_idx, tables), ipc_pages_lock_tables_step(u, n, cpu_id, tables),
+        ({
+            let w = domain_view(n, b);
+            let v = ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b));
+            w.containers =~~= v.containers && w.endpoints =~~= v.endpoints && w.cpus =~~= v.cpus
+        }),
+        ({
+            let w = domain_view(n, b);
+            let v = ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b));
+            w.threads =~~= v.threads && w.held_endpoints =~~= v.held_endpoints
+        }),
+        ({
+            let w = domain_view(n, b);
+            let v = ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b));
+            w.processes =~~= v.processes
+        }),
+    ensures ({
+        let w = domain_view(n, b);
+        let v = ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b));
+        w.pci_attached =~~= v.pci_attached
+    }),
+{
+    reveal(ipc_pages_lock_tables_post_view); reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_lock_tables_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
+}
+
+/// The kernel L4 end and BAR table of the view of `b` after the step are those of its post view (one part of
+/// `ipc_pages_lock_tables_step_implies_domain_view_is_post_view`).
+proof fn ipc_pages_lock_tables_step_implies_view_other_fields_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, tables: IpcPagesPhase,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_pages_lock_tables_step_pre(u, cpu_id, ep_idx, tables), ipc_pages_lock_tables_step(u, n, cpu_id, tables),
+        ({
+            let w = domain_view(n, b);
+            let v = ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b));
+            w.containers =~~= v.containers && w.endpoints =~~= v.endpoints && w.cpus =~~= v.cpus
+        }),
+        ({
+            let w = domain_view(n, b);
+            let v = ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b));
+            w.threads =~~= v.threads && w.held_endpoints =~~= v.held_endpoints
+        }),
+        ({
+            let w = domain_view(n, b);
+            let v = ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b));
+            w.processes =~~= v.processes
+        }),
+        ({
+            let w = domain_view(n, b);
+            let v = ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b));
+            w.pci_attached =~~= v.pci_attached
+        }),
+    ensures ({
+        let w = domain_view(n, b);
+        let v = ipc_pages_lock_tables_post_view(domain_view(u, b), cpu_id, ep_idx, tables, ipc_pages_lock_tables_post_view_inputs(u, n, cpu_id, ep_idx, tables, b));
+        w.kernel_l4_end == v.kernel_l4_end && w.pci_bars == v.pci_bars
+    }),
+{
+    reveal(ipc_pages_lock_tables_post_view); reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_lock_tables_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
 }
 
 /// Equal views of `b` and the same table lock of a pages rendezvous, taken by a cpu of `b` in both states with the same transit peer,
@@ -1340,9 +1509,105 @@ pub proof fn ipc_pages_check_step_implies_domain_view_is_post_view(u: KernelU, n
         ipc_pages_check_step_pre(u, cpu_id, ep_idx), ipc_pages_check_step(u, n, cpu_id),
     ensures domain_view(n, b) == ipc_pages_check_post_view(domain_view(u, b), cpu_id, ep_idx, ipc_pages_check_post_view_inputs(u, n, cpu_id, ep_idx, b)),
 {
-    assert(domain_view(n, b) =~~= ipc_pages_check_post_view(domain_view(u, b), cpu_id, ep_idx, ipc_pages_check_post_view_inputs(u, n, cpu_id, ep_idx, b))) by {
-        reveal(ipc_pages_check_post_view); reveal(ipc_pages_check_step_pre); reveal(ipc_pages_check_step); reveal(kernel_u_cpu_ownership_wf);
-    };
+    ipc_pages_check_step_implies_view_threads_are_post_view(u, n, cpu_id, ep_idx, b);
+    ipc_pages_check_step_implies_view_endpoints_are_post_view(u, n, cpu_id, ep_idx, b);
+    ipc_pages_check_step_implies_view_held_endpoints_are_post_view(u, n, cpu_id, ep_idx, b);
+    ipc_pages_check_step_implies_view_other_fields_are_post_view(u, n, cpu_id, ep_idx, b);
+    assert(domain_view(n, b) =~~= ipc_pages_check_post_view(domain_view(u, b), cpu_id, ep_idx, ipc_pages_check_post_view_inputs(u, n, cpu_id, ep_idx, b)));
+}
+
+/// The threads of the view of `b` after the step are those of its post view (one part of
+/// `ipc_pages_check_step_implies_domain_view_is_post_view`).
+proof fn ipc_pages_check_step_implies_view_threads_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_pages_check_step_pre(u, cpu_id, ep_idx), ipc_pages_check_step(u, n, cpu_id),
+    ensures ({
+        let w = domain_view(n, b);
+        let v = ipc_pages_check_post_view(domain_view(u, b), cpu_id, ep_idx, ipc_pages_check_post_view_inputs(u, n, cpu_id, ep_idx, b));
+        w.threads =~= v.threads
+    }),
+{
+    reveal(ipc_pages_check_post_view); reveal(ipc_pages_check_step_pre); reveal(ipc_pages_check_step); reveal(kernel_u_cpu_ownership_wf);
+}
+
+/// The endpoints of the view of `b` after the step are those of its post view (one part of
+/// `ipc_pages_check_step_implies_domain_view_is_post_view`).
+proof fn ipc_pages_check_step_implies_view_endpoints_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_pages_check_step_pre(u, cpu_id, ep_idx), ipc_pages_check_step(u, n, cpu_id),
+        ({
+            let w = domain_view(n, b);
+            let v = ipc_pages_check_post_view(domain_view(u, b), cpu_id, ep_idx, ipc_pages_check_post_view_inputs(u, n, cpu_id, ep_idx, b));
+            w.threads =~= v.threads
+        }),
+    ensures ({
+        let w = domain_view(n, b);
+        let v = ipc_pages_check_post_view(domain_view(u, b), cpu_id, ep_idx, ipc_pages_check_post_view_inputs(u, n, cpu_id, ep_idx, b));
+        w.endpoints =~= v.endpoints
+    }),
+{
+    reveal(ipc_pages_check_post_view); reveal(ipc_pages_check_step_pre); reveal(ipc_pages_check_step); reveal(kernel_u_cpu_ownership_wf);
+}
+
+/// The held endpoints of the view of `b` after the step are those of its post view (one part of
+/// `ipc_pages_check_step_implies_domain_view_is_post_view`).
+proof fn ipc_pages_check_step_implies_view_held_endpoints_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_pages_check_step_pre(u, cpu_id, ep_idx), ipc_pages_check_step(u, n, cpu_id),
+        ({
+            let w = domain_view(n, b);
+            let v = ipc_pages_check_post_view(domain_view(u, b), cpu_id, ep_idx, ipc_pages_check_post_view_inputs(u, n, cpu_id, ep_idx, b));
+            w.threads =~= v.threads
+        }),
+        ({
+            let w = domain_view(n, b);
+            let v = ipc_pages_check_post_view(domain_view(u, b), cpu_id, ep_idx, ipc_pages_check_post_view_inputs(u, n, cpu_id, ep_idx, b));
+            w.endpoints =~= v.endpoints
+        }),
+    ensures ({
+        let w = domain_view(n, b);
+        let v = ipc_pages_check_post_view(domain_view(u, b), cpu_id, ep_idx, ipc_pages_check_post_view_inputs(u, n, cpu_id, ep_idx, b));
+        w.held_endpoints =~~= v.held_endpoints
+    }),
+{
+    reveal(ipc_pages_check_post_view); reveal(ipc_pages_check_step_pre); reveal(ipc_pages_check_step); reveal(kernel_u_cpu_ownership_wf);
+}
+
+/// The containers, processes, attached PCI functions, cpus, kernel L4 end, and BAR table of the view of `b` after the step are those of its post view (one part of
+/// `ipc_pages_check_step_implies_domain_view_is_post_view`).
+proof fn ipc_pages_check_step_implies_view_other_fields_are_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_pages_check_step_pre(u, cpu_id, ep_idx), ipc_pages_check_step(u, n, cpu_id),
+        ({
+            let w = domain_view(n, b);
+            let v = ipc_pages_check_post_view(domain_view(u, b), cpu_id, ep_idx, ipc_pages_check_post_view_inputs(u, n, cpu_id, ep_idx, b));
+            w.threads =~= v.threads
+        }),
+        ({
+            let w = domain_view(n, b);
+            let v = ipc_pages_check_post_view(domain_view(u, b), cpu_id, ep_idx, ipc_pages_check_post_view_inputs(u, n, cpu_id, ep_idx, b));
+            w.endpoints =~= v.endpoints
+        }),
+        ({
+            let w = domain_view(n, b);
+            let v = ipc_pages_check_post_view(domain_view(u, b), cpu_id, ep_idx, ipc_pages_check_post_view_inputs(u, n, cpu_id, ep_idx, b));
+            w.held_endpoints =~~= v.held_endpoints
+        }),
+    ensures ({
+        let w = domain_view(n, b);
+        let v = ipc_pages_check_post_view(domain_view(u, b), cpu_id, ep_idx, ipc_pages_check_post_view_inputs(u, n, cpu_id, ep_idx, b));
+        w.containers =~= v.containers && w.processes =~= v.processes && w.pci_attached =~~= v.pci_attached && w.cpus =~= v.cpus && w.kernel_l4_end == v.kernel_l4_end && w.pci_bars == v.pci_bars
+    }),
+{
+    reveal(ipc_pages_check_post_view); reveal(ipc_pages_check_step_pre); reveal(ipc_pages_check_step); reveal(kernel_u_cpu_ownership_wf);
 }
 
 /// Equal views of `b` and the same pages check, taken by a cpu of `b` in both states with the same transit peer, peer process, and

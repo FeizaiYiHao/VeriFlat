@@ -387,6 +387,23 @@ pub proof fn kill_process_dead_caller_freed_step_iso(old_u: KernelU, new_u: Kern
 }
 
 /// Equal views of `b` and the same free of a dead caller by a killed-thread reclaim on a cpu of `b`, for the same dead thread, give equal
+/// The view of `b` after a `KillProcessDeadCallerFreed` step on a cpu of `b` is `kill_process_dead_caller_freed_post_view` of its view
+/// before, for the freed thread the step chooses.
+proof fn kill_process_dead_caller_freed_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires kernel_u_ownership_wf(u), u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b), labeled_step(StepLabel::KillProcessDeadCallerFreed, u, n, cpu_id),
+    ensures
+        domain_view(n, b) == kill_process_dead_caller_freed_post_view(domain_view(u, b), kill_process_least_usize(u.thrd_mp.dom().difference(n.thrd_mp.dom())),
+            view_kill_refund_process(domain_view(u, b), cpu_id)),
+{
+    kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b);
+    assert(domain_view(n, b) =~~= kill_process_dead_caller_freed_post_view(domain_view(u, b), kill_process_least_usize(u.thrd_mp.dom().difference(n.thrd_mp.dom())),
+        view_kill_refund_process(domain_view(u, b), cpu_id))) by {
+        reveal(kernel_u_killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_dead_caller_freed); reveal(kill_process_middle_step_pre);
+        reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_object_page_owner_wf);
+        kill_process_nonempty_implies_least_usize_member(u.thrd_mp.dom().difference(n.thrd_mp.dom()));
+    };
+}
+
 /// views of `b` afterwards.
 pub proof fn kill_process_dead_caller_freed_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
     b: RwLockContainerPtr)
@@ -397,18 +414,8 @@ pub proof fn kill_process_dead_caller_freed_steps_from_equal_views_implies_equal
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    let t = kill_process_least_usize(u1.thrd_mp.dom().difference(n1.thrd_mp.dom()));
-    kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= kill_process_dead_caller_freed_post_view(domain_view(u1, b), t, view_kill_refund_process(domain_view(u1, b), cpu_id))) by {
-        reveal(kernel_u_killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_dead_caller_freed); reveal(kill_process_middle_step_pre);
-        reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_object_page_owner_wf);
-        kill_process_nonempty_implies_least_usize_member(u1.thrd_mp.dom().difference(n1.thrd_mp.dom()));
-    };
-    assert(domain_view(n2, b) =~~= kill_process_dead_caller_freed_post_view(domain_view(u2, b), t, view_kill_refund_process(domain_view(u2, b), cpu_id))) by {
-        reveal(kernel_u_killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_dead_caller_freed); reveal(kill_process_middle_step_pre);
-        reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_object_page_owner_wf);
-        kill_process_nonempty_implies_least_usize_member(u2.thrd_mp.dom().difference(n2.thrd_mp.dom()));
-    };
+    kill_process_dead_caller_freed_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_dead_caller_freed_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -707,14 +714,14 @@ pub proof fn kill_process_waiting_descriptor_dropped_step_iso(old_u: KernelU, ne
     ensures isolated(new_u, a, b),
 {
     let h = kill_process_waiting_victim_held(old_u, cpu_id);
-    reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_endpoint_ownership_wf);
+    reveal(kernel_u_killed_thread_descriptor_dropped);
     let changed = h.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != h.thrd_mp[t]);
     assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies isolated(new_u, a, b) by {
         let thread = h.thrd_mp[t];
         let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
-        assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies memory_iso(new_u, a, b) by {
-            process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
-            memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+        assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies isolated(new_u, a, b) by {
+            assert(new_u.thrd_mp.dom() =~= old_u.thrd_mp.dom() && new_u.ctn_mp.dom() =~= old_u.ctn_mp.dom() && new_u.prc_mp.dom() =~= old_u.prc_mp.dom());
+            thread_exit_holders_shrunk_implies_isolated_preserved(old_u, new_u, a, b);
         };
         if !isolated(new_u, a, b) { assert(dropped =~= Set::<int>::empty()); }
     };
@@ -755,14 +762,14 @@ pub proof fn kill_process_waiting_endpoint_released_step_iso(old_u: KernelU, new
     ensures isolated(new_u, a, b),
 {
     let h = kill_process_waiting_victim_held(old_u, cpu_id);
-    reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released); reveal(kernel_u_object_page_owner_wf); reveal(kernel_u_endpoint_ownership_wf);
+    reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released);
     let changed = h.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != h.thrd_mp[t]);
     assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies isolated(new_u, a, b) by {
         let thread = h.thrd_mp[t];
         let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
-        assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies memory_iso(new_u, a, b) by {
-            process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
-            memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+        assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies isolated(new_u, a, b) by {
+            assert(new_u.thrd_mp.dom() =~= old_u.thrd_mp.dom() && new_u.ctn_mp.dom() =~= old_u.ctn_mp.dom() && new_u.prc_mp.dom() =~= old_u.prc_mp.dom());
+            thread_exit_holders_shrunk_implies_isolated_preserved(old_u, new_u, a, b);
         };
         if !isolated(new_u, a, b) { assert(dropped =~= Set::<int>::empty()); }
     };
