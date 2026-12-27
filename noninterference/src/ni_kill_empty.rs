@@ -387,6 +387,23 @@ pub proof fn kill_process_dead_caller_freed_step_iso(old_u: KernelU, new_u: Kern
 }
 
 /// Equal views of `b` and the same free of a dead caller by a killed-thread reclaim on a cpu of `b`, for the same dead thread, give equal
+/// The view of `b` after a `KillProcessDeadCallerFreed` step on a cpu of `b` is `kill_process_dead_caller_freed_post_view` of its view
+/// before, for the freed thread the step chooses.
+proof fn kill_process_dead_caller_freed_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires kernel_u_ownership_wf(u), u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b), labeled_step(StepLabel::KillProcessDeadCallerFreed, u, n, cpu_id),
+    ensures
+        domain_view(n, b) == kill_process_dead_caller_freed_post_view(domain_view(u, b), kill_process_least_usize(u.thrd_mp.dom().difference(n.thrd_mp.dom())),
+            view_kill_refund_process(domain_view(u, b), cpu_id)),
+{
+    kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b);
+    assert(domain_view(n, b) =~~= kill_process_dead_caller_freed_post_view(domain_view(u, b), kill_process_least_usize(u.thrd_mp.dom().difference(n.thrd_mp.dom())),
+        view_kill_refund_process(domain_view(u, b), cpu_id))) by {
+        reveal(kernel_u_killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_dead_caller_freed); reveal(kill_process_middle_step_pre);
+        reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_object_page_owner_wf);
+        kill_process_nonempty_implies_least_usize_member(u.thrd_mp.dom().difference(n.thrd_mp.dom()));
+    };
+}
+
 /// views of `b` afterwards.
 pub proof fn kill_process_dead_caller_freed_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
     b: RwLockContainerPtr)
@@ -397,18 +414,8 @@ pub proof fn kill_process_dead_caller_freed_steps_from_equal_views_implies_equal
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    let t = kill_process_least_usize(u1.thrd_mp.dom().difference(n1.thrd_mp.dom()));
-    kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= kill_process_dead_caller_freed_post_view(domain_view(u1, b), t, view_kill_refund_process(domain_view(u1, b), cpu_id))) by {
-        reveal(kernel_u_killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_dead_caller_freed); reveal(kill_process_middle_step_pre);
-        reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_object_page_owner_wf);
-        kill_process_nonempty_implies_least_usize_member(u1.thrd_mp.dom().difference(n1.thrd_mp.dom()));
-    };
-    assert(domain_view(n2, b) =~~= kill_process_dead_caller_freed_post_view(domain_view(u2, b), t, view_kill_refund_process(domain_view(u2, b), cpu_id))) by {
-        reveal(kernel_u_killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_dead_caller_freed); reveal(kill_process_middle_step_pre);
-        reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_object_page_owner_wf);
-        kill_process_nonempty_implies_least_usize_member(u2.thrd_mp.dom().difference(n2.thrd_mp.dom()));
-    };
+    kill_process_dead_caller_freed_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_dead_caller_freed_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
