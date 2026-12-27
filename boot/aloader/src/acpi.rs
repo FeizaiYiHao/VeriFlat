@@ -118,6 +118,60 @@ impl Iterator for RemappingPtrIter {
     }
 }
 
+impl Drhd {
+    /// Flag INCLUDE_PCI_ALL (VT-d 8.3): the unit's scope is every PCI function of its segment that no other unit's device
+    /// scope lists.
+    const INCLUDE_PCI_ALL: u8 = 1 << 0;
+    /// Device-scope entry types (VT-d 8.3.1): a PCI endpoint function, and a PCI-to-PCI bridge with everything below it.
+    /// The other types (I/O APIC, HPET, ACPI namespace device) name no PCI function.
+    const SCOPE_PCI_ENDPOINT: u8 = 1;
+    const SCOPE_PCI_SUB_HIERARCHY: u8 = 2;
+
+    /// The device-scope entries that follow the fixed part, as `(type, start bus, path)`; the path holds one
+    /// `(device, function)` byte pair per level.
+    fn scope_entries(&self) -> impl Iterator<Item = (u8, u8, &[u8])> + '_ {
+        let base = self as *const Self as *const u8;
+        let end = self.header.length as usize;
+        let mut offset = mem::size_of::<Self>();
+        core::iter::from_fn(move || {
+            if offset >= end {
+                return None;
+            }
+            let entry = unsafe { core::slice::from_raw_parts(base.add(offset), end - offset) };
+            let length = *entry.get(1).unwrap_or(&0) as usize;
+            assert!(length >= 6 && length % 2 == 0 && length <= entry.len(), "DMAR device-scope entry of length {} at offset {} of a DRHD of length {}", length, offset, end);
+            offset += length;
+            Some((entry[0], entry[5], &entry[6..length]))
+        })
+    }
+}
+
+/// What one device-scope entry covers: one PCI function, or every bus below a bridge (inclusive range).
+#[derive(Clone, Copy, Debug)]
+enum Scope {
+    Function(u8, u8, u8),
+    Buses(u8, u8),
+}
+
+/// The most PCI device-scope entries `probe_iommu` records (a bridge entry counts twice).
+const MAX_DEVICE_SCOPES: usize = 512;
+
+/// The function a device-scope path names (VT-d 8.3.1): the first `(device, function)` pair lies on `start_bus`, and
+/// each later pair on the secondary bus of the bridge the pair before names. `None` when a bridge on the way is absent.
+fn scope_target(start_bus: u8, path: &[u8]) -> Option<(u8, u8, u8)> {
+    let mut bus = start_bus;
+    let mut target = None;
+    for pair in path.chunks_exact(2) {
+        let (device, function) = (pair[0], pair[1]);
+        assert!(device < 32 && function < 8, "DMAR device-scope path {:02x?} names device {} function {}", path, device, function);
+        if let Some((bridge_bus, bridge_device, bridge_function)) = target {
+            bus = crate::pci::bridge_buses(bridge_bus, bridge_device, bridge_function)?.0;
+        }
+        target = Some((bus, device, function));
+    }
+    target
+}
+
 impl RemappingHeader {
     const TYPE_DRHD: u16 = 0;
 
@@ -187,7 +241,11 @@ pub fn probe_cpus() -> ArrayVec<u8, MAX_CPUS> {
 /// Register bases of the VT-d remapping units, in DMAR order, and the DMAR host address width in bits (the
 /// physical addresses DMA can reach). VeriFlat's isolation needs DMA remapping, so a machine without a DMAR table
 /// or a DRHD entry does not boot. PCI segment groups other than 0 are not supported: the kernel's requester IDs
-/// have no segment.
+/// have no segment. A function outside every unit's device scope would reach memory and the interrupt address range
+/// untranslated, so every function the PCI scan finds must lie in a unit's scope: under a unit with INCLUDE_PCI_ALL
+/// (every function of segment 0 that no other unit lists), or named by a device-scope entry, itself or below a bridge
+/// entry. With `probe_mmconfig` (segment 0 alone) that covers every PCI function present at boot, as far as the DMAR
+/// table is right.
 pub fn probe_iommu() -> (ArrayVec<u64, MAX_IOMMU_UNITS>, u8) {
     let acpi = tables();
 
@@ -197,23 +255,58 @@ pub fn probe_iommu() -> (ArrayVec<u64, MAX_IOMMU_UNITS>, u8) {
     log::info!("DMAR: {:#?}", *dmar);
 
     let mut units = ArrayVec::new();
+    let mut include_pci_all = false;
+    let mut scopes: ArrayVec<Scope, MAX_DEVICE_SCOPES> = ArrayVec::new();
     for drhd in dmar.iter_remapping_structs().filter_map(|header| header.as_drhd()) {
-        let (segment, base) = (drhd.segment_number, drhd.register_base_address);
+        let (segment, base, flags) = (drhd.segment_number, drhd.register_base_address, drhd.flags);
         assert!(segment == 0, "DRHD for PCI segment {} is not supported", segment);
+        include_pci_all |= flags & Drhd::INCLUDE_PCI_ALL != 0;
+        let mut entries = 0usize;
+        for (kind, start_bus, path) in drhd.scope_entries() {
+            entries += 1;
+            if kind != Drhd::SCOPE_PCI_ENDPOINT && kind != Drhd::SCOPE_PCI_SUB_HIERARCHY {
+                continue;
+            }
+            let Some((bus, device, function)) = scope_target(start_bus, path) else { continue };
+            scopes.push(Scope::Function(bus, device, function)).expect("more DMAR device-scope entries than MAX_DEVICE_SCOPES");
+            if kind == Drhd::SCOPE_PCI_SUB_HIERARCHY {
+                if let Some((secondary, subordinate)) = crate::pci::bridge_buses(bus, device, function) {
+                    scopes.push(Scope::Buses(secondary, subordinate)).expect("more DMAR device-scope entries than MAX_DEVICE_SCOPES");
+                }
+            }
+        }
+        log::info!("DRHD at {:#x}: flags {:#x}, {} device-scope entries", base, flags, entries);
         units.push(base).expect("more DRHD entries than MAX_IOMMU_UNITS");
     }
     assert!(!units.is_empty(), "DMAR has no DRHD entry: VeriFlat needs VT-d DMA remapping");
+    if include_pci_all {
+        log::info!("DMAR: a unit has INCLUDE_PCI_ALL, so every PCI function lies in a unit's scope");
+    } else {
+        let mut count = 0usize;
+        for (bus, device, function) in crate::pci::all_functions() {
+            let covered = scopes.iter().any(|&scope| match scope {
+                Scope::Function(b, d, f) => (b, d, f) == (bus, device, function),
+                Scope::Buses(secondary, subordinate) => (secondary..=subordinate).contains(&bus),
+            });
+            assert!(covered, "PCI {:02x}:{:02x}.{} lies in no VT-d unit's device scope: its DMA and interrupt requests would bypass remapping", bus, device, function);
+            count += 1;
+        }
+        log::info!("DMAR: the device scopes cover all {} PCI functions", count);
+    }
     let width = dmar.host_address_width + 1;
     log::info!("DMAR host address width: {} bits", width);
     (units, width)
 }
 
-/// The PCI ECAM (MMCONFIG) windows of the MCFG table as `(base, size)`; empty without an MCFG.
+/// The PCI ECAM (MMCONFIG) windows of the MCFG table as `(base, size)`; empty without an MCFG. A window of a PCI
+/// segment group other than 0 does not boot: no remapping unit covers that segment (`probe_iommu`).
 pub fn probe_mmconfig() -> ArrayVec<(u64, u64), 8> {
     let acpi = tables();
     let mut windows = ArrayVec::new();
     if let Ok(mcfg) = acpi.find_table::<Mcfg>() {
         for entry in mcfg.get().entries() {
+            let segment = entry.pci_segment_group;
+            assert!(segment == 0, "MCFG lists PCI segment group {}: VeriFlat supports segment 0 only, the one its remapping units cover", segment);
             let (base, start, end) = (entry.base_address, entry.bus_number_start, entry.bus_number_end);
             let size = (end as u64 - start as u64 + 1) << 20;
             log::info!("MMCONFIG {:#x}..{:#x} (buses {}..={})", base, base + size, start, end);
