@@ -71,6 +71,13 @@ pub static REMOTE_RUNNING_TO_IDLE_IPIS: LineWord = LineWord::new();
 pub static WAKE_IPIS: LineWord = LineWord::new();
 /// Counts the NMIs that skipped the `hlt` of `veriflat_enable_interrupts_and_halt` (`handle_nmi`).
 pub static NMI_HALT_SKIPS: LineWord = LineWord::new();
+/// Test feature `nmi-storm`: the flush NMIs `veriflat_send_ipi` sent after wake-up IPIs (`storm_flush_nmi`), and the
+/// NMIs that interrupted ring 0 at the instruction after the `hlt` of `veriflat_enable_interrupts_and_halt` (each ended
+/// a halt, or came right after the interrupt that did).
+#[cfg(feature = "nmi-storm")]
+pub static STORM_NMIS: LineWord = LineWord::new();
+#[cfg(feature = "nmi-storm")]
+pub static NMIS_AFTER_HALT: LineWord = LineWord::new();
 /// Counts the threads that became zombies: exits the kernel refused because a killer was reclaiming the thread's process or container.
 pub static ZOMBIE_THREADS: LineWord = LineWord::new();
 
@@ -230,14 +237,17 @@ pub fn acknowledge_running_to_idle() {
     }
 }
 
-/// NMI handler: serves every pending flush request for this CPU. Runs with either GS base loaded (see `wrap_nmi`), so
-/// it uses `cpu_id_without_gs`. Must not log or lock. Its one write to the interrupted frame: an NMI that interrupted
-/// ring 0 at the `hlt` of `veriflat_enable_interrupts_and_halt`, which it can only have done between that `sti` and
-/// that `hlt`, moves the saved `rip` past the `hlt` (one byte), so that the function returns instead of halting (see
-/// there).
+/// NMI handler: serves every pending flush request for this CPU; for an NMI that finds none (an earlier run, which scans
+/// every slot, served its request, or it came from the platform) it only reads the empty slots. Runs with either GS
+/// base loaded (see `wrap_nmi`), so it uses `cpu_id_without_gs`. Must not log or lock. It raises no exception, so no
+/// `iretq` before its own unblocks NMIs, and a second NMI waits for that `iretq` (Intel SDM 3A §6.7.1). Its one write
+/// to the interrupted frame is `skip_halt_after_nmi`.
 pub fn handle_nmi(regs: &mut Registers) {
-    if regs.cs & 3 == 0 && regs.rip == &raw const veriflat_enable_interrupts_and_halt_hlt as u64 {
-        regs.rip += 1;
+    #[cfg(feature = "nmi-storm")]
+    if regs.cs & 3 == 0 && regs.rip == halt_instruction() + 1 {
+        NMIS_AFTER_HALT.fetch_add(1, Ordering::Relaxed);
+    }
+    if skip_halt_after_nmi(regs) {
         NMI_HALT_SKIPS.fetch_add(1, Ordering::Relaxed);
     }
     let me = cpu::cpu_id_without_gs();
@@ -258,6 +268,33 @@ pub fn handle_nmi(regs: &mut Registers) {
     }
 }
 
+/// The NMI handler's one write to the interrupted frame: when the NMI interrupted ring 0 with its saved `rip` at the
+/// `hlt` of `veriflat_enable_interrupts_and_halt`, that `rip` moves past the one-byte `hlt` to the `ret`, so that the
+/// function returns without halting. Returns whether it did. The cases, by the saved `rip`:
+/// - At the `hlt`: the `sti` executed and the `hlt` did not, so the NMI came between them (a processor need not hold
+///   NMIs back in the STI shadow, Intel SDM 3A §6.8.1). Its delivery ended the shadow, so without the skip an interrupt
+///   pending then would be taken before the `hlt`, which would then halt with that interrupt consumed: a lost wake-up.
+///   After the skip that interrupt is taken at the `ret`, and with none pending the caller simply looks again.
+/// - After the `hlt` (the `ret`): the NMI ended a halt (after an NMI that resumes a `hlt` the saved `rip` is the next
+///   instruction, Vol. 2 HLT), or came right after the interrupt that did; nothing to change, the caller looks again.
+/// - At the `sti`: the flag is still clear; the NMI returns to the `sti`, and the `sti; hlt` follows as usual.
+/// A second NMI, held until this one's `iretq`, sees the `rip` this one returned to, so a `hlt` is never skipped twice.
+/// Under KVM it never fires: KVM injects no NMI while the guest is in an STI shadow (`vmx_nmi_blocked`,
+/// `svm_nmi_blocked`, and `vmx_enable_nmi_window` waits for the shadow to end); `check_nmi_halt_skip` runs it at boot
+/// on frames made up for it.
+fn skip_halt_after_nmi(regs: &mut Registers) -> bool {
+    let at_halt = regs.cs & 3 == 0 && regs.rip == halt_instruction();
+    if at_halt {
+        regs.rip += 1;
+    }
+    at_halt
+}
+
+/// The address of the `hlt` of `veriflat_enable_interrupts_and_halt`.
+fn halt_instruction() -> u64 {
+    &raw const veriflat_enable_interrupts_and_halt_hlt as u64
+}
+
 /// Flush requests served by the NMI handlers of all CPUs so far.
 pub fn nmi_flushes() -> usize {
     NMI_FLUSHES.iter().map(|served| served.load(Ordering::Relaxed)).sum()
@@ -269,6 +306,38 @@ pub extern "C" fn veriflat_send_ipi(target: usize) {
     if cpu::is_started(target) {
         WAKE_IPIS.fetch_add(1, Ordering::Relaxed);
         interrupt::send_ipi(cpu::apic_id(target), interrupt::VECTOR_WAKE);
+        #[cfg(feature = "nmi-storm")]
+        storm_flush_nmi(target);
+    }
+}
+
+/// Test feature `nmi-storm`: the most TSC cycles `storm_flush_nmi` waits before its NMI.
+#[cfg(feature = "nmi-storm")]
+const STORM_DELAY_MAX: u64 = 8192;
+
+/// Test feature `nmi-storm`: after a wake-up IPI to `target`, waits a random number of TSC cycles below
+/// `STORM_DELAY_MAX`, then sends `target` one flush NMI (a request to flush PCID 0, which only drops cached
+/// translations) and waits until it is served, as a remote flush does. A target that looked for work before this
+/// section is now on its way from that look to its `sti; hlt`, with the wake-up vector pending, or halted: the delay
+/// spreads the NMIs over that stretch, where one between the `sti` and the `hlt` is the case of `skip_halt_after_nmi`.
+/// One NMI per wake-up, so that a lost wake-up is not hidden by a later NMI ending the halt.
+#[cfg(feature = "nmi-storm")]
+fn storm_flush_nmi(target: usize) {
+    let me = cpu::get_cpu_id();
+    if target == me {
+        return;
+    }
+    let start = unsafe { core::arch::x86_64::_rdtsc() };
+    let delay = (start ^ (start >> 11)) % STORM_DELAY_MAX;
+    while unsafe { core::arch::x86_64::_rdtsc() } - start < delay {
+        core::hint::spin_loop();
+    }
+    STORM_NMIS.fetch_add(1, Ordering::Relaxed);
+    let slot = &FLUSH_REQUESTS[target][me];
+    slot.store(1, Ordering::Release);
+    interrupt::send_nmi(cpu::apic_id(target));
+    while slot.load(Ordering::Acquire) != 0 {
+        core::hint::spin_loop();
     }
 }
 
@@ -282,14 +351,9 @@ unsafe extern "C" {
 /// model effect is the environment event `kernel_k_halt_issued`, is its only caller: the trap layer calls that right
 /// after a kernel step that left interrupts off (`cpu_halt_check` answered Halt, or `cpu_online_resume` answered
 /// StillOff), so every interrupt raised since that step is still pending here. Returns after the event that ends the
-/// halt.
-///
-/// The STI shadow holds maskable interrupts back for one instruction, but a processor need not hold NMIs back there
-/// (Intel SDM 3A §6.8.1: they "may" be inhibited). An NMI delivered between the `sti` and the `hlt` ends the shadow, so
-/// an interrupt pending then would be taken before the `hlt`, which would then halt with that interrupt consumed: a
-/// lost wake-up. `handle_nmi` therefore moves a ring-0 `rip` at `veriflat_enable_interrupts_and_halt_hlt` past the
-/// `hlt`: the function returns without halting, and an interrupt pending then is taken at the `ret`. Naked, so that the
-/// `hlt` directly follows the `sti`.
+/// halt, or at once when an NMI came between the `sti` and the `hlt` (`skip_halt_after_nmi`); either way its caller
+/// looks for work again. Naked, so that the `hlt` directly follows the `sti`, at the global label the NMI handler
+/// compares the interrupted `rip` with.
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 #[allow(named_asm_labels)]
@@ -300,6 +364,82 @@ pub extern "C" fn veriflat_enable_interrupts_and_halt() {
         "veriflat_enable_interrupts_and_halt_hlt:",
         "hlt",
         "ret",
+    );
+}
+
+/// Boot self-check of `skip_halt_after_nmi`, run once by CPU 0 with interrupts off, after its IDT is loaded and before
+/// any other CPU starts. It checks the instruction bytes (`sti` at the function's entry, `hlt` at the label, `ret` after
+/// it); the skip on frames made up for it (only a ring-0 frame at the `hlt` changes, its `rip` alone, by one byte); and
+/// the whole NMI path: `enter_nmi_gate_at_halt` pushes the frame the processor pushes for an NMI that interrupts ring 0
+/// at the `hlt` and jumps to the NMI gate's handler, whose `iretq` must then return to the `ret`, which comes back here.
+/// A broken skip leaves this CPU halted with interrupts off, so the boot hangs right after the first log line below.
+/// The skip it counts is taken back, so the exit line counts real ones only.
+pub fn check_nmi_halt_skip() {
+    let entry = veriflat_enable_interrupts_and_halt as *const () as u64;
+    let hlt = halt_instruction();
+    let byte = |address: u64| unsafe { (address as *const u8).read_volatile() };
+    assert!(hlt == entry + 1 && byte(entry) == 0xfb && byte(hlt) == 0xf4 && byte(hlt + 1) == 0xc3, "the halt stub is not `sti; hlt; ret`");
+
+    let kernel_cs: u64;
+    unsafe { asm!("mov {:r}, cs", out(reg) kernel_cs, options(nomem, nostack, preserves_flags)) };
+    let mut frame = Registers::zeroed();
+    for (i, word) in unsafe { core::slice::from_raw_parts_mut(&raw mut frame as *mut u64, size_of::<Registers>() / 8) }.iter_mut().enumerate() {
+        *word = 0x5afe_0000 + i as u64;
+    }
+    fn words(regs: &Registers) -> &[u64] {
+        unsafe { core::slice::from_raw_parts(regs as *const Registers as *const u64, size_of::<Registers>() / 8) }
+    }
+    for (cs, rip, skips) in [(kernel_cs, hlt, true), (kernel_cs, hlt + 1, false), (kernel_cs, entry, false), (kernel_cs | 3, hlt, false), (kernel_cs, 0, false)] {
+        let mut regs = frame;
+        regs.cs = cs;
+        regs.rip = rip;
+        let mut expected = regs;
+        if skips {
+            expected.rip += 1;
+        }
+        assert!(skip_halt_after_nmi(&mut regs) == skips && words(&regs) == words(&expected), "skip_halt_after_nmi: cs {:#x} rip {:#x}", cs, rip);
+    }
+
+    log::info!("NMI halt skip: through the NMI gate at the hlt of veriflat_enable_interrupts_and_halt");
+    let skips = NMI_HALT_SKIPS.load(Ordering::Relaxed);
+    unsafe { enter_nmi_gate_at_halt(nmi_gate_handler()) };
+    assert!(NMI_HALT_SKIPS.load(Ordering::Relaxed) == skips + 1, "the NMI gate returned past the hlt without counting the skip");
+    NMI_HALT_SKIPS.fetch_sub(1, Ordering::Relaxed);
+    log::info!("NMI halt skip: self-check ok");
+}
+
+/// The handler address of this CPU's IDT gate 2 (NMI): `sidt`, then the offset fields of the 16-byte gate.
+fn nmi_gate_handler() -> u64 {
+    let mut idtr = [0u8; 10];
+    unsafe { asm!("sidt [{}]", in(reg) idtr.as_mut_ptr(), options(nostack, preserves_flags)) };
+    let gate = (u64::from_le_bytes(idtr[2..10].try_into().unwrap()) + 2 * 16) as *const u8;
+    let field = |offset: usize, len: usize| (0..len).fold(0u64, |value, i| value | (unsafe { gate.add(offset + i).read_volatile() } as u64) << (8 * i));
+    field(0, 2) | field(6, 2) << 16 | field(8, 4) << 32
+}
+
+/// Enters the NMI gate's handler `handler` as the processor delivers an NMI that interrupted ring 0 at the `hlt` of
+/// `veriflat_enable_interrupts_and_halt`: pushes `ss`, `rsp`, `rflags` (this function's, so interrupts stay as they
+/// are), `cs` and that `hlt` as `rip`, and jumps. The pushed `rsp` points at the address of label 2, so the `ret` after
+/// the `hlt`, where the handler's `iretq` returns when it skipped the `hlt`, comes to label 2, whose `ret` returns to
+/// the caller. Only for `check_nmi_halt_skip`.
+#[unsafe(naked)]
+unsafe extern "C" fn enter_nmi_gate_at_halt(handler: u64) {
+    naked_asm!(
+        "lea rax, [rip + 2f]",
+        "push rax",
+        "mov rax, rsp",
+        "mov ecx, ss",
+        "push rcx",
+        "push rax",
+        "pushfq",
+        "mov ecx, cs",
+        "push rcx",
+        "lea rax, [rip + {hlt}]",
+        "push rax",
+        "jmp rdi",
+        "2:",
+        "ret",
+        hlt = sym veriflat_enable_interrupts_and_halt_hlt,
     );
 }
 

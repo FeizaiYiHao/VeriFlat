@@ -100,31 +100,45 @@ hypotheses of the theorems on `proofs`, with counts.
 
 ## Known limitations
 
-- No IPI wakes an idle cpu for a woken or new thread. A thread woken by IPC, a
-  reply, or a kill, or created by `new_thread`, joins the run queue of the
-  acting cpu (for a cross-container IPC wake, the queue of the peer's
-  `last_cpu`); only `cpu_online` sends a wake-up IPI (`ipi_wake` in
-  `src/cpu/cpu_ipi.rs`). An idle, halted cpu notices such a thread at its next
-  tick, so a cross-core wake can wait up to one tick; in the `no-timer` build it
-  waits for some other interrupt.
-- dom0's self-test fails in the `no-timer` build (`NO_TIMER=1 boot/run.sh`, the
-  known-failing variant `no-timer` of `boot/run-all.sh`). An offline request
-  sends no IPI, so it completes on an idle cpu only when the cpu wakes for
-  another reason (the target goes Off at its next `sys_schedule`, user-mode
-  tick, or idle-loop iteration), and the self-test's waits for a cpu to go Off
-  time out: at SMP 4, `zombie_stress` times out waiting for cpu 2 to go Off
-  (reproduced on efa58cad1, c6d56db24 and 44f7db668).
-- Interrupts are not modelled: the model has no timer, no halted cpu and no
-  wake-up (a timer tick is an entry event that carries no cause, followed by
-  whatever kernel step the glue calls), so a missing wake-up cannot be found by
-  verification. Besides the two items above, `kill_container` moves an idle
-  cpu to the container that takes it over without waking it, although that
-  container's shard for the cpu may already hold threads, and the orphan pull
-  of one idle pass looks at one orphan shard only. That every online cpu
-  eventually runs its scheduling entries is only hypothesis (1) of the
-  liveness theorem. NMIs (remote TLB flushes) and the running-to-idle IPI are
-  modelled, as effects of the sender's step. Modelling interrupts is an open
-  item of [Methodology.md](Methodology.md#open-items).
+- Only work a cpu must take itself comes with a wake-up IPI. A step that gives
+  a cpu a thread on its own shard (a cross-container IPC wake onto the peer's
+  `last_cpu`) or its offline request bit, or that moves an idle cpu to a
+  container whose shard for it may hold threads (`kill_container`), sends that
+  cpu the wake-up IPI first, as `cpu_online` does, and the kernel invariant
+  proves that a cpu with such work does not halt without a vector pending to
+  end the halt. Work that another cpu could take is not announced: a thread
+  queued on a busy cpu's own shard (a same-container IPC wake, a reply,
+  `new_thread` / `new_process`, a kill or exit that wakes a caller), which an
+  idle, halted cpu of the container could pull, and a thread on an orphan
+  shard (the shard of a cpu that is Off or serves another container), which
+  only an orphan pull takes, one orphan shard per idle pass. A halted cpu
+  finds such a thread at its next tick; in the `no-timer` build it waits until
+  a cpu of its container schedules or passes through its idle loop, which a
+  halted cpu does only after some other interrupt. dom0's self-test passes in
+  the `no-timer` build (it skips `orphan_pull` and `kill_stress` there).
+- The interrupt model (each cpu's pending vectors, interrupt flag and halt
+  state in `CpuOpArray`; the timer, deliveries and `sti; hlt` as environment
+  events) lives in K only: U shows no interrupt state, no theorem on `proofs`
+  uses it, and the liveness theorem keeps hypothesis (1),
+  `timer_ticks_infinitely_often`, which rests on stated hardware facts and
+  glue duties. The model is faithful only under the hardware facts, glue
+  duties and platform assumptions of [TrustedBase.md](TrustedBase.md) §6.7,
+  which no tool checks. KVM delivers no NMI between the `sti` and the `hlt` of
+  a halt and never dispenses the spurious vector, so the NMI handler's skip of
+  such a `hlt` runs only in the boot's self-check, on a frame made up for it
+  (the `nmi-storm` variant of `boot/run-all.sh` checks that NMIs at halts lose
+  no wake-up), and the spurious-vector gate never runs; QEMU's TCG, which
+  could deliver such an NMI, cannot boot the kernel (no INVPCID or PCID). NMIs
+  (remote TLB flushes) and the running-to-idle IPI stay outside the pending
+  vectors, modelled as effects of the sender's step.
+- A machine check is fatal: its handler logs it and stops the machine (tested
+  under KVM with the QEMU monitor's `mce`); before the boot sets CR4.MCE, or
+  during a second one, the processor shuts down
+  ([TrustedBase.md](TrustedBase.md) §6.7, P3). The boot refuses a machine
+  whose DMAR device scopes miss a PCI function or an I/O APIC, or whose MCFG
+  names a PCI segment other than 0 (that the DMAR table is right is assumed,
+  P4), and a timer build refuses a cpu without ARAT, whose APIC timer may stop
+  while it halts (HW6).
 - Fixed in 44f7db668: a cpu could halt with runnable threads in its own run
   queue after a kill from another cpu. The kill marks the cpu's lock in one
   section and unmarks it in a later one; an idle-loop step that met the mark
@@ -135,7 +149,10 @@ hypotheses of the theorems on `proofs`, with counts.
   refused on a kill mark (of the cpu, or of the queue head they would take) as
   the result `Refused`; the trap layer retries at once on `Refused` and alone
   decides to halt, clearing `wake_seen` once per idle-loop iteration; no
-  verified code halts and the lock code no longer touches `wake_seen`.
+  verified code halts and the lock code no longer touches `wake_seen`. Since
+  the interrupt model `wake_seen` is gone: the trap layer halts only right
+  after the verified step `cpu_halt_check` found no work and left interrupts
+  off ([TrustedBase.md](TrustedBase.md) §6.2).
   Measured with a probe of 2000 cross-cpu kills per boot: on c6d56db24, 1593
   (SMP 4) and 686 (SMP 16) of the kills delayed a queued thread by 4M TSC
   cycles or more, and the `no-timer` build hung at the first kill; on the fix,

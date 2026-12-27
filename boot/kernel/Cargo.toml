@@ -9,6 +9,9 @@ publish = false
 [features]
 # Never arms the LAPIC timer (`syscalls::start_timer`), for timing runs comparable to kernels without one.
 no-timer = []
+# Test only (boot/run.sh `NMI_STORM=1`): every wake-up IPI is followed, after a random delay, by a flush NMI to its target
+# (`platform::storm_flush_nmi`), and the exit adds a line with that count and the NMIs that came right after a halt.
+nmi-storm = []
 
 [dependencies]
 astd = { path = "../astd", features = ["kernel"] }

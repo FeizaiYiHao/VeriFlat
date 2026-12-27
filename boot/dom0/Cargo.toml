@@ -5,6 +5,10 @@ license-file = "../../LICENSE"
 edition = "2021"
 publish = false
 
+[features]
+# Test only (boot/run.sh `NMI_STORM=1`): many more online/offline cycles in `test_halt_wake`.
+nmi-storm = []
+
 [dependencies]
 vsys = { path = "../vsys" }
 log = "0.4.19"

@@ -5,8 +5,12 @@
 //! points every remapping unit at that one image (entries are indexed by B/D/F, so the units
 //! share it), enables translation, and implements the IOTLB hook. It also enables interrupt
 //! remapping on every unit with an empty table and compatibility-format requests blocked, so no
-//! device can raise an interrupt: nothing in VeriFlat takes device interrupts. The model relies on
-//! hardware properties that `init` checks:
+//! device can raise an interrupt: nothing in VeriFlat takes device interrupts. The units' own event
+//! interrupts, which interrupt remapping does not cover, are masked: a blocked DMA or interrupt
+//! request is recorded in the unit's fault-recording registers and FSTS (once they are full, FSTS.PFO
+//! is set and further faults go unrecorded) and is blocked all the same; nothing but the DMA
+//! self-test (`dma_transfer`, debug syscall `NR_DEBUG_DMA_PROBE`) reads the records. The model
+//! relies on hardware properties that `init` checks:
 //!
 //! - ECAP.QI = 1: every invalidation goes through the unit's invalidation queue. A unit of major
 //!   version 6 or later treats register-based invalidation (CCMD, IOTLB registers) as incorrect and
@@ -80,6 +84,7 @@ const FSTS_REG: usize = 0x34;
 const FECTL_REG: usize = 0x38;
 const IECTL_REG: usize = 0xa0;
 const PECTL_REG: usize = 0xe0;
+const PERFINTRCTL_REG: usize = 0x328;
 const IQH_REG: usize = 0x80;
 const IQT_REG: usize = 0x88;
 const IQA_REG: usize = 0x90;
@@ -96,6 +101,7 @@ const ECAP_QI: u64 = 1 << 1;
 const ECAP_IR: u64 = 1 << 3;
 const ECAP_PRS: u64 = 1 << 29;
 const ECAP_SMTS: u64 = 1 << 43;
+const ECAP_PMS: u64 = 1 << 51;
 
 /// TE, SRTP, QIE, IRE, SIRTP: GSTS reports them as TES, RTPS, QIES, IRES, IRTPS at the same positions.
 const GCMD_TE: u32 = 1 << 31;
@@ -103,6 +109,9 @@ const GCMD_SRTP: u32 = 1 << 30;
 const GCMD_QIE: u32 = 1 << 26;
 const GCMD_IRE: u32 = 1 << 25;
 const GCMD_SIRTP: u32 = 1 << 24;
+/// CFI: compatibility-format interrupt requests bypass interrupt remapping (with IRE on and IRTA.EIME = 0); GSTS reports it
+/// as CFIS at the same position.
+const GCMD_CFI: u32 = 1 << 23;
 /// GSTS bits whose GCMD counterparts are one-shot commands; a GCMD write must not repeat them.
 const GSTS_ONE_SHOT: u32 = (1 << 30) | (1 << 29) | (1 << 27) | (1 << 24);
 
@@ -134,8 +143,8 @@ const QI_WAIT_STATUS_DATA_SHIFT: u32 = 32;
 const QI_PENDING: u32 = 0;
 const QI_DONE: u32 = 1;
 
-/// Bit 31 (IM) of the fault-event, invalidation-event and page-request-event control registers: the unit raises no
-/// interrupt for that event.
+/// Bit 31 (IM) of the fault-event, invalidation-event, page-request-event and performance-monitoring interrupt control
+/// registers: the unit raises no interrupt for that event.
 const EVENT_CONTROL_IM: u32 = 1 << 31;
 
 const FSTS_PFO: u32 = 1 << 0;
@@ -176,7 +185,8 @@ fn fault_records(base: u64) -> (usize, usize) {
 }
 
 /// Issues a persistent GCMD command (TE, IRE) or a one-shot one (SRTP, SIRTP) and waits until GSTS
-/// reports it. CFI is never set, so with IRE on, compatibility-format interrupt requests are blocked.
+/// reports it. The write carries the other persistent fields (TE, QIE, IRE, CFI) over from GSTS, so
+/// it changes one field.
 fn global_command(base: u64, command: u32) {
     write32(base, GCMD_REG, (read32(base, GSTS_REG) & !GSTS_ONE_SHOT) | command);
     while read32(base, GSTS_REG) & command == 0 {
@@ -320,12 +330,11 @@ fn init_unit(unit: usize, base: u64, root_table: u64) {
     assert!(root_table & !RTADDR_RTA_MASK == 0, "VT-d root table {:#x} is not a 4 KiB-aligned 48-bit address", root_table);
 
     // The unit's own event interrupts are not subject to interrupt remapping (VT-d 5.1), so mask every one the unit has,
-    // whatever the firmware left: fault events (a device's DMA fault), invalidation completion (exists with ECAP.QI) and page
-    // requests (exists with ECAP.PRS). Faults are still recorded; invalidations complete through status writes.
-    let mut event_controls = [Some(FECTL_REG), Some(IECTL_REG), None];
-    if ecap & ECAP_PRS != 0 {
-        event_controls[2] = Some(PECTL_REG);
-    }
+    // whatever the firmware left: fault events (a DMA or interrupt request blocked by remapping), invalidation completion
+    // (exists with ECAP.QI), page requests (with ECAP.PRS) and performance-counter overflows (with ECAP.PMS, VT-d 4.0 and
+    // later; its control register has the same layout, and Linux programs it as it does the fault event). Faults are still
+    // recorded and the requests still blocked; invalidations complete through status writes.
+    let event_controls = [Some(FECTL_REG), Some(IECTL_REG), (ecap & ECAP_PRS != 0).then_some(PECTL_REG), (ecap & ECAP_PMS != 0).then_some(PERFINTRCTL_REG)];
     for reg in event_controls.into_iter().flatten() {
         write32(base, reg, EVENT_CONTROL_IM);
         assert!(read32(base, reg) & EVENT_CONTROL_IM != 0, "VT-d at {:#x}: event control register {:#x} stays unmasked", base, reg);
@@ -350,12 +359,22 @@ fn init_unit(unit: usize, base: u64, root_table: u64) {
     qi_sync(unit, base, QI_IOTLB | QI_IOTLB_GLOBAL | QI_IOTLB_DR | QI_IOTLB_DW);
     global_command(base, GCMD_TE);
 
-    // xAPIC destinations (EIME = 0). After SIRTP, invalidate the interrupt entry cache globally (a
-    // unit with CAP.ESIRTPS = 0 does not on SIRTP), then enable remapping.
+    // xAPIC destinations (EIME = 0); no entry is present, so the destination format never matters, in either APIC mode.
+    // After SIRTP, invalidate the interrupt entry cache globally (a unit with CAP.ESIRTPS = 0 does not on SIRTP). A CFI the
+    // firmware left set would survive the GCMD writes, which carry GSTS over, and let compatibility-format requests bypass
+    // remapping: clear it in a write of its own, as Linux does. Then enable remapping, and check that CFI is clear.
     write64(base, IRTA_REG, (&raw const IRT) as u64 | IRTA_SIZE_256);
     global_command(base, GCMD_SIRTP);
     qi_sync(unit, base, QI_IEC_GLOBAL);
+    if read32(base, GSTS_REG) & GCMD_CFI != 0 {
+        write32(base, GCMD_REG, read32(base, GSTS_REG) & !GSTS_ONE_SHOT & !GCMD_CFI);
+        while read32(base, GSTS_REG) & GCMD_CFI != 0 {
+            core::hint::spin_loop();
+        }
+    }
     global_command(base, GCMD_IRE);
+    let gsts = read32(base, GSTS_REG);
+    assert!(gsts & GCMD_CFI == 0, "VT-d at {:#x}: compatibility-format interrupts still bypass remapping, GSTS {:#x}", base, gsts);
 }
 
 /// The register bases of the enabled remapping units; empty while translation is off.
