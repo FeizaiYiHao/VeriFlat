@@ -52,7 +52,7 @@ pub(super) proof fn flush_remote_pcid_and_clear_eof(pre: KernelK, post: KernelK,
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
-    one_cpu_interrupt_state_changed_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), cpu_id, CpuInterruptState { halted: false, ..pre.cpu_op.view().interrupts()[cpu_id as int] });
+    one_cpu_interrupt_state_changed_implies_interrupt_state_wf_and_no_new_halting_cpu(pre.cpu_op.view(), post.cpu_op.view(), cpu_id, CpuInterruptState { halted: false, ..pre.cpu_op.view().interrupts()[cpu_id as int] });
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
@@ -134,7 +134,7 @@ pub(super) proof fn flush_local_pcid_and_clear_eof(pre: KernelK, post: KernelK, 
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
         reveal(cpu_structure_cache_wf); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
     };
-    cpu_op_unchanged_implies_halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view());
+    cpu_op_unchanged_implies_cpus_halting_with_no_vector_pending_were_so_in_same_op(pre.cpu_op.view(), post.cpu_op.view());
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
@@ -242,7 +242,7 @@ pub(super) proof fn flush_remote_va_range_and_restore_needflush_eof(pre: KernelK
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
-    one_cpu_interrupt_state_changed_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), cpu_id, CpuInterruptState { halted: false, ..pre.cpu_op.view().interrupts()[cpu_id as int] });
+    one_cpu_interrupt_state_changed_implies_interrupt_state_wf_and_no_new_halting_cpu(pre.cpu_op.view(), post.cpu_op.view(), cpu_id, CpuInterruptState { halted: false, ..pre.cpu_op.view().interrupts()[cpu_id as int] });
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 

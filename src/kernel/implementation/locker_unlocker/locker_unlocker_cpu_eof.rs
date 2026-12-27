@@ -44,7 +44,7 @@ pub(super) proof fn wlock_cpu_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, ho
     wlock_cpu_eof_subsystems(pre, post, cpu_id, holder, entered);
     wlock_cpu_eof_process_and_tlb(pre, post, cpu_id, holder, entered);
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
-    assert(halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()));
+    assert(cpus_halting_with_no_vector_pending_were_so_in_same_op(pre.cpu_op.view(), post.cpu_op.view()));
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
@@ -101,9 +101,9 @@ pub(super) proof fn wlock_cpu_eof_subsystems(pre: KernelK, post: KernelK, cpu_id
         assert(post.cpu_op.view().view()[cpu_id as int] is InStep);
         assert(!post.cpu_op.view().interrupts()[cpu_id as int].interrupt_flag && !post.cpu_op.view().interrupts()[cpu_id as int].halted);
         assert(!post.cpu_op.view().halt_decided()[cpu_id as int]);
-        other_cpus_unchanged_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), cpu_id);
+        other_cpus_unchanged_implies_interrupt_state_wf_and_no_new_halting_cpu(pre.cpu_op.view(), post.cpu_op.view(), cpu_id);
     } else {
-        interrupt_states_unchanged_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view());
+        cpu_op_unchanged_implies_interrupt_state_wf_and_no_new_halting_cpu(pre.cpu_op.view(), post.cpu_op.view());
     }
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
 }
@@ -191,7 +191,7 @@ pub(super) proof fn wunlock_cpu_eof(pre: KernelK, post: KernelK, cpu_id: CpuId)
     };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
-    cpu_op_unchanged_implies_halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view());
+    cpu_op_unchanged_implies_cpus_halting_with_no_vector_pending_were_so_in_same_op(pre.cpu_op.view(), post.cpu_op.view());
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
@@ -252,7 +252,7 @@ pub(super) proof fn wunlock_own_cpu_eof(pre: KernelK, post: KernelK, cpu_id: Cpu
     assert(post.cpu_op.view().halt_decided()[cpu_id as int] == for_halt);
     assert(post.cpu_op.view().interrupts()[cpu_id as int].interrupt_flag == !for_halt);
     assert(for_halt ==> post.cpu_op.view().view()[cpu_id as int] is Idle || post.cpu_op.view().view()[cpu_id as int] is Off);
-    other_cpus_unchanged_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), cpu_id);
+    other_cpus_unchanged_implies_interrupt_state_wf_and_no_new_halting_cpu(pre.cpu_op.view(), post.cpu_op.view(), cpu_id);
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     own_cpu_step_exit_implies_halting_invariants(pre, post, cpu_id, for_halt);
 }

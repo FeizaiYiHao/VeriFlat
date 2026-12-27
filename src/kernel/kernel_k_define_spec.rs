@@ -233,9 +233,9 @@ impl KernelK{
         &&& cpu_structure_cache_wf(self.cpu_tlb, self.pt_mp, self.pt_lower.view(), self.cpu_arr, self.pcid_needflush)
         // Pending user stores and DMA requests are still translated by a cached translation
         &&& store_buffers_empty_in_step_or_off(self.cpu_op.view())
-        // Each cpu's interrupt flag and halt state agree with its running state
+        // Each cpu's interrupt flag, halt state and halt decision agree with its running state
         &&& cpu_interrupt_state_wf(self.cpu_op.view())
-        // A cpu that has work is not halted, or has a vector pending
+        // A cpu that has work is not halting (halted, or decided to halt), or has a vector pending
         &&& own_shard_empty_while_halting(self.cpu_op.view(), self.cpu_arr, self.sched_mp)
         &&& offline_requests_clear_while_halting(self.cpu_op.view(), self.cpu_offline_mp)
         &&& pending_stores_covered_by_tlb(self.cpu_op.view(), self.cpu_hw_cr3_pcid, self.cpu_tlb)

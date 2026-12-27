@@ -797,6 +797,7 @@ verus! {
     /// The wake-up of the peer's last cpu `wake_cpu_id` in the Release phase, when it is another cpu (`ipi_wake_for_work`).
     /// Afterwards `wake_cpu_id` is not an Idle cpu halting with no vector pending: it received the vector, or it does not
     /// exist and stays Off.
+    #[inline(always)]
     fn ipc_cpu_wake_peer_cpu(krnl: &mut KernelK, Tracked(lctx): Tracked<&LocalContext>, cpu_id: CpuId, wake_cpu_id: CpuId)
         requires
             index_valid(NUM_CPUS, wake_cpu_id),
