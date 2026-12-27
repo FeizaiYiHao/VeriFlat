@@ -3,22 +3,22 @@
 This document lists what the verification of VeriFlat does not check. A verified result holds only if every item below
 behaves as stated. It covers the trusted items inside the verified sources (`src/`), the assumptions on the boot glue,
 the hardware and the environment, the unverified components, and the hypotheses of the theorems on branch `proofs`. The
-items, the counts of §1 and the line numbers of §9 are those of the commit of branch `interrupt-model` that carries this
-text, the code it describes (column `main` of §1; on `proofs` the kernel's trusted items are the same and the theorem
-crates add none); the counts exclude comments. The fixes that landed in c6d56db24 changed trusted contracts (§3.2, §3.6)
-and the trap layer (§6.3), not the set of trusted items. The idle-loop fix of 44f7db668 removed one trusted item,
-`halt_until_ipi` (an `external_body` function and its platform hook `veriflat_halt_until_ipi`): no verified code halts,
-and the trap layer alone decides to halt (§6.2). The interrupt model (branch `interrupt-model`, not yet approved) adds
-five trusted items and the uninterpreted `cpu_present` (§3.6), the platform hook `veriflat_enable_interrupts_and_halt`,
-five environment events (§5), and the hardware facts, glue duties and platform assumptions of §6.7. It changes the
-contracts of ten existing trusted items, each of which now states what it does to the interrupt state and the halt
-decisions (§3.6): `CpuLockedArray::wlock_own_cpu_enter_step` and `exit_step_wunlock_own_cpu`, `CpuOpArray::enter_step`,
-`exit_step`, `ipi_running_to_idle` and `mark_idle_after_wake`, `ipi_wake`, `ipi_remote_running_to_idle_raw`,
-`flush_remote_pcid` and `flush_remote_va_range`; `ipi_wake` and `mark_idle_after_wake` also require the target present,
-and the step entry ensures the own cpu present. It changes the boot contract too (§4): every cpu's interrupt flag clear,
-no cpu halted, no halt decided, and `cpu_present(0)`. The trap layer still alone decides to halt, through the trusted
-`halt_until_interrupt`, and only right after a verified step that found no work and decided the halt (§6.2). A changed
-contract or a new trusted item needs the owner's approval
+items, the counts of §1 and the line numbers of §9 were collected from the code of `interrupt-model` 76a6113df (column
+`main` of §1) and `interrupt-model-proofs` a456f9ecc (column `proofs`: the kernel's trusted items are the same and the
+theorem crates add none); the counts exclude comments. The fixes that landed in c6d56db24 changed trusted contracts
+(§3.2, §3.6) and the trap layer (§6.3), not the set of trusted items. The idle-loop fix of 44f7db668 removed one trusted
+item, `halt_until_ipi` (an `external_body` function and its platform hook `veriflat_halt_until_ipi`): no verified code
+halts, and the trap layer alone decides to halt (§6.2). The interrupt model (branch `interrupt-model`, not yet approved)
+adds five trusted items and the uninterpreted `cpu_present` (§3.6), the platform hook
+`veriflat_enable_interrupts_and_halt`, five environment events (§5), and the hardware facts, glue duties and platform
+assumptions of §6.7. It changes the contracts of ten existing trusted items, each of which now states what it does to
+the interrupt state and the halt decisions (§3.6): `CpuLockedArray::wlock_own_cpu_enter_step` and
+`exit_step_wunlock_own_cpu`, `CpuOpArray::enter_step`, `exit_step`, `ipi_running_to_idle` and `mark_idle_after_wake`,
+`ipi_wake`, `ipi_remote_running_to_idle_raw`, `flush_remote_pcid` and `flush_remote_va_range`; `ipi_wake` and
+`mark_idle_after_wake` also require the target present, and the step entry ensures the own cpu present. It changes the
+boot contract too (§4): every cpu's interrupt flag clear, no cpu halted, no halt decided, and `cpu_present(0)`. The trap
+layer still alone decides to halt, through the trusted `halt_until_interrupt`, and only right after a verified step that
+found no work and decided the halt (§6.2). A changed contract or a new trusted item needs the owner's approval
 ([style-and-discipline.md](.codex/skills/veriflat-proof/references/style-and-discipline.md), "Proof discipline").
 
 ## 1. Counts
