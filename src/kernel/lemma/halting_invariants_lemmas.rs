@@ -121,16 +121,107 @@ pub proof fn cpu_op_unchanged_implies_halting_cpus_were_halting_in_same_op(pre: 
     ensures halting_cpus_were_halting_in_same_op(pre, post),
 {}
 
-/// With only the halt of cpu `cpu_id` ended (a remote flush's NMI), no cpu is newly halting.
-pub proof fn halt_ended_implies_halting_cpus_were_halting_in_same_op(pre: CpuOpArray, post: CpuOpArray, cpu_id: CpuId)
+/// Only cpu `cpu_id`'s interrupt state changes, to `state`; the running states and the halt decisions stay. The
+/// interrupt-state invariant holds afterwards when `state` meets its clauses for that cpu, and no cpu is newly halting with
+/// no vector pending when that cpu is not. Stated over the cpu operation states alone, so that an event or a remote flush
+/// proves both facts in a small context.
+pub proof fn one_cpu_interrupt_state_changed_implies_cpu_op_facts(pre: CpuOpArray, post: CpuOpArray, cpu_id: CpuId, state: CpuInterruptState)
     requires
+        cpu_interrupt_state_wf(pre),
         index_valid(NUM_CPUS, cpu_id),
-        pre.interrupts().len() == NUM_CPUS,
         post.view() == pre.view(),
         post.halt_decided() == pre.halt_decided(),
-        post.interrupts() == pre.interrupts().update(cpu_id as int, CpuInterruptState { halted: false, ..pre.interrupts()[cpu_id as int] }),
-    ensures halting_cpus_were_halting_in_same_op(pre, post),
-{}
+        post.interrupts() == pre.interrupts().update(cpu_id as int, state),
+        pre.view()[cpu_id as int] is InStep ==> !state.interrupt_flag && !pre.halt_decided()[cpu_id as int],
+        (pre.view()[cpu_id as int] is User || pre.view()[cpu_id as int] is Trap) ==> state.interrupt_flag && !pre.halt_decided()[cpu_id as int],
+        pre.halt_decided()[cpu_id as int] ==> !state.interrupt_flag && !state.halted,
+        state.halted ==> state.interrupt_flag && (pre.view()[cpu_id as int] is Idle || pre.view()[cpu_id as int] is Off),
+        (state.halted || pre.halt_decided()[cpu_id as int]) && state.pending.is_empty() ==> cpu_halting_with_no_vector_pending(pre, cpu_id),
+    ensures
+        cpu_interrupt_state_wf(post),
+        halting_cpus_were_halting_in_same_op(pre, post),
+{
+    cpu_interrupt_state_wf_at(pre, cpu_id);
+    assert(post.interrupts()[cpu_id as int] == state);
+    assert(cpu_interrupt_state_wf(post)) by {
+        reveal(cpu_interrupt_state_wf);
+        assert forall|c: CpuId| #![trigger post.interrupts()[c as int]] index_valid(NUM_CPUS, c) implies {
+            let op = post.view()[c as int];
+            &&& op is InStep ==> !post.interrupts()[c as int].interrupt_flag && !post.halt_decided()[c as int]
+            &&& (op is User || op is Trap) ==> post.interrupts()[c as int].interrupt_flag && !post.halt_decided()[c as int]
+            &&& post.halt_decided()[c as int] ==> !post.interrupts()[c as int].interrupt_flag && !post.interrupts()[c as int].halted
+            &&& post.interrupts()[c as int].halted ==> post.interrupts()[c as int].interrupt_flag && (op is Idle || op is Off)
+        } by {
+            if c != cpu_id {
+                assert(post.interrupts()[c as int] == pre.interrupts()[c as int]);
+                cpu_interrupt_state_wf_at(pre, c);
+            }
+        };
+    };
+    assert forall|c: CpuId| #![trigger post.interrupts()[c as int]] index_valid(NUM_CPUS, c) && cpu_halting_with_no_vector_pending(post, c) implies
+        cpu_halting_with_no_vector_pending(pre, c) && post.view()[c as int] == pre.view()[c as int] by {
+        if c != cpu_id {
+            assert(post.interrupts()[c as int] == pre.interrupts()[c as int]);
+        }
+    };
+}
+
+/// Every cpu but `cpu_id` keeps its running state, interrupt state and halt decision. The interrupt-state invariant holds
+/// afterwards when cpu `cpu_id` meets its clauses, and no cpu is newly halting with no vector pending when `cpu_id` is not.
+/// Stated over the cpu operation states alone, so that a step's closure proves both facts in a small context.
+pub proof fn other_cpus_unchanged_implies_cpu_op_facts(pre: CpuOpArray, post: CpuOpArray, cpu_id: CpuId)
+    requires
+        cpu_interrupt_state_wf(pre),
+        index_valid(NUM_CPUS, cpu_id),
+        post.interrupts().len() == NUM_CPUS,
+        post.halt_decided().len() == NUM_CPUS,
+        forall|c: CpuId| #![trigger post.interrupts()[c as int]] index_valid(NUM_CPUS, c) && c != cpu_id ==> {
+            &&& post.view()[c as int] == pre.view()[c as int]
+            &&& post.interrupts()[c as int] == pre.interrupts()[c as int]
+            &&& post.halt_decided()[c as int] == pre.halt_decided()[c as int]
+        },
+        post.view()[cpu_id as int] is InStep ==> !post.interrupts()[cpu_id as int].interrupt_flag && !post.halt_decided()[cpu_id as int],
+        (post.view()[cpu_id as int] is User || post.view()[cpu_id as int] is Trap) ==> post.interrupts()[cpu_id as int].interrupt_flag && !post.halt_decided()[cpu_id as int],
+        post.halt_decided()[cpu_id as int] ==> !post.interrupts()[cpu_id as int].interrupt_flag && !post.interrupts()[cpu_id as int].halted,
+        post.interrupts()[cpu_id as int].halted ==> post.interrupts()[cpu_id as int].interrupt_flag && (post.view()[cpu_id as int] is Idle || post.view()[cpu_id as int] is Off),
+    ensures
+        cpu_interrupt_state_wf(post),
+        (cpu_halting_with_no_vector_pending(post, cpu_id) ==> cpu_halting_with_no_vector_pending(pre, cpu_id) && post.view()[cpu_id as int] == pre.view()[cpu_id as int])
+            ==> halting_cpus_were_halting_in_same_op(pre, post),
+{
+    assert(cpu_interrupt_state_wf(post)) by {
+        reveal(cpu_interrupt_state_wf);
+        assert forall|c: CpuId| #![trigger post.interrupts()[c as int]] index_valid(NUM_CPUS, c) implies {
+            let op = post.view()[c as int];
+            &&& op is InStep ==> !post.interrupts()[c as int].interrupt_flag && !post.halt_decided()[c as int]
+            &&& (op is User || op is Trap) ==> post.interrupts()[c as int].interrupt_flag && !post.halt_decided()[c as int]
+            &&& post.halt_decided()[c as int] ==> !post.interrupts()[c as int].interrupt_flag && !post.interrupts()[c as int].halted
+            &&& post.interrupts()[c as int].halted ==> post.interrupts()[c as int].interrupt_flag && (op is Idle || op is Off)
+        } by {
+            if c != cpu_id {
+                cpu_interrupt_state_wf_at(pre, c);
+            }
+        };
+    };
+    if cpu_halting_with_no_vector_pending(post, cpu_id) ==> cpu_halting_with_no_vector_pending(pre, cpu_id) && post.view()[cpu_id as int] == pre.view()[cpu_id as int] {
+        assert forall|c: CpuId| #![trigger post.interrupts()[c as int]] index_valid(NUM_CPUS, c) && cpu_halting_with_no_vector_pending(post, c) implies
+            cpu_halting_with_no_vector_pending(pre, c) && post.view()[c as int] == pre.view()[c as int] by {};
+    }
+}
+
+/// Neither the running states nor the interrupt states nor the halt decisions change: both facts carry over.
+pub proof fn interrupt_states_unchanged_implies_cpu_op_facts(pre: CpuOpArray, post: CpuOpArray)
+    requires
+        cpu_interrupt_state_wf(pre),
+        post.view() == pre.view(),
+        post.interrupts() == pre.interrupts(),
+        post.halt_decided() == pre.halt_decided(),
+    ensures
+        cpu_interrupt_state_wf(post),
+        halting_cpus_were_halting_in_same_op(pre, post),
+{
+    reveal(cpu_interrupt_state_wf);
+}
 
 /// The halting invariants after the own cpu `cpu_id` leaves its kernel step (`wunlock_own_cpu_eof`). Without a halt decision
 /// it is not halting: it is not halted (it was inside the step) and decided nothing. With one (`for_halt`) it is halting:

@@ -88,8 +88,15 @@ pub(super) proof fn cpu_online_child_eof(pre: KernelK, post: KernelK, cpu_set_pt
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
-    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
+    cpu_interrupt_state_wf_at(pre.cpu_op.view(), target_cpu_id);
+    assert forall|c: CpuId| #![trigger post.cpu_op.view().interrupts()[c as int]] index_valid(NUM_CPUS, c) && c != target_cpu_id implies {
+        &&& post.cpu_op.view().view()[c as int] == pre.cpu_op.view().view()[c as int]
+        &&& post.cpu_op.view().interrupts()[c as int] == pre.cpu_op.view().interrupts()[c as int]
+        &&& post.cpu_op.view().halt_decided()[c as int] == pre.cpu_op.view().halt_decided()[c as int]
+    } by {}
+    assert(post.cpu_op.view().interrupts()[target_cpu_id as int].pending.contains(InterruptVector::Wake));
+    other_cpus_unchanged_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), target_cpu_id);
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
-    assert(own_shard_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(cpu_online_child_eof_transition_framing); cpu_interrupt_state_wf_at(pre.cpu_op.view(), target_cpu_id); assert(post.cpu_op.view().interrupts()[target_cpu_id as int].pending.contains(InterruptVector::Wake)); assert(halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view())); no_new_work_for_halting_cpus_implies_halting_invariants_preserved(pre, post); };
+    assert(own_shard_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(cpu_online_child_eof_transition_framing); no_new_work_for_halting_cpus_implies_halting_invariants_preserved(pre, post); };
 }
 }

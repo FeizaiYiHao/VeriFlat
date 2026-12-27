@@ -50,9 +50,9 @@ pub(super) proof fn flush_remote_pcid_and_clear_eof(pre: KernelK, post: KernelK,
         reveal(cpu_structure_cache_wf); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
     };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
-    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
-    cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id); halt_ended_implies_halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view(), cpu_id);
+    cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
+    one_cpu_interrupt_state_changed_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), cpu_id, CpuInterruptState { halted: false, ..pre.cpu_op.view().interrupts()[cpu_id as int] });
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
@@ -240,9 +240,9 @@ pub(super) proof fn flush_remote_va_range_and_restore_needflush_eof(pre: KernelK
         reveal(cpu_structure_cache_wf); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
     };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
-    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
-    cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id); halt_ended_implies_halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view(), cpu_id);
+    cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
+    one_cpu_interrupt_state_changed_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), cpu_id, CpuInterruptState { halted: false, ..pre.cpu_op.view().interrupts()[cpu_id as int] });
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
