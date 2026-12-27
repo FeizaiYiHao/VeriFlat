@@ -105,7 +105,7 @@ pub ghost enum InterruptVector {
 /// return, or to the `sti` on the idle stack); or inside an excursion that writes no model state and is no event: a round
 /// of the own-cpu lock that loses (its `cli`, then `sti`), a ring-3 `int3` (its gate to the `iretq` of `restore_frame`), an
 /// NMI, a machine check (fatal), and the trap layer's console output, which restores the flag. A cpu that has stopped for
-/// good (`exit_qemu`) is outside these statements (TrustedBase §6.2).
+/// good (`exit_qemu`, or a `reset_after=` reset that failed) is outside these statements (TrustedBase §6.2).
 pub ghost struct CpuInterruptState {
     pub pending: Set<InterruptVector>,
     pub interrupt_flag: bool,
