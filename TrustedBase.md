@@ -3,8 +3,8 @@
 This document lists what the verification of VeriFlat does not check. A verified result holds only if every item below
 behaves as stated. It covers the trusted items inside the verified sources (`src/`), the assumptions on the boot glue,
 the hardware and the environment, the unverified components, and the hypotheses of the theorems on branch `proofs`. The
-items, the counts of §1 and the line numbers of §9 were collected from the code of `interrupt-model` cf014c015 (column
-`main` of §1) and `interrupt-model-proofs` d54081611 (column `proofs`: the kernel's trusted items are the same and the
+items, the counts of §1 and the line numbers of §9 were collected from the code of `interrupt-model` 20c96841a (column
+`main` of §1) and `interrupt-model-proofs` a7b7ea5cc (column `proofs`: the kernel's trusted items are the same and the
 theorem crates add none); the counts exclude comments. The fixes that landed in c6d56db24 changed trusted contracts
 (§3.2, §3.6) and the trap layer (§6.3), not the set of trusted items. The idle-loop fix of 44f7db668 removed one trusted
 item, `halt_until_ipi` (an `external_body` function and its platform hook `veriflat_halt_until_ipi`): no verified code
@@ -638,7 +638,7 @@ thread next enters the kernel through a path that schedules (the wake-up handler
 |---|---|---|---|
 | Loader | `boot/aloader/` (with `crt0.asm`, `multiboot2_header.asm`, `linker.ld`) | 3,484 | multiboot loader: memory map, PCI scan and BAR report, DMAR scope check, kernel and dom0 ELF load, initial page tables |
 | ELF parser | `boot/aelf/` | 607 | ELF loading for the loader |
-| Kernel glue | `boot/kernel/` (with `ap_start.asm`) | 7,071 | boot, cpu bring-up, GDT/IDT/TSS, LAPIC/IOAPIC, timer, trap and syscall entry, idle loop, platform hooks, IOMMU driver, debug syscalls |
+| Kernel glue | `boot/kernel/` (with `ap_start.asm`) | 7,081 | boot, cpu bring-up, GDT/IDT/TSS, LAPIC/IOAPIC, timer, trap and syscall entry, idle loop, platform hooks, IOMMU driver, debug syscalls |
 | Support crates | `boot/astd/`, `boot/vsys/`, `boot/ns16550a/`, `boot/kernel-logger/` | 619, 863, 365, 105 | library code, the syscall ABI of user programs, serial driver, logger |
 | dom0 | `boot/dom0/` | 4,763 | the root process of the root container, in user mode: a hello line, one self-test per syscall, and the FP, segment-selector, zombie, kill stress and halt-wake tests |
 | Boot scripts | `boot/run.sh`, `boot/run-all.sh`, `boot/tools/` | | QEMU boot of one or every boot variant, the guest-log check and the image checks of §2 |
