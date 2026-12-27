@@ -516,9 +516,9 @@ the wake-up of a halted cpu without the timer (feature `no-timer`) rests also on
 |---|---|---|---|
 | Loader | `boot/aloader/` (with `crt0.asm`, `multiboot2_header.asm`, `linker.ld`) | 3,484 | multiboot loader: memory map, PCI scan and BAR report, DMAR scope check, kernel and dom0 ELF load, initial page tables |
 | ELF parser | `boot/aelf/` | 607 | ELF loading for the loader |
-| Kernel glue | `boot/kernel/` (with `ap_start.asm`) | 6,646 | boot, cpu bring-up, GDT/IDT/TSS, LAPIC/IOAPIC, timer, trap and syscall entry, idle loop, platform hooks, IOMMU driver, debug syscalls |
+| Kernel glue | `boot/kernel/` (with `ap_start.asm`) | 7,021 | boot, cpu bring-up, GDT/IDT/TSS, LAPIC/IOAPIC, timer, trap and syscall entry, idle loop, platform hooks, IOMMU driver, debug syscalls |
 | Support crates | `boot/astd/`, `boot/vsys/`, `boot/ns16550a/`, `boot/kernel-logger/` | 619, 863, 365, 105 | library code, the syscall ABI of user programs, serial driver, logger |
-| dom0 | `boot/dom0/` | 4,725 | the root process of the root container, in user mode: a hello line, one self-test per syscall, and the FP, segment-selector, zombie and kill stress tests |
+| dom0 | `boot/dom0/` | 4,761 | the root process of the root container, in user mode: a hello line, one self-test per syscall, and the FP, segment-selector, zombie, kill stress and halt-wake tests |
 | Boot scripts | `boot/run.sh`, `boot/run-all.sh`, `boot/tools/` | | QEMU boot of one or every boot variant, the guest-log check and the image checks of §2 |
 
 Line counts are of every tracked file in the directory (`git ls-files <dir> | xargs cat | wc -l`), comments and

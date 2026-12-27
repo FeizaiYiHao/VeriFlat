@@ -5,9 +5,8 @@
 #
 # Usage: boot/run.sh [extra qemu args...]
 # NO_TIMER=1 builds the kernel with feature `no-timer` (no scheduling tick). dom0's self-test skips its orphan_pull and
-# kill_stress checks without ticks, but an idle, halted cpu then wakes only at some other interrupt and an offline request
-# sends no IPI, so its waits for such a cpu to go Off time out: the self-test fails in this build (README.md, Known
-# limitations).
+# kill_stress checks without ticks; an idle, halted cpu then wakes only at an interrupt, and the wake-up IPI of an offline
+# request is one, so the self-test passes in this build.
 # NMI_STORM=1 (test only) builds the kernel and dom0 with feature `nmi-storm`: every wake-up IPI is followed, after a random
 # delay, by a flush NMI to its target, and dom0's `halt_wake` check runs 10000 online/offline cycles instead of 20; with
 # NO_TIMER=1 a wake-up lost at a halt hangs the boot (boot/run-all.sh variant `nmi-storm`).
@@ -39,7 +38,8 @@
 # fails; 124 when the boot runs longer than BOOT_TIMEOUT seconds (default 900); 6 when QEMU exited with 1 but the log check failed.
 # BOOT_LOG=path keeps the guest log there; otherwise it goes to a temporary file, kept (and named) only when the boot fails.
 # boot/run-all.sh boots every variant (SMP 4 twice, SMP 16, the high BAR, fp_save=xsaveopt, a CPU without xsavec, one without
-# pdpe1gb, and the known-failing no-timer kernel) and checks that each variant took effect.
+# pdpe1gb, the no-timer kernel, and the no-timer kernel under the NMI storm of NMI_STORM=1) and checks that each variant took
+# effect.
 set -euo pipefail
 cd "$(dirname "$0")"
 
