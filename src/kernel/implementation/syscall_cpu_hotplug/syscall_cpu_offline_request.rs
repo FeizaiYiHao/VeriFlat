@@ -105,13 +105,19 @@ pub fn syscall_cpu_offline_request(krnl: &mut KernelK, Tracked(lctx): Tracked<&m
         }
         return result;
     }
-    // The target may be halted: the wake-up vector, sent before the request bit turns on and while this cpu holds the
-    // request cell, makes it run its offline check, which waits for the cell.
+    // The target may be halted. The section's last acquisition is behind it, so it ends the Acquire phase; the wake-up IPI,
+    // sent while this cpu holds the request cell, before the request bit turns on, makes the target run its offline check,
+    // which waits for the cell.
+    proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, lctx); }
     if target_cpu_id != cpu_id {
         let ghost pre_send = *krnl;
-        ipi_wake_under_work_lock(target_cpu_id, Ghost(KernelObjId::CpuOfflineFlag(flags_ptr, target_cpu_id)), Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
-        proof { ipi_wake_under_work_lock_implies_inv_preserved(pre_send, *krnl, target_cpu_id); }
+        ipi_wake_for_work(target_cpu_id, Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
+        proof {
+            cpu_op_wf_at(pre_send.cpu_op.view().view(), pre_send.cpu_arr, target_cpu_id);
+            ipi_wake_for_work_implies_inv_preserved(pre_send, *krnl, target_cpu_id);
+        }
     }
+    proof { cpu_interrupt_state_wf_at(krnl.cpu_op.view(), target_cpu_id); }
     let ghost request_pre = *krnl;
     krnl.cpu_offline_mp.set_flag(flags_ptr, target_cpu_id, true, Tracked(&*lctx), Tracked(&flag_lock_perm));
     proof {

@@ -186,12 +186,24 @@ proof fn kill_container_cpus_eof_memory_and_tlb(
         post.cpu_offline_mp.spec_index(flags_ptr).inv(),
         post.subsystems_inv(),
         post.process_management_inv(),
-        !cpu_halting(pre.cpu_op.view(), moved),
+        closed || !cpu_halting_with_no_vector_pending(pre.cpu_op.view(), moved),
+        pre.cpu_op.view().view()[moved as int] is Off || pre.cpu_op.view().view()[moved as int] is Idle,
     ensures post.inv(),
 {
     reveal(kill_container_cpus_eof_transition_framing);
     assert(post.memory_management_inv()) by { assert(cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr)) by { reveal(cpu_set_pages_wf); }; };
-    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(kill_container_cpus_eof_transition_framing); cpu_op_unchanged_implies_no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()); offline_table_changed_in_one_cell_implies_no_other_request_newly_set(pre.cpu_offline_mp, post.cpu_offline_mp, flags_ptr, moved); halting_invariants_preserved_local(pre, post, moved); };
+    assert(own_shard_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(kill_container_cpus_eof_transition_framing); cpu_op_unchanged_implies_halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()); offline_table_changed_in_one_cell_implies_no_other_request_newly_set(pre.cpu_offline_mp, post.cpu_offline_mp, flags_ptr, moved);
+        if closed {
+            cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, moved);
+            assert(no_offline_request_newly_set(pre.cpu_offline_mp, post.cpu_offline_mp, moved)) by {
+                assert forall|f: RwLockCpuOfflineFlagsPtr| #![trigger post.cpu_offline_mp.spec_index(f).flags.spec_index(moved)]
+                    post.cpu_offline_mp.dom().contains(f) && post.cpu_offline_mp.spec_index(f).flags.spec_index(moved).view().view().requested
+                    implies pre.cpu_offline_mp.dom().contains(f) && pre.cpu_offline_mp.spec_index(f).flags.spec_index(moved).view().view().requested by {
+                    assert(f != flags_ptr);
+                }
+            };
+        }
+        own_cpu_section_implies_halting_invariants_preserved(pre, post, moved); };
     assert(post.inv()) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match);
         reveal(cpu_tlb_wf); reveal(cpu_structure_cache_wf);
@@ -233,7 +245,8 @@ pub(crate) proof fn kill_container_cpus_eof(
         post.cpu_offline_mp.perms_wf(),
         post.cpu_offline_mp.spec_index(flags_ptr).inv(),
         !pre.cpu_arr.spec_index(moved).view().wlocked_by_thread(moved),
-        !cpu_halting(pre.cpu_op.view(), moved),
+        closed || !cpu_halting_with_no_vector_pending(pre.cpu_op.view(), moved),
+        pre.cpu_op.view().view()[moved as int] is Off || pre.cpu_op.view().view()[moved as int] is Idle,
     ensures post.inv(),
 {
     kill_container_cpus_eof_subsystems_inv(pre, post, source, target, source_set, target_set, flags_ptr, moved, depth, closed);

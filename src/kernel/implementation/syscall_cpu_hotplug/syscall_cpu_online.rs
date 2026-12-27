@@ -14,6 +14,8 @@ pub fn syscall_cpu_online(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalC
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
         old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Trap,
+        // The glue refuses a cpu id without a processor (`cpu::present_cpus`) before it calls this entry.
+        cpu_present(target_cpu_id),
         old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),

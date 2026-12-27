@@ -42,8 +42,7 @@ pub fn cpu_halt_check(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalConte
         final(steps).view() == old(steps).view(),
         kernel_k_to_kernel_u(*final(krnl)) == kernel_k_to_kernel_u(*old(krnl)),
         (ret is Refused) == old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
-        ret is Halt ==> final(krnl).cpu_op.view().view()[cpu_id as int] is Idle && !final(krnl).cpu_op.view().interrupts()[cpu_id as int].interrupts_on
-            && !final(krnl).cpu_op.view().interrupts()[cpu_id as int].halted,
+        ret is Halt ==> final(krnl).cpu_op.view().view()[cpu_id as int] is Idle && final(krnl).cpu_op.view().halt_decided()[cpu_id as int],
         forall|any_cpu_id: CpuId| #![trigger final(krnl).cpu_arr.spec_index(any_cpu_id)]
             index_valid(NUM_CPUS, any_cpu_id) ==> final(krnl).cpu_arr.spec_index(any_cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(any_cpu_id).view().view().view(),
 {

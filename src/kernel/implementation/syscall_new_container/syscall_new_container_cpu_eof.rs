@@ -64,7 +64,7 @@ pub(super) proof fn new_container_cpu_transfer_eof(pre: KernelK, post: KernelK, 
         assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); };
         assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { reveal(thread_cpu_wf); };
     };
-    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(new_container_cpu_transfer_eof_transition_framing); cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, transfer_cpu_id); cpu_op_unchanged_implies_no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()); halting_invariants_preserved(pre, post); };
+    assert(own_shard_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(new_container_cpu_transfer_eof_transition_framing); cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, transfer_cpu_id); cpu_op_unchanged_implies_halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()); no_new_work_for_halting_cpus_implies_halting_invariants_preserved(pre, post); };
     assert(post.inv()) by { reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_tlb_wf); reveal(cpu_structure_cache_wf); };
 }
 }

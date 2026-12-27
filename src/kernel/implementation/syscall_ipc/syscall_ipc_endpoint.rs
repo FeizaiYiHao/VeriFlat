@@ -426,7 +426,7 @@ pub(super) fn ipc_finish_endpoint_transit(
 ) -> (ret: RetValueType)
     requires
         old(krnl).inv(),
-        !cpu_halting(old(krnl).cpu_op.view(), wake_cpu_id),
+        !(old(krnl).cpu_op.view().view()[wake_cpu_id as int] is Idle && cpu_halting_with_no_vector_pending(old(krnl).cpu_op.view(), wake_cpu_id)),
         receiver_thrd_ptr == current_thrd_ptr || receiver_thrd_ptr == peer_thrd_ptr,
         edp_idx_valid(source_edp_idx),
         old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread() is Write,
@@ -482,7 +482,7 @@ pub(super) fn ipc_finish_endpoint_transit(
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
-        old(lctx).lock_phase() is Acquire,
+        old(lctx).lock_phase() is Release,
         old(steps).snapshot_k().thrd_mp.dom().contains(peer_thrd_ptr),
         old(steps).snapshot_k().thrd_mp.spec_index(peer_thrd_ptr).view().state is IPC_TRANSIT,
         old(steps).snapshot_k().thrd_mp.spec_index(peer_thrd_ptr).view().state->IPC_TRANSIT_partner == current_thrd_ptr,
@@ -594,7 +594,6 @@ pub(super) fn ipc_finish_endpoint_transit(
     scheduler_map_enqueue_scheduled_thread(&mut krnl.sched_mp, peer_sched_ptr, wake_cpu_id, peer_thrd_ptr, scheduler_node_addr, scheduler_node_perm, Tracked(&*lctx), Tracked(&peer_scheduler_lock_perm));
 
     proof {
-        lctx.enter_kernel_view_release();
         lctx.update_lock_id(KernelObjId::Thread(peer_thrd_ptr), old_peer_thread_lock_id, krnl.thrd_mp.lock_id_by_key(peer_thrd_ptr));
         assert(ipc_finish_transit_eof_transition_framing(*old(krnl), *krnl, current_thrd_ptr, peer_thrd_ptr, peer_sched_ptr, wake_cpu_id, result)) by { reveal(ipc_finish_transit_eof_transition_framing); };
         ipc_finish_transit_eof(*old(krnl), *krnl, current_thrd_ptr, peer_thrd_ptr, peer_sched_ptr, wake_cpu_id, result);

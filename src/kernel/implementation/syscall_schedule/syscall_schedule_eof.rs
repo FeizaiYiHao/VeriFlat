@@ -445,6 +445,6 @@ pub(super) proof fn scheduler_context_switch_eof(pre: KernelK, post: KernelK, cp
         reveal(pending_stores_covered_by_tlb); store_buffers_empty_in_step_or_off_at(pre.cpu_op.view(), cpu_id);
     };
     assert(post.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().len() <= pre.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().len());
-    halting_invariants_preserved_changed_shard(pre, post, sched_ptr, cpu_id);
+    one_shard_grows_only_for_cpu_not_halting_implies_halting_invariants_preserved(pre, post, sched_ptr, cpu_id);
 }
 }

@@ -16,8 +16,8 @@ verus! {
 impl CpuTLB {
     /// The remote cpu may refill the TLB and paging-structure cache of `(cpu_id, pcid)` at once with what it may cache in `k`,
     /// the kernel state whose TLB this is. The remote cpu takes the flush in its NMI handler, which drains its store buffer.
-    /// The NMI is raised and taken within this call, so it leaves the target's interrupt state as it was; an NMI that ends
-    /// the target's `hlt` is recorded when the target next enters a kernel step (`CpuOpArray::enter_step`).
+    /// The NMI is raised and taken within this call, so when it returns the target is not halted (the NMI ended a `hlt`, or
+    /// its handler skipped the `hlt` of an `sti; hlt` it interrupted); the rest of the target's interrupt state is as it was.
     // TCB: the remote INVPCID single-context flush, run in the target cpu's NMI handler.
     #[verifier::external_body]
     pub fn flush_remote_pcid(&mut self, cpu_id: CpuId, pcid: Pcid, Ghost(k): Ghost<KernelK>, Tracked(cpu_op): Tracked<&mut CpuOpArray>, Tracked(lctx): Tracked<&LocalContext>)
@@ -40,7 +40,8 @@ impl CpuTLB {
                     ==> final(self).spec_index((c, p)) == old(self).spec_index((c, p)) && final(self).structure_cache((c, p)) == old(self).structure_cache((c, p)),
             final(cpu_op).view() == old(cpu_op).view(),
             final(cpu_op).store_buffers() == old(cpu_op).store_buffers().insert(cpu_id, Set::<PendingStore>::empty()),
-            final(cpu_op).interrupts() == old(cpu_op).interrupts(),
+            final(cpu_op).interrupts() == old(cpu_op).interrupts().update(cpu_id as int, CpuInterruptState { halted: false, ..old(cpu_op).interrupts()[cpu_id as int] }),
+            final(cpu_op).halt_decided() == old(cpu_op).halt_decided(),
     {
         unsafe { veriflat_remote_flush_pcid(cpu_id, pcid); }
         self.cpu_tlbs = Ghost(self.cpu_tlbs.view().insert((cpu_id, pcid), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }));
@@ -85,7 +86,7 @@ impl CpuTLB {
     }
 
     /// The remote form of `flush_local_va_range`: cpu `cpu_id` runs the invalidations in its NMI handler, which drains its
-    /// store buffer.
+    /// store buffer; as for `flush_remote_pcid`, the target is not halted when this call returns.
     // TCB: the remote INVPCID individual-address invalidations, run in the target cpu's NMI handler.
     #[verifier::external_body]
     pub fn flush_remote_va_range(&mut self, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool, Ghost(k): Ghost<KernelK>, Tracked(cpu_op): Tracked<&mut CpuOpArray>,
@@ -112,7 +113,8 @@ impl CpuTLB {
                     ==> final(self).spec_index((c, p)) == old(self).spec_index((c, p)) && final(self).structure_cache((c, p)) == old(self).structure_cache((c, p)),
             final(cpu_op).view() == old(cpu_op).view(),
             final(cpu_op).store_buffers() == old(cpu_op).store_buffers().insert(cpu_id, Set::<PendingStore>::empty()),
-            final(cpu_op).interrupts() == old(cpu_op).interrupts(),
+            final(cpu_op).interrupts() == old(cpu_op).interrupts().update(cpu_id as int, CpuInterruptState { halted: false, ..old(cpu_op).interrupts()[cpu_id as int] }),
+            final(cpu_op).halt_decided() == old(cpu_op).halt_decided(),
     {
         unsafe { veriflat_remote_flush_va_range(cpu_id, pcid, start_va, len, stride_2m); }
         let ghost old_tlb = self.cpu_tlbs.view().index((cpu_id, pcid));

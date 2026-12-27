@@ -17,6 +17,7 @@ pub(super) fn cpu_online_child_locked(
     requires
         index_valid(NUM_CPUS, cpu_id),
         index_valid(NUM_CPUS, target_cpu_id),
+        cpu_present(target_cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
         old(steps).snapshot_k() == *old(krnl),

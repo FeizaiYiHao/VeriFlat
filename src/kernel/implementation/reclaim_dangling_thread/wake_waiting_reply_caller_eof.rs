@@ -189,6 +189,6 @@ pub(super) proof fn wake_waiting_reply_caller_eof(
     };
     wake_waiting_reply_caller_eof_memory_management_inv(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result);
     wake_waiting_reply_caller_eof_process_management_inv(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result);
-    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(wake_waiting_reply_caller_eof_transition_framing); halting_invariants_preserved_changed_shard(pre, post, sched_ptr, cpu_id); };
+    assert(own_shard_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(wake_waiting_reply_caller_eof_transition_framing); one_shard_grows_only_for_cpu_not_halting_implies_halting_invariants_preserved(pre, post, sched_ptr, cpu_id); };
 }
 } // verus!

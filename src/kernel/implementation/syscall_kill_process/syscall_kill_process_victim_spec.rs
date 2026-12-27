@@ -163,6 +163,7 @@ pub(crate) open spec fn kill_cpu_to_idle_eof_transition_framing(pre: KernelK, po
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(remote_cpu_id as int, CpuOpState::Idle)
     &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers().insert(remote_cpu_id, Set::<PendingStore>::empty())
     &&& post.cpu_op.view().interrupts() == pre.cpu_op.view().interrupts()
+    &&& post.cpu_op.view().halt_decided() == pre.cpu_op.view().halt_decided()
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().remove(remote_cpu_id)
     &&& post.thrd_mp.unchanged_except(&pre.thrd_mp, victim_ptr)
     &&& after_victim.is_init() == victim.is_init()
