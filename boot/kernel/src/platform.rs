@@ -1,6 +1,6 @@
 //! Platform hooks the verified kernel declares as `extern "C"` (the IOTLB hook is in `iommu`).
 
-use core::arch::asm;
+use core::arch::{asm, naked_asm};
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use veriflat_monolith::Registers;
@@ -229,8 +229,13 @@ pub fn acknowledge_running_to_idle() {
 }
 
 /// NMI handler: serves every pending flush request for this CPU. Runs with either GS base loaded
-/// (see `wrap_nmi`), so it uses `cpu_id_without_gs`. Must not log or lock.
-pub fn handle_nmi(_regs: &mut Registers) {
+/// (see `wrap_nmi`), so it uses `cpu_id_without_gs`. Must not log or lock. Its one write to the interrupted frame: an NMI
+/// that interrupted ring 0 at the `hlt` of `veriflat_sti_hlt`, which it can only have done between that `sti` and that
+/// `hlt`, moves the saved `rip` past the `hlt` (one byte), so that the function returns instead of halting (see there).
+pub fn handle_nmi(regs: &mut Registers) {
+    if regs.cs & 3 == 0 && regs.rip == &raw const veriflat_sti_hlt_hlt as u64 {
+        regs.rip += 1;
+    }
     let me = cpu::cpu_id_without_gs();
     let served = &NMI_FLUSHES[me];
     for slot in FLUSH_REQUESTS[me].iter() {
@@ -263,14 +268,33 @@ pub extern "C" fn veriflat_send_ipi(target: usize) {
     }
 }
 
+unsafe extern "C" {
+    /// The `hlt` of [`veriflat_sti_hlt`].
+    static veriflat_sti_hlt_hlt: u8;
+}
+
 /// `sti; hlt`: enables interrupts and halts as one event (an interrupt pending at the `sti` is held for one instruction and
 /// ends the `hlt` at once). The trusted `halt_until_interrupt` of the verified kernel (`src/cpu/cpu_ipi.rs`), whose model
 /// effect is the environment event `kernel_k_sti_hlt`, is its only caller: the trap layer calls that right after a kernel
 /// step that left interrupts off (`cpu_halt_prepare` answered Ready, or `cpu_online_resume` answered StillOff), so every
-/// interrupt raised since that step is still pending here. Returns after the interrupt that ends the halt.
+/// interrupt raised since that step is still pending here. Returns after the event that ends the halt.
+///
+/// The STI shadow holds maskable interrupts back for one instruction, but a processor need not hold NMIs back there (Intel
+/// SDM 3A §6.8.1: they "may" be inhibited). An NMI delivered between the `sti` and the `hlt` ends the shadow, so an interrupt
+/// pending then would be taken before the `hlt`, which would then halt with that interrupt consumed: a lost wake-up.
+/// `handle_nmi` therefore moves a ring-0 `rip` at `veriflat_sti_hlt_hlt` past the `hlt`: the function returns without
+/// halting, and an interrupt pending then is taken at the `ret`. Naked, so that the `hlt` directly follows the `sti`.
+#[unsafe(naked)]
 #[unsafe(no_mangle)]
+#[allow(named_asm_labels)]
 pub extern "C" fn veriflat_sti_hlt() {
-    unsafe { asm!("sti", "hlt", options(nostack, preserves_flags)) };
+    naked_asm!(
+        "sti",
+        ".globl veriflat_sti_hlt_hlt",
+        "veriflat_sti_hlt_hlt:",
+        "hlt",
+        "ret",
+    );
 }
 
 /// Disables interrupts on this CPU. The verified kernel's own-CPU lock calls it right before each

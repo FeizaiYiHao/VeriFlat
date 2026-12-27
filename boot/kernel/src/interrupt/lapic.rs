@@ -11,7 +11,10 @@ use core::mem::MaybeUninit;
 use core::slice;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use super::x86_xapic::XAPIC;
+use super::x86_xapic::{
+    XAPIC, XAPIC_LVT_CMCI, XAPIC_LVT_ERROR, XAPIC_LVT_LINT0, XAPIC_LVT_LINT1, XAPIC_LVT_PMI, XAPIC_LVT_THERMAL, XAPIC_LVT_TIMER,
+    XAPIC_SVR, XAPIC_TIMER_DIV_CONF, XAPIC_TIMER_INIT_COUNT, XAPIC_TPR, XAPIC_VERSION,
+};
 use x86::apic::{ApicControl, ApicId, DeliveryMode, DeliveryStatus, DestinationMode, DestinationShorthand, Icr, Level, TriggerMode};
 use x86::msr::{self, rdmsr, wrmsr};
 
@@ -23,16 +26,22 @@ use crate::{boot, cpu};
 const APIC_BASE_EXTD: u64 = 1 << 10;
 const APIC_BASE_EN: u64 = 1 << 11;
 /// x2APIC registers (MSR 0x800 + xAPIC offset / 16).
+const X2APIC_MSR_BASE: u32 = 0x800;
 const X2APIC_ID: u32 = 0x802;
 const X2APIC_EOI: u32 = 0x80b;
-const X2APIC_SVR: u32 = 0x80f;
 const X2APIC_ICR: u32 = 0x830;
 const X2APIC_LVT_TIMER: u32 = 0x832;
 const X2APIC_INIT_COUNT: u32 = 0x838;
-/// SVR: APIC software enable, spurious vector 15 (as the xAPIC driver's `attach`).
-const SVR_VALUE: u64 = 1 << 8 | 15;
-/// The timer vector the xAPIC path passes to `tsc_enable`.
-const TIMER_VECTOR: u64 = 32;
+/// SVR: APIC software enable, spurious vector `SPURIOUS_VECTOR`.
+const SVR_VALUE: u32 = 1 << 8 | super::SPURIOUS_VECTOR as u32;
+/// The timer vector (`IRQ_OFFSET + IRQ_TIMER`).
+const TIMER_VECTOR: u32 = (super::IRQ_OFFSET + super::IRQ_TIMER) as u32;
+/// LVT fields: the mask bit, the delivery mode (bits 10:8; 010b is SMI), the timer mode (bits 18:17; 00b is one-shot).
+const LVT_MASKED: u32 = 1 << 16;
+const LVT_DELIVERY_MODE: u32 = 0b111 << 8;
+const LVT_DELIVERY_SMI: u32 = 0b010 << 8;
+/// Divide configuration 0000b: the APIC timer counts at half its input clock, the reset value `TICK` was chosen with.
+const DIVIDE_BY_2: u32 = 0;
 /// The largest APIC ID VeriFlat supports.
 const MAX_APIC_ID: u32 = 254;
 
@@ -79,10 +88,76 @@ pub unsafe fn init() {
     log::debug!("APIC base: {:?}", apic_region as *mut _ as *mut u8);
 
     let mut xapic = XAPIC::new(apic_region);
-    xapic.attach();
-    xapic.tsc_enable(32);
+    xapic.attach(super::SPURIOUS_VECTOR);
+    program(&mut LapicRegisters::XApic(&mut xapic));
 
     cpu.xapic.write(xapic);
+}
+
+/// One CPU's local APIC registers, each addressed by its xAPIC MMIO offset (`x86_xapic::XAPIC_*`): through the MMIO page
+/// in xAPIC mode, as MSR 0x800 + offset / 16 in x2APIC mode.
+enum LapicRegisters<'a> {
+    XApic(&'a mut XAPIC),
+    X2Apic,
+}
+
+impl LapicRegisters<'_> {
+    unsafe fn read(&self, offset: u32) -> u32 {
+        match self {
+            LapicRegisters::XApic(xapic) => xapic.read_offset(offset),
+            LapicRegisters::X2Apic => rdmsr(X2APIC_MSR_BASE + offset / 16) as u32,
+        }
+    }
+
+    unsafe fn write(&mut self, offset: u32, value: u32) {
+        match self {
+            LapicRegisters::XApic(xapic) => xapic.write_offset(offset, value),
+            LapicRegisters::X2Apic => wrmsr(X2APIC_MSR_BASE + offset / 16, value as u64),
+        }
+    }
+
+    /// Masks the LVT entry at `offset`, unless the firmware routed it to SMI.
+    unsafe fn mask_unless_smi(&mut self, offset: u32) {
+        let lvt = self.read(offset);
+        if lvt & LVT_DELIVERY_MODE != LVT_DELIVERY_SMI {
+            self.write(offset, lvt | LVT_MASKED);
+        }
+    }
+}
+
+/// Puts this CPU's local APIC into the state that the interrupt model of the verified kernel rests on (`src/cpu/cpu_op.rs`,
+/// TrustedBase §6.7), whatever reset or the firmware left: an AP comes from INIT, which resets most of it, but CPU 0 is as
+/// its firmware handed it over. In order: software-enabled with `SPURIOUS_VECTOR` (first: while the APIC is
+/// software-disabled its LVT mask bits cannot be cleared); TPR 0, so that only an in-service vector can hold a pending one
+/// back; the timer stopped: one-shot and masked (a change of timer mode also disarms a TSC deadline), initial count 0, divide
+/// by 2; every other local interrupt masked: LINT0 (the PIC's ExtINT arrives there) and LINT1 (platform NMIs, of no use
+/// here), and the error, performance-counter, thermal and CMCI entries as far as the version register's Max LVT Entry says
+/// they exist, except an entry the firmware routed to SMI (delivery mode 010b, e.g. thermal events), which stays: an SMI is
+/// no interrupt of this kernel (TrustedBase §6.7); last the timer unmasked with `TIMER_VECTOR`, one-shot, still stopped.
+/// Nothing can clear a vector the firmware left pending in the IRR: one at `TIMER_VECTOR` is a timer raise, any other goes
+/// to `unexpected_irq`.
+unsafe fn program(regs: &mut LapicRegisters) {
+    regs.write(XAPIC_SVR, SVR_VALUE);
+    regs.write(XAPIC_TPR, 0);
+    regs.write(XAPIC_LVT_TIMER, LVT_MASKED | TIMER_VECTOR);
+    regs.write(XAPIC_TIMER_INIT_COUNT, 0);
+    regs.write(XAPIC_TIMER_DIV_CONF, DIVIDE_BY_2);
+    regs.mask_unless_smi(XAPIC_LVT_LINT0);
+    regs.mask_unless_smi(XAPIC_LVT_LINT1);
+    let max_lvt = regs.read(XAPIC_VERSION) >> 16 & 0xff;
+    if max_lvt >= 3 {
+        regs.write(XAPIC_LVT_ERROR, LVT_MASKED);
+    }
+    if max_lvt >= 4 {
+        regs.mask_unless_smi(XAPIC_LVT_PMI);
+    }
+    if max_lvt >= 5 {
+        regs.mask_unless_smi(XAPIC_LVT_THERMAL);
+    }
+    if max_lvt >= 6 {
+        regs.mask_unless_smi(XAPIC_LVT_CMCI);
+    }
+    regs.write(XAPIC_LVT_TIMER, TIMER_VECTOR);
 }
 
 /// Boot option `x2apic=on`, on the boot CPU after the command line is read and before any AP starts: switches its
@@ -99,10 +174,18 @@ pub unsafe fn switch_to_x2apic_if_requested() {
         }
     }
     log::info!("local APIC mode: {}, boot CPU APIC ID {}", if x2apic_mode() { "x2APIC" } else { "xAPIC" }, current_apic_id());
+    // CPUID.06H:EAX[2] (ARAT): the APIC timer runs at a constant rate in every C-state. Without it the timer may stop in a
+    // deep C-state; the only idle instruction here is `hlt`, which enters C1 (or C1E), so the ticks are expected to go on.
+    let arat = core::arch::x86_64::__cpuid(0).eax >= 6 && core::arch::x86_64::__cpuid(6).eax & (1 << 2) != 0;
+    if arat {
+        log::info!("APIC timer runs in every C-state (CPUID.06H:EAX.ARAT)");
+    } else {
+        log::warn!("CPUID.06H:EAX.ARAT is clear: the APIC timer may stop in deep C-states; the ticks rely on `hlt` entering C1 or C1E only");
+    }
 }
 
-/// Enters x2APIC mode on this CPU if it is not in it already, enables the APIC with the xAPIC path's spurious vector
-/// and arms nothing: the timer LVT gets vector 32, unmasked, one-shot, as `XAPIC::tsc_enable`.
+/// Enters x2APIC mode on this CPU if it is not in it already and programs its local APIC as the xAPIC path does
+/// (`program`): the timer stays stopped.
 unsafe fn init_x2apic(cpu_id: usize) {
     let base = rdmsr(msr::IA32_APIC_BASE);
     if base & APIC_BASE_EXTD == 0 {
@@ -112,9 +195,7 @@ unsafe fn init_x2apic(cpu_id: usize) {
     }
     let id = rdmsr(X2APIC_ID) as u32;
     assert!(id <= MAX_APIC_ID, "CPU {}: x2APIC ID {} is above {}, which VeriFlat does not support", cpu_id, id, MAX_APIC_ID);
-    wrmsr(X2APIC_SVR, SVR_VALUE);
-    let lvt = rdmsr(X2APIC_LVT_TIMER) & !0xff & !(1 << 16) & !(0b11 << 17);
-    wrmsr(X2APIC_LVT_TIMER, lvt | TIMER_VECTOR);
+    program(&mut LapicRegisters::X2Apic);
 }
 
 /// This CPU's xAPIC.

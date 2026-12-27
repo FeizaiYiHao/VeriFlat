@@ -17,7 +17,7 @@ use core::arch::{asm, naked_asm};
 use core::convert::{Into, TryFrom};
 use core::mem::offset_of;
 
-use x86::io::{inb, outb};
+use x86::io::outb;
 use x86::Ring;
 
 pub use exception::Exception;
@@ -40,6 +40,15 @@ pub const VECTOR_WAKE: u8 = (IRQ_OFFSET + IRQ_WAKE) as u8;
 pub const IRQ_RUNNING_TO_IDLE: usize = 33;
 pub const VECTOR_RUNNING_TO_IDLE: u8 = (IRQ_OFFSET + IRQ_RUNNING_TO_IDLE) as u8;
 
+/// The local APIC's spurious-interrupt vector (its SVR, `lapic`): the highest vector, used by nothing else, with bits 3:0
+/// all set as P6-family APICs require.
+pub const SPURIOUS_VECTOR: u8 = 0xff;
+
+/// The vector bases the boot gives the two 8259 PICs before it masks them (`init`): unused vectors above the IPIs and
+/// below `SPURIOUS_VECTOR`, so that an interrupt of the masked PIC would reach `unexpected_irq` instead of an exception gate.
+const PIC1_VECTOR_BASE: u8 = 0xe0;
+const PIC2_VECTOR_BASE: u8 = 0xe8;
+
 pub const IST_EXCEPTION: usize = 1;
 pub const IST_IRQ: usize = 2;
 
@@ -57,7 +66,12 @@ pub const IST_NMI: usize = IST_IRQ;
 /// The global IDT.
 static mut GLOBAL_IDT: Idt = Idt::new();
 
+/// CR4.MCE: machine-check exceptions enabled.
+const CR4_MCE: u64 = 1 << 6;
+
+const PIC1_COMMAND: u16 = 0x20;
 const PIC1_DATA: u16 = 0x21;
+const PIC2_COMMAND: u16 = 0xa0;
 const PIC2_DATA: u16 = 0xa1;
 
 /// An amount of cycles.
@@ -336,7 +350,7 @@ unsafe extern "C" fn page_fault(regs: &mut Registers) {
     }
 }
 
-/// NMI: remote TLB flush requests.
+/// NMI: remote TLB flush requests, and the skip of an interrupted `hlt` of `veriflat_sti_hlt` (`platform::handle_nmi`).
 unsafe extern "C" fn non_maskable_interrupt(regs: &mut Registers) {
     crate::platform::handle_nmi(regs);
 }
@@ -356,11 +370,17 @@ unsafe extern "C" fn wake(regs: &mut Registers) {
     crate::syscalls::wake_interrupt(regs);
 }
 
-/// Any other IRQ.
-unsafe extern "C" fn spurious(_regs: &mut Registers) {
+/// Any other vector from 32 up. None is programmed (`lapic::init` masks every other local interrupt, `init` masks the PIC,
+/// the I/O APIC is never programmed, interrupt remapping blocks every MSI); one that arrives anyway is acknowledged.
+unsafe extern "C" fn unexpected_irq(_regs: &mut Registers) {
     log::warn!("CPU {}: unexpected IRQ", crate::cpu::get_cpu_id());
     end_of_interrupt();
 }
+
+/// The spurious-interrupt vector (`SPURIOUS_VECTOR`): the local APIC dispenses it instead of an interrupt that was masked
+/// between its request and its acknowledgement (Intel SDM 3A §11.9). It sets no in-service bit, so the handler does
+/// nothing and in particular does not acknowledge it.
+unsafe extern "C" fn spurious_interrupt(_regs: &mut Registers) {}
 
 /// An interrupt.
 #[derive(Copy, Clone, Debug)]
@@ -398,8 +418,23 @@ impl TryFrom<usize> for Interrupt {
 ///
 /// This should be called only once.
 pub unsafe fn init() {
-    // Disable 8259 PIC
-    let _ = (inb(PIC1_DATA), inb(PIC2_DATA));
+    // Disable the 8259 PICs: initialize them with vector bases outside the exception range (ICW1 edge-triggered, cascade,
+    // ICW4 needed; ICW2 the base; ICW3 slave on IRQ 2; ICW4 8086 mode), then mask every input. Port 0x80 writes give each
+    // PIC time between the initialization words. Interrupts are off here, and `lapic::init` masks LINT0, where the master PIC's
+    // output arrives (ExtINT).
+    for (port, value) in [
+        (PIC1_COMMAND, 0x11),
+        (PIC2_COMMAND, 0x11),
+        (PIC1_DATA, PIC1_VECTOR_BASE),
+        (PIC2_DATA, PIC2_VECTOR_BASE),
+        (PIC1_DATA, 4),
+        (PIC2_DATA, 2),
+        (PIC1_DATA, 1),
+        (PIC2_DATA, 1),
+    ] {
+        outb(port, value);
+        outb(0x80, 0);
+    }
     outb(PIC1_DATA, 0xff);
     outb(PIC2_DATA, 0xff);
 
@@ -428,12 +463,13 @@ pub unsafe fn init() {
     idt.security_exception.set_handler_fn(wrap_interrupt_with_error_code!(security_exception));
 
     for irq in 0..idt.interrupts.len() {
-        idt.interrupts[irq].set_handler_fn(wrap_irq!(spurious));
+        idt.interrupts[irq].set_handler_fn(wrap_irq!(unexpected_irq));
         idt.interrupts[irq].set_ist(0);
     }
     idt.interrupts[IRQ_TIMER].set_handler_fn(wrap_irq!(timer));
     idt.interrupts[IRQ_WAKE].set_handler_fn(wrap_irq!(wake));
     idt.interrupts[IRQ_RUNNING_TO_IDLE].set_handler_fn(wrap_irq!(running_to_idle));
+    idt.interrupts[SPURIOUS_VECTOR as usize - IRQ_OFFSET].set_handler_fn(wrap_irq!(spurious_interrupt));
 }
 
 /// Initializes per-CPU interrupt controllers.
@@ -443,4 +479,8 @@ pub unsafe fn init_cpu() {
     lapic::init();
 
     (*(&raw const GLOBAL_IDT)).load();
+
+    // CR4.MCE, once the IDT is loaded: a machine check reaches the fatal `machine_check` handler, which logs it and stops,
+    // instead of shutting the processor down without a trace. Either way it is fatal (TrustedBase §6.7).
+    asm!("mov {t}, cr4", "or {t}, {mce}", "mov cr4, {t}", t = out(reg) _, mce = const CR4_MCE, options(nostack));
 }
