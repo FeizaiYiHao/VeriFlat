@@ -373,6 +373,7 @@ impl KernelK {
             *final(self) == (KernelK { cpu_arr: final(self).cpu_arr, cpu_op: final(self).cpu_op, ..*old(self) }),
             final(self).cpu_op.view().view() == old(self).cpu_op.view().view().update(cpu_id as int, cpu_op_after_step(old(self).cpu_arr.spec_index(cpu_id).view().view().view().state)),
             final(self).cpu_op.view().interrupts() == old(self).cpu_op.view().interrupts(),
+            final(self).cpu_op.view().halt_decided() == old(self).cpu_op.view().halt_decided().update(cpu_id as int, true),
             final(self).cpu_arr.entries_unchanged_except(&old(self).cpu_arr, cpu_id),
             final(self).cpu_arr.inv(),
             final(self).cpu_arr.lock_id_by_index(cpu_id) == old(self).cpu_arr.lock_id_by_index(cpu_id),

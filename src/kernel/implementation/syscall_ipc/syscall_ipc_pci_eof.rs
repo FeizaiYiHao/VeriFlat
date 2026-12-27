@@ -419,7 +419,7 @@ pub(super) proof fn ipc_pci_rendezvous_eof(
         post.sched_mp.perms_wf(),
         post.sched_mp.spec_index(peer_sched_ptr).shards.inv(),
         post.sched_mp.spec_index(peer_sched_ptr).shard(wake_cpu_id).queue.wf(),
-        !cpu_halting(post.cpu_op.view(), wake_cpu_id),
+        !(post.cpu_op.view().view()[wake_cpu_id as int] is Idle && cpu_halting_with_no_vector_pending(post.cpu_op.view(), wake_cpu_id)),
     ensures
         post.inv(),
 {
@@ -443,7 +443,7 @@ pub(super) proof fn ipc_pci_rendezvous_eof(
         transferred, peer_result, thread_id, iommu_table, did_bdf);
     ipc_pci_rendezvous_eof_process_management_inv(pre, mid, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf,
         transferred, peer_result, thread_id, iommu_table, did_bdf);
-    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(ipc_pci_rendezvous_eof_transition_framing); halting_invariants_preserved_changed_shards_wake_raised(mid, post, peer_sched_ptr, wake_cpu_id, wake_cpu_id); };
+    assert(own_shard_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(ipc_pci_rendezvous_eof_transition_framing); wake_raised_and_two_shards_grow_only_for_cpus_not_halting_implies_halting_invariants_preserved(mid, post, peer_sched_ptr, wake_cpu_id, wake_cpu_id); };
     assert(post.inv()) by { reveal(cpu_dirty_map_process_pcid_match); };
 }
 

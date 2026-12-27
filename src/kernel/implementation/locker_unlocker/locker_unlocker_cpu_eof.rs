@@ -17,8 +17,10 @@ pub(super) proof fn wlock_cpu_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, ho
         post.cpu_op.view().view() == if entered { pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep) } else { pre.cpu_op.view().view() },
         post.cpu_op.view().store_buffers() == if entered { pre.cpu_op.view().store_buffers().insert(cpu_id, Set::<PendingStore>::empty()) } else { pre.cpu_op.view().store_buffers() },
         post.cpu_op.view().interrupts() == if entered {
-            pre.cpu_op.view().interrupts().update(cpu_id as int, CpuInterruptState { interrupts_on: false, halted: false, ..pre.cpu_op.view().interrupts()[cpu_id as int] })
+            pre.cpu_op.view().interrupts().update(cpu_id as int, CpuInterruptState { interrupt_flag: false, halted: false, ..pre.cpu_op.view().interrupts()[cpu_id as int] })
         } else { pre.cpu_op.view().interrupts() },
+        post.cpu_op.view().halt_decided() == if entered { pre.cpu_op.view().halt_decided().update(cpu_id as int, false) } else { pre.cpu_op.view().halt_decided() },
+        entered ==> cpu_present(cpu_id),
         ({
             let pre_lock = pre.cpu_arr.spec_index(cpu_id).view();
             let post_lock = post.cpu_arr.spec_index(cpu_id).view();
@@ -41,8 +43,9 @@ pub(super) proof fn wlock_cpu_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, ho
 {
     wlock_cpu_eof_subsystems(pre, post, cpu_id, holder, entered);
     wlock_cpu_eof_process_and_tlb(pre, post, cpu_id, holder, entered);
-    assert(no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()));
-    halting_invariants_preserved_frame(pre, post);
+    cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
+    assert(halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()));
+    halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
 /// Part of `wlock_cpu_eof`: the cpu subsystem, its hardware cr3/pcid word and the store buffers.
@@ -58,8 +61,10 @@ pub(super) proof fn wlock_cpu_eof_subsystems(pre: KernelK, post: KernelK, cpu_id
         post.cpu_op.view().view() == if entered { pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep) } else { pre.cpu_op.view().view() },
         post.cpu_op.view().store_buffers() == if entered { pre.cpu_op.view().store_buffers().insert(cpu_id, Set::<PendingStore>::empty()) } else { pre.cpu_op.view().store_buffers() },
         post.cpu_op.view().interrupts() == if entered {
-            pre.cpu_op.view().interrupts().update(cpu_id as int, CpuInterruptState { interrupts_on: false, halted: false, ..pre.cpu_op.view().interrupts()[cpu_id as int] })
+            pre.cpu_op.view().interrupts().update(cpu_id as int, CpuInterruptState { interrupt_flag: false, halted: false, ..pre.cpu_op.view().interrupts()[cpu_id as int] })
         } else { pre.cpu_op.view().interrupts() },
+        post.cpu_op.view().halt_decided() == if entered { pre.cpu_op.view().halt_decided().update(cpu_id as int, false) } else { pre.cpu_op.view().halt_decided() },
+        entered ==> cpu_present(cpu_id),
         ({
             let pre_lock = pre.cpu_arr.spec_index(cpu_id).view();
             let post_lock = post.cpu_arr.spec_index(cpu_id).view();
@@ -86,6 +91,12 @@ pub(super) proof fn wlock_cpu_eof_subsystems(pre: KernelK, post: KernelK, cpu_id
     assert(cpu_array_wf(post.cpu_arr, post.dflt_pt.view())) by { reveal(cpu_array_wf); };
     assert(post.subsystems_inv()) by { reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); reveal(cpu_fp_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
+    cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
+    assert forall|c: CpuId| #![trigger post.cpu_op.view().interrupts()[c as int]] index_valid(NUM_CPUS, c) && c != cpu_id implies {
+        &&& post.cpu_op.view().interrupts()[c as int].interrupt_flag == pre.cpu_op.view().interrupts()[c as int].interrupt_flag
+        &&& post.cpu_op.view().interrupts()[c as int].halted == pre.cpu_op.view().interrupts()[c as int].halted
+        &&& post.cpu_op.view().halt_decided()[c as int] == pre.cpu_op.view().halt_decided()[c as int]
+    } by {}
     assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
 }
@@ -103,8 +114,10 @@ pub(super) proof fn wlock_cpu_eof_process_and_tlb(pre: KernelK, post: KernelK, c
         post.cpu_op.view().view() == if entered { pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep) } else { pre.cpu_op.view().view() },
         post.cpu_op.view().store_buffers() == if entered { pre.cpu_op.view().store_buffers().insert(cpu_id, Set::<PendingStore>::empty()) } else { pre.cpu_op.view().store_buffers() },
         post.cpu_op.view().interrupts() == if entered {
-            pre.cpu_op.view().interrupts().update(cpu_id as int, CpuInterruptState { interrupts_on: false, halted: false, ..pre.cpu_op.view().interrupts()[cpu_id as int] })
+            pre.cpu_op.view().interrupts().update(cpu_id as int, CpuInterruptState { interrupt_flag: false, halted: false, ..pre.cpu_op.view().interrupts()[cpu_id as int] })
         } else { pre.cpu_op.view().interrupts() },
+        post.cpu_op.view().halt_decided() == if entered { pre.cpu_op.view().halt_decided().update(cpu_id as int, false) } else { pre.cpu_op.view().halt_decided() },
+        entered ==> cpu_present(cpu_id),
         ({
             let pre_lock = pre.cpu_arr.spec_index(cpu_id).view();
             let post_lock = post.cpu_arr.spec_index(cpu_id).view();
@@ -171,13 +184,13 @@ pub(super) proof fn wunlock_cpu_eof(pre: KernelK, post: KernelK, cpu_id: CpuId)
     };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
-    cpu_op_unchanged_implies_no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view());
-    halting_invariants_preserved_frame(pre, post);
+    cpu_op_unchanged_implies_halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view());
+    halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
 /// Closes `inv()` after `wunlock_own_cpu` or `wunlock_own_cpu_for_halt`: the own cpu left its kernel step, so its
 /// running state is the resting state of its scheduling state, its interrupt flag is set unless `for_halt` (only an
-/// Idle or Off cpu leaves it clear, for the halt), its kernel-call permission is back in its released cpu object, and
+/// Idle or Off cpu leaves it clear, and decides to halt), its kernel-call permission is back in its released cpu object, and
 /// its hardware cr3/pcid word matches its view.
 pub(super) proof fn wunlock_own_cpu_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, for_halt: bool)
     requires
@@ -188,8 +201,9 @@ pub(super) proof fn wunlock_own_cpu_eof(pre: KernelK, post: KernelK, cpu_id: Cpu
         for_halt ==> !(pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running),
         for_halt && pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Idle ==> own_shard_empty_and_no_offline_request(pre.cpu_arr, pre.sched_mp, pre.cpu_offline_mp, cpu_id),
         post.cpu_op.view().interrupts() == if for_halt { pre.cpu_op.view().interrupts() } else {
-            pre.cpu_op.view().interrupts().update(cpu_id as int, CpuInterruptState { interrupts_on: true, ..pre.cpu_op.view().interrupts()[cpu_id as int] })
+            pre.cpu_op.view().interrupts().update(cpu_id as int, CpuInterruptState { interrupt_flag: true, ..pre.cpu_op.view().interrupts()[cpu_id as int] })
         },
+        post.cpu_op.view().halt_decided() == if for_halt { pre.cpu_op.view().halt_decided().update(cpu_id as int, true) } else { pre.cpu_op.view().halt_decided() },
         pre.cpu_hw_cr3_pcid[cpu_id as int].view() == (pre.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, ..pre }),
         post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, cpu_op_after_step(pre.cpu_arr.spec_index(cpu_id).view().view().view().state)),
@@ -221,6 +235,16 @@ pub(super) proof fn wunlock_own_cpu_eof(pre: KernelK, post: KernelK, cpu_id: Cpu
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
+    cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
+    assert forall|c: CpuId| #![trigger post.cpu_op.view().interrupts()[c as int]] index_valid(NUM_CPUS, c) && c != cpu_id implies {
+        &&& post.cpu_op.view().interrupts()[c as int].interrupt_flag == pre.cpu_op.view().interrupts()[c as int].interrupt_flag
+        &&& post.cpu_op.view().interrupts()[c as int].halted == pre.cpu_op.view().interrupts()[c as int].halted
+        &&& post.cpu_op.view().halt_decided()[c as int] == pre.cpu_op.view().halt_decided()[c as int]
+    } by {}
+    assert(!post.cpu_op.view().interrupts()[cpu_id as int].halted);
+    assert(post.cpu_op.view().halt_decided()[cpu_id as int] == for_halt);
+    assert(post.cpu_op.view().interrupts()[cpu_id as int].interrupt_flag == !for_halt);
+    assert(for_halt ==> post.cpu_op.view().view()[cpu_id as int] is Idle || post.cpu_op.view().view()[cpu_id as int] is Off);
     assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     own_cpu_step_exit_implies_halting_invariants(pre, post, cpu_id, for_halt);

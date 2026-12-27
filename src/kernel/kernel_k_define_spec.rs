@@ -236,7 +236,7 @@ impl KernelK{
         // Each cpu's interrupt flag and halt state agree with its running state
         &&& cpu_interrupt_state_wf(self.cpu_op.view())
         // A cpu that has work is not halted, or has a vector pending
-        &&& own_shards_empty_while_halting(self.cpu_op.view(), self.cpu_arr, self.sched_mp)
+        &&& own_shard_empty_while_halting(self.cpu_op.view(), self.cpu_arr, self.sched_mp)
         &&& offline_requests_clear_while_halting(self.cpu_op.view(), self.cpu_offline_mp)
         &&& pending_stores_covered_by_tlb(self.cpu_op.view(), self.cpu_hw_cr3_pcid, self.cpu_tlb)
         &&& pending_dma_covered_by_iotlb(self.iommu_tlb)

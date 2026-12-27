@@ -104,20 +104,27 @@ hypotheses of the theorems on `proofs`, with counts.
   a cpu a thread on its own shard (a cross-container IPC wake onto the peer's
   `last_cpu`) or its offline request bit, or that moves an idle cpu to a
   container whose shard for it may hold threads (`kill_container`), sends that
-  cpu the wake-up IPI first, as `cpu_online` does, and the kernel invariant
-  proves that a cpu with such work does not halt without a vector pending to
-  end the halt. Work that another cpu could take is not announced: a thread
-  queued on a busy cpu's own shard (a same-container IPC wake, a reply,
-  `new_thread` / `new_process`, a kill or exit that wakes a caller), which an
-  idle, halted cpu of the container could pull, and a thread on an orphan
-  shard (the shard of a cpu that is Off or serves another container), which
-  only an orphan pull takes, one orphan shard per idle pass. A halted cpu
-  finds such a thread at its next tick; in the `no-timer` build it waits until
-  a cpu of its container schedules or passes through its idle loop, which a
-  halted cpu does only after some other interrupt. dom0's self-test passes in
-  the `no-timer` build (it skips `orphan_pull` and `kill_stress` there).
-- The interrupt model (each cpu's pending vectors, interrupt flag and halt
-  state in `CpuOpArray`; the timer, deliveries and `sti; hlt` as environment
+  cpu the wake-up IPI in the same section, as `cpu_online` does, and the
+  kernel invariant proves that a cpu with such work does not halt without a
+  vector pending to end the halt. Work that another cpu could take is not
+  announced: a thread queued on a busy cpu's own shard (a same-container IPC
+  wake, a reply, `new_thread` / `new_process`, a kill or exit that wakes a
+  caller), which an idle, halted cpu of the container could pull, and a thread
+  on an orphan shard (the shard of a cpu that is Off or serves another
+  container), which only an orphan pull takes, one orphan shard per idle pass.
+  A halted cpu finds such a thread at its next tick; in the `no-timer` build
+  it waits until a cpu of its container schedules or passes through its idle
+  loop, which a halted cpu does only after some other interrupt, so it can sit
+  queued while sibling cpus of its container are halted. The `no-timer` build guarantees
+  only that a halted cpu resumes for its own shard, its offline request and
+  `cpu_online`; a cpu that runs a thread in user mode acts on an offline
+  request only when that thread next enters the kernel through a path that
+  schedules ([TrustedBase.md](TrustedBase.md) §6.7). dom0's self-test passes
+  in the `no-timer` build because it skips `orphan_pull` and `kill_stress`
+  there.
+- The interrupt model (each cpu's pending vectors, interrupt flag, halt state
+  and halt decision in `CpuOpArray`; the timer, deliveries, `sti; hlt`, the
+  end of a halt without a modelled delivery and the boot `sti` as environment
   events) lives in K only: U shows no interrupt state, no theorem on `proofs`
   uses it, and the liveness theorem keeps hypothesis (1),
   `timer_ticks_infinitely_often`, which rests on stated hardware facts and
@@ -126,8 +133,9 @@ hypotheses of the theorems on `proofs`, with counts.
   which no tool checks. KVM delivers no NMI between the `sti` and the `hlt` of
   a halt and never dispenses the spurious vector, so the NMI handler's skip of
   such a `hlt` runs only in the boot's self-check, on a frame made up for it
-  (the `nmi-storm` variant of `boot/run-all.sh` checks that NMIs at halts lose
-  no wake-up), and the spurious-vector gate never runs; QEMU's TCG, which
+  (the `nmi-storm` variant of `boot/run-all.sh`, which sends a flush NMI after
+  every wake-up IPI, cannot place one there either, and no claim is made for
+  that build), and the spurious-vector gate never runs; QEMU's TCG, which
   could deliver such an NMI, cannot boot the kernel (no INVPCID or PCID). NMIs
   (remote TLB flushes) and the running-to-idle IPI stay outside the pending
   vectors, modelled as effects of the sender's step.

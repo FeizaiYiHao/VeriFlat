@@ -180,6 +180,6 @@ pub(crate) proof fn kill_container_retire_eof(pre: KernelK, post: KernelK, ctn_p
     kill_container_retire_eof_allocator_quotas(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     reveal(kill_container_retire_eof_transition_framing);
     cpu_own_container_write_owner_wf_preserved_for_own_holds_kept(pre.ctn_mp, post.ctn_mp, pre.cpu_set_mp, pre.cpu_arr, post.cpu_arr);
-    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(kill_container_retire_eof_transition_framing); cpu_op_unchanged_implies_no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()); halting_invariants_preserved(pre, post); };
+    assert(own_shard_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(kill_container_retire_eof_transition_framing); cpu_op_unchanged_implies_halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()); no_new_work_for_halting_cpus_implies_halting_invariants_preserved(pre, post); };
 }
 } // verus!

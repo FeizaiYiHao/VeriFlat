@@ -171,11 +171,14 @@ pub extern "C" fn veriflat_remote_flush_va_range(cpu_id: usize, pcid: usize, sta
 /// instead of ring 3. Returns once the target acknowledged, which it does when it enters its idle
 /// loop, after it has left the trap path of the thread it ran: from then on it no longer touches
 /// that thread's registers or trap frame. The request travels by the maskable
-/// running-to-idle IPI, which the target takes anywhere outside a kernel step (interrupts are off
-/// exactly inside one): in user mode, in a trampoline, in its idle loop, or at a `hlt`. The caller
-/// holds the target's lock, so the target is not inside a step, and every path of the target that
-/// would lock its own CPU sees the mark and returns at once, so every glue path of the target reaches
-/// its idle loop without a step: through `restore_frame`, or from a step that returned `CpuIdle`.
+/// running-to-idle IPI. The caller holds the target's lock, so the target is not inside a step, and
+/// the target runs a thread, so it is not on its way from a step that left interrupts off for the halt
+/// to its `sti; hlt`, nor halted (only a CPU without a thread is): it is in user mode, in a trampoline,
+/// or in its idle loop right after the step that chose that thread, all with interrupts on, and it
+/// takes the IPI there or at the end of one of the trap layer's short stretches with them off. Every
+/// path of the target that would lock its own CPU sees the mark and returns at once, so every glue path
+/// of the target reaches its idle loop without a step: through `restore_frame`, or from a step that
+/// returned `CpuIdle`.
 #[unsafe(no_mangle)]
 pub extern "C" fn veriflat_ipi_running_to_idle(cpu_id: usize, default_cr3: usize) {
     if !cpu::is_started(cpu_id) {
@@ -190,10 +193,11 @@ pub extern "C" fn veriflat_ipi_running_to_idle(cpu_id: usize, default_cr3: usize
     }
 }
 
-/// Running-to-idle IPI handler. Interrupts are on everywhere outside a kernel step, so `regs` is a
-/// user frame or a kernel frame of a trampoline, of the idle loop, or of a `hlt`; every frame is
-/// handled alike. Loads the requested default `cr3`, resets the extended registers to their initial
-/// content and disables them when they are enabled (the thread this CPU ran never runs again, so they
+/// Running-to-idle IPI handler. The sender holds this CPU's lock and this CPU runs a thread
+/// (`veriflat_ipi_running_to_idle`), so `regs` is a user frame or a kernel frame of a trampoline or of
+/// the idle loop (for a vector the firmware left pending, with no request posted, the frame of the boot
+/// path at the CPU's first `sti`); every frame is handled alike. Loads the requested default `cr3`,
+/// resets the extended registers to their initial content and disables them when they are enabled (the thread this CPU ran never runs again, so they
 /// are not saved), then sets this CPU's `running_to_idle_pending`
 /// flag, so the next exit through `restore_frame` diverts to the idle loop, then records that this
 /// CPU owes the acknowledgement (`Cpu::running_to_idle_ack_owed`). It does not acknowledge: the
@@ -348,9 +352,9 @@ unsafe extern "C" {
 
 /// `sti; hlt`: enables interrupts and halts as one event (an interrupt pending at the `sti` is held for one instruction
 /// and ends the `hlt` at once). The trusted `halt_until_interrupt` of the verified kernel (`src/cpu/cpu_ipi.rs`), whose
-/// model effect is the environment event `kernel_k_halt_issued`, is its only caller: the trap layer calls that right
-/// after a kernel step that left interrupts off (`cpu_halt_check` answered Halt, or `cpu_online_resume` answered
-/// StillOff), so every interrupt raised since that step is still pending here. Returns after the event that ends the
+/// model effect is the environment event `kernel_k_sti_hlt_executed`, is its only caller: the trap layer calls that right
+/// after a kernel step that left interrupts off and decided to halt (`cpu_halt_check` answered Halt, or
+/// `cpu_online_resume` answered StillOff), so every interrupt raised since that step is pending here or on its way. Returns after the event that ends the
 /// halt, or at once when an NMI came between the `sti` and the `hlt` (`skip_halt_after_nmi`); either way its caller
 /// looks for work again. Naked, so that the `hlt` directly follows the `sti`, at the global label the NMI handler
 /// compares the interrupted `rip` with.
@@ -445,7 +449,8 @@ unsafe extern "C" fn enter_nmi_gate_at_halt(handler: u64) {
 
 /// Disables interrupts on this CPU. The verified kernel's own-CPU lock calls it right before each
 /// attempt to acquire the lock word, and re-enables interrupts when the attempt fails, so a CPU runs
-/// with interrupts off exactly while it holds its own CPU lock in a kernel step (model state InStep).
+/// with interrupts off while it holds its own CPU lock in a kernel step (model state InStep). They stay
+/// off after the step only when it exits for the halt (`veriflat_enable_interrupts`).
 /// No `nomem`: the `asm!` is a compiler barrier. Nothing else: the lock code does not touch the idle loop's state.
 #[unsafe(no_mangle)]
 pub extern "C" fn veriflat_disable_interrupts() {

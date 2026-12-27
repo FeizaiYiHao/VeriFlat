@@ -148,7 +148,7 @@ pub(super) proof fn ipc_finish_transit_eof(
         pre.sched_mp.spec_index(peer_sched_ptr).owning_ctn == pre.thrd_mp.spec_index(peer_thrd_ptr).view().owning_ctn,
         !pre.sched_mp.spec_index(peer_sched_ptr).shard(wake_cpu_id).queue.view().contains(peer_thrd_ptr),
         ipc_finish_transit_eof_transition_framing(pre, post, current_thrd_ptr, peer_thrd_ptr, peer_sched_ptr, wake_cpu_id, peer_result),
-        !cpu_halting(pre.cpu_op.view(), wake_cpu_id),
+        !(pre.cpu_op.view().view()[wake_cpu_id as int] is Idle && cpu_halting_with_no_vector_pending(pre.cpu_op.view(), wake_cpu_id)),
         thread_objects_wf(post.thrd_mp),
         scheduler_objects_wf(post.sched_mp),
     ensures post.inv(),
@@ -176,6 +176,6 @@ pub(super) proof fn ipc_finish_transit_eof(
             reveal(container_scheduler_wf); reveal(thread_scheduler_wf); reveal(LinkedList::wf_value_list); reveal(LinkedList::wf_map);
         };
     };
-    halting_invariants_preserved_changed_shard(pre, post, peer_sched_ptr, wake_cpu_id);
+    one_shard_grows_only_for_cpu_not_halting_implies_halting_invariants_preserved(pre, post, peer_sched_ptr, wake_cpu_id);
 }
 } // verus!

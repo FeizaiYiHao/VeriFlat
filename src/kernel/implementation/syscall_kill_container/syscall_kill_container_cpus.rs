@@ -795,11 +795,17 @@ fn kill_container_move_cpu_commit(
         assert(krnl.cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_i).view().wlocked_by(&*lctx)) by { reveal(UnLockedMap::typed_flag_lock_map_aligned); };
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
     }
-    // The moved cpu now serves the takeover container, whose run queue on its shard may hold threads, and it may be
-    // halted: the wake-up vector, sent while this cpu holds its request cell, makes it look again.
-    let ghost pre_send = *krnl;
-    ipi_wake_under_work_lock(cpu_i, Ghost(KernelObjId::CpuOfflineFlag(flags_ptr, cpu_i)), Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
-    proof { ipi_wake_under_work_lock_implies_inv_preserved(pre_send, *krnl, cpu_i); }
+    // An Idle moved cpu now serves the takeover container, whose run queue on its shard may hold threads, and it may be
+    // halted: the wake-up IPI, sent while this cpu holds the moved cpu's lock, makes it look again. An Off moved cpu needs
+    // none: its shard does not count, the move clears its request bit, and `cpu_online`'s wake-up ends its halt.
+    if !closed {
+        let ghost pre_send = *krnl;
+        ipi_wake_for_work(cpu_i, Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
+        proof {
+            cpu_op_wf_at(pre_send.cpu_op.view().view(), pre_send.cpu_arr, cpu_i);
+            ipi_wake_for_work_implies_inv_preserved(pre_send, *krnl, cpu_i);
+        }
+    }
     let ghost locked = *krnl;
     let ghost locked_lctx = *lctx;
     {

@@ -160,8 +160,14 @@ pub unsafe fn shutdown(success: bool) -> ! {
     spin_forever();
 }
 
-/// Enters a busy loop.
+/// Stops this CPU for good: interrupts off, then `hlt` in a loop (an NMI or SMI that ends a `hlt` returns into it). The
+/// end of `exit_qemu` when neither QEMU's exit device nor a RAM log reset stopped the machine, and of the unused
+/// `shutdown`. It is reached with interrupts on (`NR_DEBUG_EXIT`, dispatched after the `sti` of `sys_entry`, or a panic
+/// in glue code that runs with them on) or off (a fatal exception, a panic inside a kernel step or during boot), so it
+/// turns them off itself: no tick or IPI then ends the halt, and of the handlers only the NMI and machine-check ones can
+/// still run on this CPU.
 pub unsafe fn spin_forever() -> ! {
+    asm!("cli", options(nostack));
     loop {
         asm!("hlt");
     }

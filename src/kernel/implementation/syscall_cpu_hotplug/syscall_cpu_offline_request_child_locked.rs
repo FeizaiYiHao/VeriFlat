@@ -172,12 +172,18 @@ pub(super) fn cpu_offline_request_child_locked(
         }
         return result;
     }
-    // The target, a cpu of the child container, may be halted: the wake-up vector, sent before the request bit turns on
-    // and while this cpu holds the request cell, makes it run its offline check, which waits for the cell.
+    // The parent container's release is the section's serialization point and still its first release (it needs the
+    // Acquire phase and ends it). The target, a cpu of the child container, may be halted: the wake-up IPI, sent after that
+    // release, while this cpu holds the request cell and before the request bit turns on, makes it run its offline check,
+    // which waits for the cell.
+    krnl.wunlock_container(caller_ptr, Tracked(&mut *lctx), Tracked(container_lock_perm));
     if target_cpu_id != cpu_id {
         let ghost pre_send = *krnl;
-        ipi_wake_under_work_lock(target_cpu_id, Ghost(KernelObjId::CpuOfflineFlag(flags_ptr, target_cpu_id)), Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
-        proof { ipi_wake_under_work_lock_implies_inv_preserved(pre_send, *krnl, target_cpu_id); }
+        ipi_wake_for_work(target_cpu_id, Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
+        proof {
+            cpu_op_wf_at(pre_send.cpu_op.view().view(), pre_send.cpu_arr, target_cpu_id);
+            ipi_wake_for_work_implies_inv_preserved(pre_send, *krnl, target_cpu_id);
+        }
     }
     let ghost request_pre = *krnl;
     krnl.cpu_offline_mp.set_flag(flags_ptr, target_cpu_id, true, Tracked(&*lctx), Tracked(&flag_lock_perm));
@@ -186,7 +192,6 @@ pub(super) fn cpu_offline_request_child_locked(
         cpu_offline_request_eof(request_pre, *krnl, flags_ptr, target_cpu_id, child_ptr);
         assert(typed_lock_maps_aligned(&*krnl, &*lctx)) by { reveal(UnLockedMap::typed_flag_lock_map_aligned); };
     }
-    krnl.wunlock_container(caller_ptr, Tracked(&mut *lctx), Tracked(container_lock_perm));
     krnl.wunlock_cpu_set(cpu_set_ptr, Tracked(lctx), Tracked(cpu_set_lock_perm));
     krnl.wunlock_cpu_offline_flag(flags_ptr, target_cpu_id, Tracked(lctx), Tracked(flag_lock_perm));
     krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));

@@ -206,8 +206,20 @@ pub proof fn kernel_k_interrupt_delivered_implies_u_unchanged(pre: &KernelK, pos
 { reveal(kernel_k_to_kernel_u); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post); }
 
 /// `sti; hlt` on cpu `cpu_id` leaves the U state unchanged.
-pub proof fn kernel_k_halt_issued_implies_u_unchanged(pre: &KernelK, post: &KernelK, cpu_id: CpuId)
-    requires kernel_k_halt_issued(*pre, *post, cpu_id),
+pub proof fn kernel_k_sti_hlt_executed_implies_u_unchanged(pre: &KernelK, post: &KernelK, cpu_id: CpuId)
+    requires kernel_k_sti_hlt_executed(*pre, *post, cpu_id),
+    ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
+{ reveal(kernel_k_to_kernel_u); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post); }
+
+/// The `sti` before cpu `cpu_id`'s first kernel step leaves the U state unchanged.
+pub proof fn kernel_k_interrupts_enabled_implies_u_unchanged(pre: &KernelK, post: &KernelK, cpu_id: CpuId)
+    requires kernel_k_interrupts_enabled(*pre, *post, cpu_id),
+    ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
+{ reveal(kernel_k_to_kernel_u); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post); }
+
+/// A halt of cpu `cpu_id` ended outside the model leaves the U state unchanged.
+pub proof fn kernel_k_halt_ended_implies_u_unchanged(pre: &KernelK, post: &KernelK, cpu_id: CpuId)
+    requires kernel_k_halt_ended(*pre, *post, cpu_id),
     ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
 { reveal(kernel_k_to_kernel_u); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post); }
 
