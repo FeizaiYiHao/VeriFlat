@@ -160,14 +160,24 @@ pub unsafe fn shutdown(success: bool) -> ! {
     spin_forever();
 }
 
-/// Stops this CPU for good: interrupts off, then `hlt` in a loop (an NMI or SMI that ends a `hlt` returns into it). The
-/// end of `exit_qemu` when neither QEMU's exit device nor a RAM log reset stopped the machine, and of the unused
-/// `shutdown`. It is reached with interrupts on (`NR_DEBUG_EXIT`, dispatched after the `sti` of `sys_entry`, or a panic
-/// in glue code that runs with them on) or off (a fatal exception, a panic inside a kernel step or during boot), so it
-/// turns them off itself: no tick or IPI then ends the halt, and of the handlers only the NMI and machine-check ones can
-/// still run on this CPU.
+/// `hlt` in a loop, for good: the end of `exit_qemu` when neither QEMU's exit device nor a RAM log reset stopped the
+/// machine, and of the unused `shutdown`. It leaves the interrupt flag as its caller had it: set when it comes from
+/// `NR_DEBUG_EXIT` (dispatched after the `sti` of `sys_entry`) or from a panic in glue code that runs with interrupts on,
+/// clear when it comes from a fatal exception or from a panic inside a kernel step or during boot. An event that ends a
+/// `hlt` here runs its handler on the loop's kernel frame, which returns into the loop, and the loop halts again:
+/// - timer (flag set): EOI, `check_reset_deadline` (so a `reset_after=` reset still comes), and the re-arm while
+///   `timer_on`; a tick on a kernel frame schedules nothing;
+/// - wake-up IPI (flag set): EOI only;
+/// - running-to-idle IPI (flag set): EOI and, with a request posted, the default `cr3`, the reset and disabling of the
+///   extended registers, and `running_to_idle_pending`; that flag diverts only an exit through `restore_frame`, which
+///   the loop never reaches, and the acknowledgement is given only in the idle loop, so the IPI is taken but never
+///   acknowledged and its sender keeps waiting;
+/// - spurious vector (flag set): EOI only if its in-service bit is set; any other vector from 32: EOI and a warning;
+/// - NMI (either flag): the flush requests posted to this CPU are served; the halt skip does not apply to this `hlt`;
+/// - machine check (either flag): fatal, `exit_qemu` again; an SMI returns into the loop.
+///
+/// So this CPU takes no further kernel step.
 pub unsafe fn spin_forever() -> ! {
-    asm!("cli", options(nostack));
     loop {
         asm!("hlt");
     }
