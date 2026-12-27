@@ -308,5 +308,26 @@ pub proof fn iommu_map_4k_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: Cp
         &&& v1.threads.dom().contains(cpu.current_thrd->Some_0) && v1.threads[cpu.current_thrd->Some_0] == v2.threads[cpu.current_thrd->Some_0]
         &&& v1.processes.dom().contains(thread.owning_prc) && v1.processes[thread.owning_prc] == v2.processes[thread.owning_prc]
     }) by { reveal(kernel_u_cpu_ownership_wf); };
+    iommu_map_4k_result_reads_equal_implies_equal_results(u1, u2, cpu_id, va, iova, range, b);
 }
+
+/// The result part of `iommu_map_4k_syscall_result_oc`: the result reads only the running cpu, its thread, and the thread's process,
+/// which the view of `b` holds equal in both states.
+proof fn iommu_map_4k_result_reads_equal_implies_equal_results(u1: KernelU, u2: KernelU, cpu_id: CpuId, va: VAddr, iova: VAddr, range: usize, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1),
+        steps_in_domain(u1, cpu_id, b),
+        u1.cpu_arr[cpu_id as int].state is Running,
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        ({
+            let v1 = domain_view(u1, b);
+            let v2 = domain_view(u2, b);
+            let cpu = u1.cpu_arr[cpu_id as int];
+            let thread = u1.thrd_mp[cpu.current_thrd->Some_0];
+            &&& v1.cpus[cpu_id as int] == Some(cpu)
+            &&& v1.threads.dom().contains(cpu.current_thrd->Some_0) && v1.threads[cpu.current_thrd->Some_0] == v2.threads[cpu.current_thrd->Some_0]
+            &&& v1.processes.dom().contains(thread.owning_prc) && v1.processes[thread.owning_prc] == v2.processes[thread.owning_prc]
+        }),
+    ensures iommu_map_4k_syscall_result(u1, cpu_id, va, iova, range) == iommu_map_4k_syscall_result(u2, cpu_id, va, iova, range),
+{}
 } // verus!
