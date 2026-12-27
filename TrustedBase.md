@@ -3,8 +3,8 @@
 This document lists what the verification of VeriFlat does not check. A verified result holds only if every item below
 behaves as stated. It covers the trusted items inside the verified sources (`src/`), the assumptions on the boot glue,
 the hardware and the environment, the unverified components, and the hypotheses of the theorems on branch `proofs`. The
-items, the counts of §1 and the line numbers of §9 were collected from the code of `interrupt-model` 20c96841a (column
-`main` of §1) and `interrupt-model-proofs` a7b7ea5cc (column `proofs`: the kernel's trusted items are the same and the
+items, the counts of §1 and the line numbers of §9 were collected from the code of `interrupt-model` 7c8364b77 (column
+`main` of §1) and `interrupt-model-proofs` f1469e785 (column `proofs`: the kernel's trusted items are the same and the
 theorem crates add none); the counts exclude comments. The fixes that landed in c6d56db24 changed trusted contracts
 (§3.2, §3.6) and the trap layer (§6.3), not the set of trusted items. The idle-loop fix of 44f7db668 removed one trusted
 item, `halt_until_ipi` (an `external_body` function and its platform hook `veriflat_halt_until_ipi`): no verified code
@@ -424,14 +424,18 @@ deadline), which executes `cli` first and halts when its reset attempts fail; an
 in `ap_start.asm`, which is not reached (`ap_main` does not return).
 
 Once a cpu has entered `exit_qemu` (a panic, a fatal exception, a machine check, or the debug syscall `NR_DEBUG_EXIT`,
-which every thread may call), the model no longer describes that cpu, and nothing in this document is claimed for the
-machine any more. Where neither QEMU's exit device nor a `ramlog=` reset ends the machine, that cpu stays in the `hlt`
-loop of `spin_forever` for ever while the other cpus go on. It takes no further kernel step and keeps every lock it
-held. Its interrupt flag is the one its caller left (set after `NR_DEBUG_EXIT`, which is dispatched after the `sti` of
-`sys_entry`; clear after a fatal exception or a machine check, whose gates clear it; after a panic, as the panicking
-code had it: clear inside a kernel step or during boot), and the model's `interrupt_flag` need not match it; with the
-flag set, a tick or an IPI it takes ends a `hlt`, and the handler returns into the loop (a tick after the `reset_after=`
-deadline resets the machine). It still serves flush NMIs. It never reaches its idle loop, so it never acknowledges a
+which every thread may call) or the reset of the `reset_after=` deadline (`check_reset_deadline` in the timer handler,
+which calls `ramlog::reset` directly), the model no longer describes that cpu, and nothing in this document is claimed
+for the machine any more. Where the machine does not end, that cpu stays in a `hlt` loop for ever while the other cpus
+go on; it takes no further kernel step and keeps every lock it held. With a RAM log (`ramlog=`), and at the
+`reset_after=` deadline, the loop is that of `ramlog::reset`, reached when its reset attempts fail, with the interrupt
+flag clear (that function executes `cli`). Without a RAM log, where QEMU's exit device is absent, the loop is that of
+`spin_forever`, with the interrupt flag its caller left (set after `NR_DEBUG_EXIT`, which is dispatched after the `sti`
+of `sys_entry`; clear after a fatal exception or a machine check, whose gates clear it; after a panic, as the panicking
+code had it: clear inside a kernel step or during boot). Either way the model's `interrupt_flag` need not match it;
+with the flag set, a tick or an IPI it takes ends a `hlt`, and the handler returns into the loop (a tick after the
+`reset_after=` deadline resets the machine). It still serves flush NMIs, unless it stopped inside its NMI handler. It
+never reaches its idle loop, so it never acknowledges a
 running-to-idle IPI: a cpu that sends it one waits for ever, and so does a cpu that waits for one of its locks.
 
 ### 6.3 Trap path and registers
@@ -601,14 +605,14 @@ Platform assumptions (they cannot be programmed away):
   interrupt shadow still in effect (otherwise a pending interrupt could be taken before the `hlt`, the race the NMI
   handler removes for NMIs).
 - P3. A machine check is fatal; no recovery is claimed. Once a cpu has set CR4.MCE, a machine check signalled to it
-  enters the `machine_check` gate (IST1), whose handler logs it and calls `exit_qemu`, which ends the machine through
-  the QEMU debug-exit port or a reset with `ramlog=`; with neither, that cpu alone stops, in the `hlt` loop of
-  `spin_forever` with the interrupt flag the gate cleared, and nothing is claimed from then on (§6.2). Before CR4.MCE is
-  set (the loader and the early
-  boot), while a machine check is in progress (the handler never clears MCG_STATUS.MCIP) or on a fault inside the
-  handler, the processor shuts down instead; a handler that interrupted its own cpu's console output waits for ever
-  instead of logging. Tested under KVM with the QEMU monitor's `mce` (an uncorrected error on cpu 1: logged, QEMU exit
-  status 7).
+  enters the `machine_check` gate (IST1), whose handler logs it and calls `exit_qemu`, which ends the machine through a
+  reset with `ramlog=` or, without a RAM log, through the QEMU debug-exit port; where neither ends it, that cpu alone
+  stops with its interrupt flag clear (the gate cleared it; `ramlog::reset` executes `cli` as well), in the `hlt` loop
+  of `ramlog::reset` or of `spin_forever`, and nothing is claimed from then on (§6.2). Before CR4.MCE is set (the loader
+  and the early boot), while a machine check is in progress (the handler never clears MCG_STATUS.MCIP) or on a fault
+  inside the handler, the processor shuts down instead; a handler that interrupted its own cpu's console output waits
+  for ever instead of logging. Tested under KVM with the QEMU monitor's `mce` (an uncorrected error on cpu 1: logged,
+  QEMU exit status 7).
 - P4. The DMAR table is right: every DMA and interrupt request of a PCI function or an I/O APIC reaches the unit whose
   device scope names it (the loader checks only that the scopes name every function its bus scan finds and every I/O
   APIC, §6.5), and no PCI function appears after boot outside the scopes (a hot-plug onto a root bus). No other
@@ -638,7 +642,7 @@ thread next enters the kernel through a path that schedules (the wake-up handler
 |---|---|---|---|
 | Loader | `boot/aloader/` (with `crt0.asm`, `multiboot2_header.asm`, `linker.ld`) | 3,484 | multiboot loader: memory map, PCI scan and BAR report, DMAR scope check, kernel and dom0 ELF load, initial page tables |
 | ELF parser | `boot/aelf/` | 607 | ELF loading for the loader |
-| Kernel glue | `boot/kernel/` (with `ap_start.asm`) | 7,081 | boot, cpu bring-up, GDT/IDT/TSS, LAPIC/IOAPIC, timer, trap and syscall entry, idle loop, platform hooks, IOMMU driver, debug syscalls |
+| Kernel glue | `boot/kernel/` (with `ap_start.asm`) | 7,082 | boot, cpu bring-up, GDT/IDT/TSS, LAPIC/IOAPIC, timer, trap and syscall entry, idle loop, platform hooks, IOMMU driver, debug syscalls |
 | Support crates | `boot/astd/`, `boot/vsys/`, `boot/ns16550a/`, `boot/kernel-logger/` | 619, 863, 365, 105 | library code, the syscall ABI of user programs, serial driver, logger |
 | dom0 | `boot/dom0/` | 4,763 | the root process of the root container, in user mode: a hello line, one self-test per syscall, and the FP, segment-selector, zombie, kill stress and halt-wake tests |
 | Boot scripts | `boot/run.sh`, `boot/run-all.sh`, `boot/tools/` | | QEMU boot of one or every boot variant, the guest-log check and the image checks of §2 |

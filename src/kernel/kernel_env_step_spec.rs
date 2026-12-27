@@ -506,14 +506,14 @@ pub proof fn kernel_k_cpu_tlb_filled_implies_inv_preserved(pre: KernelK, post: K
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match);
         reveal(cpu_dirty_map_covers_nonempty_caches); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
     };
-    kernel_k_cpu_tlb_filled_implies_cpu_tlb_and_structure_cache_wf(pre, post, cpu_id, pcid, added, added_cache);
+    kernel_k_cpu_tlb_filled_implies_cpu_tlb_wf_structure_cache_wf_and_pending_stores_covered(pre, post, cpu_id, pcid, added, added_cache);
 }
 
 /// Part of `kernel_k_cpu_tlb_filled_implies_inv_preserved`: the CPU TLB and paging-structure-cache invariants and the
 /// coverage of pending stores after the fill, proved apart from the other conjuncts of `inv()` so that their goals do not
 /// share one query; one case lemma for a fill that changes nothing (a PCID that is neither the default one nor the cpu's
 /// current one) and one for the others.
-proof fn kernel_k_cpu_tlb_filled_implies_cpu_tlb_and_structure_cache_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, added: SingleTLB, added_cache: PagingStructureCache)
+proof fn kernel_k_cpu_tlb_filled_implies_cpu_tlb_wf_structure_cache_wf_and_pending_stores_covered(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, added: SingleTLB, added_cache: PagingStructureCache)
     requires
         pre.inv(),
         kernel_k_cpu_tlb_filled(pre, post, cpu_id, pcid, added, added_cache),
@@ -524,17 +524,18 @@ proof fn kernel_k_cpu_tlb_filled_implies_cpu_tlb_and_structure_cache_wf(pre: Ker
 {
     let cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
     if pcid == KERNEL_DEFAULT_PCID {
-        kernel_k_cpu_tlb_filled_current_pcid_implies_cpu_tlb_and_structure_cache_wf(pre, post, cpu_id, pcid, added, added_cache);
+        kernel_k_cpu_tlb_filled_default_or_current_pcid_implies_cpu_tlb_wf_structure_cache_wf_and_pending_stores_covered(pre, post, cpu_id, pcid, added, added_cache);
     } else if cpu.current_pcid == pcid && cpu.current_pt is Some {
-        kernel_k_cpu_tlb_filled_current_pcid_implies_cpu_tlb_and_structure_cache_wf(pre, post, cpu_id, pcid, added, added_cache);
+        kernel_k_cpu_tlb_filled_default_or_current_pcid_implies_cpu_tlb_wf_structure_cache_wf_and_pending_stores_covered(pre, post, cpu_id, pcid, added, added_cache);
     } else {
-        kernel_k_cpu_tlb_filled_other_pcid_implies_cpu_tlb_and_structure_cache_wf(pre, post, cpu_id, pcid, added, added_cache);
+        kernel_k_cpu_tlb_filled_other_pcid_implies_cpu_tlb_wf_structure_cache_wf_and_pending_stores_covered(pre, post, cpu_id, pcid, added, added_cache);
     }
 }
 
-/// Case of `kernel_k_cpu_tlb_filled_implies_cpu_tlb_and_structure_cache_wf`: a PCID that is neither the default one nor the
-/// cpu's current one, for which the walker may cache nothing, so the fill changes nothing.
-proof fn kernel_k_cpu_tlb_filled_other_pcid_implies_cpu_tlb_and_structure_cache_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, added: SingleTLB, added_cache: PagingStructureCache)
+/// Case of `kernel_k_cpu_tlb_filled_implies_cpu_tlb_wf_structure_cache_wf_and_pending_stores_covered`: a PCID that is
+/// neither the default one nor the cpu's current one, for which the walker may cache nothing, so the fill changes
+/// nothing.
+proof fn kernel_k_cpu_tlb_filled_other_pcid_implies_cpu_tlb_wf_structure_cache_wf_and_pending_stores_covered(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, added: SingleTLB, added_cache: PagingStructureCache)
     requires
         pre.inv(),
         kernel_k_cpu_tlb_filled(pre, post, cpu_id, pcid, added, added_cache),
@@ -564,8 +565,9 @@ proof fn kernel_k_cpu_tlb_filled_other_pcid_implies_cpu_tlb_and_structure_cache_
     };
 }
 
-/// Case of `kernel_k_cpu_tlb_filled_implies_cpu_tlb_and_structure_cache_wf`: the default PCID or the cpu's current one.
-proof fn kernel_k_cpu_tlb_filled_current_pcid_implies_cpu_tlb_and_structure_cache_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, added: SingleTLB, added_cache: PagingStructureCache)
+/// Case of `kernel_k_cpu_tlb_filled_implies_cpu_tlb_wf_structure_cache_wf_and_pending_stores_covered`: the default PCID
+/// or the cpu's current one.
+proof fn kernel_k_cpu_tlb_filled_default_or_current_pcid_implies_cpu_tlb_wf_structure_cache_wf_and_pending_stores_covered(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, added: SingleTLB, added_cache: PagingStructureCache)
     requires
         pre.inv(),
         kernel_k_cpu_tlb_filled(pre, post, cpu_id, pcid, added, added_cache),

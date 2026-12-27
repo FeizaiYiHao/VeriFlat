@@ -160,8 +160,9 @@ pub unsafe fn shutdown(success: bool) -> ! {
     spin_forever();
 }
 
-/// `hlt` in a loop, for good: the end of `exit_qemu` when neither QEMU's exit device nor a RAM log reset stopped the
-/// machine, and of the unused `shutdown`. It leaves the interrupt flag as its caller had it: set when it comes from
+/// `hlt` in a loop, for good: the end of `exit_qemu` when no RAM log is active and QEMU's exit device did not stop the
+/// machine (with a RAM log, `ramlog::reset` does not return: it halts in its own loop, interrupts off, when its reset
+/// attempts fail), and of the unused `shutdown`. It leaves the interrupt flag as its caller had it: set when it comes from
 /// `NR_DEBUG_EXIT` (dispatched after the `sti` of `sys_entry`) or from a panic in glue code that runs with interrupts on,
 /// clear when it comes from a fatal exception or from a panic inside a kernel step or during boot. An event that ends a
 /// `hlt` here runs its handler on the loop's kernel frame, which returns into the loop, and the loop halts again:
