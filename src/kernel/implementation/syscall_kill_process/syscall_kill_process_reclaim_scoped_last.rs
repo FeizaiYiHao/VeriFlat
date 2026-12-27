@@ -318,8 +318,8 @@ pub(crate) fn kill_reclaim_last_iommu_4k_mapping_scoped(
     let ghost snap = *krnl;
     let ghost snap_lctx = *lctx;
     proof {
-        page_mappings_iommu_table_wf_table_at(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr, iommu_table, iova);
-        page_mappings_iommu_table_wf_page_owner_at(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr, pg_idx, iommu_table, iova);
+        page_mappings_iommu_table_wf_table_at(krnl.it_mp, krnl.pg_arr, iommu_table, iova);
+        container_process_page_iommu_table_wf_at(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr, pg_idx, iommu_table, iova);
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
         container_subtree_set_wf_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, origin);
     }

@@ -196,7 +196,7 @@ pub proof fn aligned_iommu_leaf_guard_holder_implies_mapped_page_want_is_kernel_
         krnl.it_mp.spec_index(it).view().mapping_4k().spec_index(iova).addr == page_index2page_ptr(pg_idx),
         typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), it, TypedLockMode::Write),
     ensures kernel_obj_lock_id(krnl, KernelObjId::Page(pg_idx)) == (LockId { ctn_owner: LockOwnerId::None, prc_owner: LockOwnerId::None, major: MAPPED_PAGE_LOCK_MAJOR, minor: seq![pg_idx] }),
-{ page_mappings_iommu_table_wf_table_at(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr, it, iova); }
+{ page_mappings_iommu_table_wf_table_at(krnl.it_mp, krnl.pg_arr, it, iova); }
 
 /// No lock minor is below itself.
 pub proof fn lock_minor_lt_self_implies_false(m: LockMinorId)
