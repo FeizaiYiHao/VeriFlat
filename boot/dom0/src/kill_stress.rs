@@ -3,10 +3,12 @@
 //! creation and exit, and unmapped-page probes; a TLB shootdown writer and readers run among the bystanders throughout.
 //!
 //! Timer build only: dom0 skips the stage when its tick probe saw no tick. The stress needs ticks to spread threads (an idle CPU
-//! pulls only when it wakes), to take CPUs Off between rounds (an offline request reaches an idle CPU only at a tick), and for its
-//! progress checks. It must not be a required test of a `no-timer` kernel: there a halted idle CPU wakes only for an interrupt, and
-//! no IPI wakes it for an offline request or for a thread queued where it could run it (README.md, Known limitations; the halt after
-//! a cross-CPU kill is fixed since 44f7db668). With the timer those cases delay a thread or an offline request by up to one tick,
+//! pulls only when it wakes), to take CPUs Off between rounds (a CPU that runs a thread acts on an offline request only when it
+//! schedules: at a tick, at `sys_schedule`, or when its thread blocks or ends), and for its progress checks. It must not be a
+//! required test of a `no-timer` kernel: there a halted idle CPU wakes only for an interrupt, which the wake-up IPI of work on its
+//! own shard or of its offline request is, but no IPI wakes it for a thread queued where it could pull it, and a busy CPU acts on
+//! an offline request only when it schedules (README.md, Known limitations; the halt after a cross-CPU kill is fixed since
+//! 44f7db668). With the timer those cases delay a thread or an offline request by up to one tick,
 //! which every wait here tolerates: no check depends on a thread running within less than about 3.2e9 TSC cycles (over a hundred
 //! ticks), and no check counts how often something ran.
 //!
