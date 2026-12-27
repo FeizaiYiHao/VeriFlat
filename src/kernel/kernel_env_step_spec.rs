@@ -567,7 +567,6 @@ pub proof fn kernel_k_trap_enter_implies_inv_preserved(pre: KernelK, post: Kerne
     assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
     assert(cpu_hw_cr3_pcid_wf(post.cpu_hw_cr3_pcid, post.cpu_arr, post.pcid_needflush, post.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
-    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     assert(cpu_trap_frame_wf(post.cpu_trap_frame.view().view(), post.cpu_arr)) by {
         let a = pre.cpu_trap_frame.view().view();
@@ -576,7 +575,9 @@ pub proof fn kernel_k_trap_enter_implies_inv_preserved(pre: KernelK, post: Kerne
         assert_maps_equal!(b, if a.dom().contains(cpu_id) { a.insert(cpu_id, b[cpu_id]) } else { a }, c => { if c != cpu_id { vstd::map::axiom_map_remove_different(a, c, cpu_id); vstd::map::axiom_map_remove_different(b, c, cpu_id); } });
     };
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
-    assert(halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()));
+    assert forall|c: CpuId| #![trigger post.cpu_op.view().interrupts()[c as int]] index_valid(NUM_CPUS, c) && c != cpu_id implies
+        post.cpu_op.view().view()[c as int] == pre.cpu_op.view().view()[c as int] by {}
+    other_cpus_unchanged_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), cpu_id);
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
@@ -589,10 +590,11 @@ pub proof fn kernel_k_trap_return_implies_inv_preserved(pre: KernelK, post: Kern
     assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
     assert(cpu_hw_cr3_pcid_wf(post.cpu_hw_cr3_pcid, post.cpu_arr, post.pcid_needflush, post.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
-    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
-    assert(halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()));
+    assert forall|c: CpuId| #![trigger post.cpu_op.view().interrupts()[c as int]] index_valid(NUM_CPUS, c) && c != cpu_id implies
+        post.cpu_op.view().view()[c as int] == pre.cpu_op.view().view()[c as int] by {}
+    other_cpus_unchanged_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), cpu_id);
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
@@ -605,10 +607,11 @@ pub proof fn kernel_k_trap_divert_implies_inv_preserved(pre: KernelK, post: Kern
     assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
     assert(cpu_hw_cr3_pcid_wf(post.cpu_hw_cr3_pcid, post.cpu_arr, post.pcid_needflush, post.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
-    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
-    assert(halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()));
+    assert forall|c: CpuId| #![trigger post.cpu_op.view().interrupts()[c as int]] index_valid(NUM_CPUS, c) && c != cpu_id implies
+        post.cpu_op.view().view()[c as int] == pre.cpu_op.view().view()[c as int] by {}
+    other_cpus_unchanged_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), cpu_id);
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
@@ -648,9 +651,7 @@ pub proof fn kernel_k_user_store_issued_implies_inv_preserved(pre: KernelK, post
 {
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
-    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
-    cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
-    assert(halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()));
+    interrupt_states_unchanged_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view());
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
@@ -662,9 +663,7 @@ pub proof fn kernel_k_user_store_committed_implies_inv_preserved(pre: KernelK, p
 {
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
-    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
-    cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
-    assert(halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()));
+    interrupt_states_unchanged_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view());
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
@@ -698,12 +697,13 @@ pub proof fn kernel_k_timer_raised_implies_inv_preserved(pre: KernelK, post: Ker
         kernel_k_timer_raised(pre, post, cpu_id),
     ensures post.inv(),
 {
-    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
+    cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
+    let s = pre.cpu_op.view().interrupts()[cpu_id as int];
+    let state = CpuInterruptState { pending: s.pending.insert(InterruptVector::Timer), ..s };
+    assert(state.pending.contains(InterruptVector::Timer));
+    one_cpu_interrupt_state_changed_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), cpu_id, state);
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
-    cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
-    assert(post.cpu_op.view().interrupts()[cpu_id as int].pending.contains(InterruptVector::Timer));
-    assert(halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()));
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
@@ -727,14 +727,18 @@ pub proof fn ipi_wake_for_work_implies_inv_preserved(pre: KernelK, post: KernelK
         cpu_op_unchanged_or_wake_raised(pre.cpu_op.view(), post.cpu_op.view(), cpu_id),
         cpu_present(cpu_id) ==> !cpu_halting_with_no_vector_pending(post.cpu_op.view(), cpu_id),
 {
-    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
-    assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
-    assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
     if cpu_present(cpu_id) {
+        let s = pre.cpu_op.view().interrupts()[cpu_id as int];
+        let state = CpuInterruptState { pending: s.pending.insert(InterruptVector::Wake), ..s };
+        assert(state.pending.contains(InterruptVector::Wake));
+        one_cpu_interrupt_state_changed_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), cpu_id, state);
         assert(post.cpu_op.view().interrupts()[cpu_id as int].pending.contains(InterruptVector::Wake));
+    } else {
+        interrupt_states_unchanged_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view());
     }
-    assert(halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()));
+    assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
+    assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
@@ -744,11 +748,11 @@ pub proof fn kernel_k_interrupt_delivered_implies_inv_preserved(pre: KernelK, po
         kernel_k_interrupt_delivered(pre, post, cpu_id, vector),
     ensures post.inv(),
 {
-    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
+    cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
+    let s = pre.cpu_op.view().interrupts()[cpu_id as int];
+    one_cpu_interrupt_state_changed_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), cpu_id, CpuInterruptState { pending: s.pending.remove(vector), halted: false, ..s });
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
-    cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
-    assert(halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()));
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
@@ -779,10 +783,10 @@ pub proof fn kernel_k_interrupts_enabled_implies_inv_preserved(pre: KernelK, pos
     ensures post.inv(),
 {
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
-    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
+    let s = pre.cpu_op.view().interrupts()[cpu_id as int];
+    one_cpu_interrupt_state_changed_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), cpu_id, CpuInterruptState { interrupt_flag: true, ..s });
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
-    assert(halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()));
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
@@ -793,10 +797,10 @@ pub proof fn kernel_k_halt_ended_implies_inv_preserved(pre: KernelK, post: Kerne
     ensures post.inv(),
 {
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
-    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
+    let s = pre.cpu_op.view().interrupts()[cpu_id as int];
+    one_cpu_interrupt_state_changed_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), cpu_id, CpuInterruptState { halted: false, ..s });
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
-    assert(halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()));
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
