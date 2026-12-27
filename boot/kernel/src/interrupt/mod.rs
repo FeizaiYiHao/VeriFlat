@@ -350,7 +350,8 @@ unsafe extern "C" fn page_fault(regs: &mut Registers) {
     }
 }
 
-/// NMI: remote TLB flush requests, and the skip of an interrupted `hlt` of `veriflat_sti_hlt` (`platform::handle_nmi`).
+/// NMI: remote TLB flush requests, and the skip of an interrupted `hlt` of `veriflat_enable_interrupts_and_halt`
+/// (`platform::handle_nmi`).
 unsafe extern "C" fn non_maskable_interrupt(regs: &mut Registers) {
     crate::platform::handle_nmi(regs);
 }

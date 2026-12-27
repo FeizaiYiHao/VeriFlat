@@ -41,7 +41,7 @@ pub(super) proof fn cpu_offline_request_eof(pre: KernelK, post: KernelK, flags_p
         !(pre.cpu_arr.spec_index(target_cpu_id).view().view().view().state is Off),
         post.cpu_offline_mp.perms_wf(),
         post.cpu_offline_mp.spec_index(flags_ptr).inv(),
-        !cpu_may_halt_unwoken(pre.cpu_op.view(), target_cpu_id),
+        !cpu_halting(pre.cpu_op.view(), target_cpu_id),
     ensures post.inv(),
 {
     reveal(cpu_offline_request_eof_transition_framing);

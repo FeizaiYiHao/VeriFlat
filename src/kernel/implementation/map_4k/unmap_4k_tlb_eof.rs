@@ -11,7 +11,7 @@ pub(super) open spec fn flush_remote_pcid_and_clear_eof_transition_framing(pre: 
     &&& post == (KernelK { cpu_tlb: post.cpu_tlb, pcid_needflush: post.pcid_needflush, cpu_op: post.cpu_op, ..pre })
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers().insert(cpu_id, Set::<PendingStore>::empty())
-    &&& post.cpu_op.view().irq() == pre.cpu_op.view().irq()
+    &&& post.cpu_op.view().interrupts() == pre.cpu_op.view().interrupts()
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view().insert((cpu_id, pcid), post.cpu_tlb.spec_index((cpu_id, pcid)))
     &&& post.cpu_tlb.structure_caches() == pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), post.cpu_tlb.structure_cache((cpu_id, pcid)))
     &&& cpu_tlb_subset_of_cacheable(pre, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
@@ -51,7 +51,7 @@ pub(super) proof fn flush_remote_pcid_and_clear_eof(pre: KernelK, post: KernelK,
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
-    cpus_that_may_halt_did_when_unchanged(pre.cpu_op.view(), post.cpu_op.view());
+    cpu_op_unchanged_implies_no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view());
     cpu_halt_work_wf_preserved_frame(pre, post);
 }
 
@@ -133,7 +133,7 @@ pub(super) proof fn flush_local_pcid_and_clear_eof(pre: KernelK, post: KernelK, 
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
         reveal(cpu_structure_cache_wf); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
     };
-    cpus_that_may_halt_did_when_unchanged(pre.cpu_op.view(), post.cpu_op.view());
+    cpu_op_unchanged_implies_no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view());
     cpu_halt_work_wf_preserved_frame(pre, post);
 }
 
@@ -198,7 +198,7 @@ pub(super) open spec fn flush_remote_va_range_and_restore_needflush_eof_transiti
     &&& post == (KernelK { cpu_tlb: post.cpu_tlb, pcid_needflush: post.pcid_needflush, cpu_op: post.cpu_op, ..pre })
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers().insert(cpu_id, Set::<PendingStore>::empty())
-    &&& post.cpu_op.view().irq() == pre.cpu_op.view().irq()
+    &&& post.cpu_op.view().interrupts() == pre.cpu_op.view().interrupts()
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view().insert((cpu_id, pcid), post.cpu_tlb.spec_index((cpu_id, pcid)))
     &&& post.cpu_tlb.structure_caches() == pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), post.cpu_tlb.structure_cache((cpu_id, pcid)))
     &&& cpu_tlb_va_range_flushed(pre, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
@@ -240,7 +240,7 @@ pub(super) proof fn flush_remote_va_range_and_restore_needflush_eof(pre: KernelK
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
-    cpus_that_may_halt_did_when_unchanged(pre.cpu_op.view(), post.cpu_op.view());
+    cpu_op_unchanged_implies_no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view());
     cpu_halt_work_wf_preserved_frame(pre, post);
 }
 

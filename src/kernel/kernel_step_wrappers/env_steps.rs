@@ -200,14 +200,14 @@ pub proof fn kernel_k_timer_raised_implies_u_unchanged(pre: &KernelK, post: &Ker
 { reveal(kernel_k_to_kernel_u); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post); }
 
 /// A delivery on cpu `cpu_id` leaves the U state unchanged.
-pub proof fn kernel_k_interrupt_taken_implies_u_unchanged(pre: &KernelK, post: &KernelK, cpu_id: CpuId, vector: IrqVector)
-    requires kernel_k_interrupt_taken(*pre, *post, cpu_id, vector),
+pub proof fn kernel_k_interrupt_delivered_implies_u_unchanged(pre: &KernelK, post: &KernelK, cpu_id: CpuId, vector: InterruptVector)
+    requires kernel_k_interrupt_delivered(*pre, *post, cpu_id, vector),
     ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
 { reveal(kernel_k_to_kernel_u); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post); }
 
 /// `sti; hlt` on cpu `cpu_id` leaves the U state unchanged.
-pub proof fn kernel_k_sti_hlt_implies_u_unchanged(pre: &KernelK, post: &KernelK, cpu_id: CpuId)
-    requires kernel_k_sti_hlt(*pre, *post, cpu_id),
+pub proof fn kernel_k_halt_issued_implies_u_unchanged(pre: &KernelK, post: &KernelK, cpu_id: CpuId)
+    requires kernel_k_halt_issued(*pre, *post, cpu_id),
     ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
 { reveal(kernel_k_to_kernel_u); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post); }
 

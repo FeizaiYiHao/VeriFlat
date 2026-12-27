@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 use crate::*;
-use super::syscall_ipc_wake::ipc_wake_shard_cpu;
+use super::syscall_ipc_wake::ipc_wake_peer_cpu;
 use super::syscall_ipc_spec::*;
 use super::syscall_ipc_trace::*;
 use super::syscall_ipc_queue::{ipc_dequeue_endpoint_waiter, ipc_schedule_endpoint_waiter};
@@ -232,7 +232,7 @@ pub(super) fn ipc_schedule_peer_on_shard(
         ret.view().thread_id() == old(lctx).thread_id(),
         ret.view().token() == final(krnl).sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu_id).view().locking_thread()->Write_lock_id,
         *final(krnl) == (KernelK { thrd_mp: final(krnl).thrd_mp, edp_mp: final(krnl).edp_mp, sched_mp: final(krnl).sched_mp, cpu_op: final(krnl).cpu_op, ..*old(krnl) }),
-        cpu_op_same_or_woke(old(krnl).cpu_op.view(), final(krnl).cpu_op.view(), wake_cpu_id),
+        cpu_op_unchanged_or_wake_raised(old(krnl).cpu_op.view(), final(krnl).cpu_op.view(), wake_cpu_id),
         final(krnl).thrd_mp.dom() == old(krnl).thrd_mp.dom(),
         final(krnl).edp_mp.dom() == old(krnl).edp_mp.dom(),
         final(krnl).sched_mp.dom() == old(krnl).sched_mp.dom(),
@@ -250,7 +250,7 @@ pub(super) fn ipc_schedule_peer_on_shard(
     let Tracked(peer_scheduler_lock_perm) = krnl.wlock_scheduler_shard(peer_sched_ptr, wake_cpu_id, Tracked(&mut *lctx));
     // The peer goes onto another cpu's shard, and that cpu may be halted: the wake-up vector, sent while this cpu holds the
     // shard, makes it look at the shard after this section.
-    ipc_wake_shard_cpu(krnl, Tracked(&*lctx), cpu_id, peer_sched_ptr, wake_cpu_id);
+    ipc_wake_peer_cpu(krnl, Tracked(&*lctx), cpu_id, peer_sched_ptr, wake_cpu_id);
     let ghost sent = *krnl;
     proof { thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, peer_sched_ptr, wake_cpu_id, peer_thrd_ptr); }
     let ghost old_peer_thread_lock_id = krnl.thrd_mp.lock_id_by_key(peer_thrd_ptr);

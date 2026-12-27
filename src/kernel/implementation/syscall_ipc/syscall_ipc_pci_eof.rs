@@ -419,12 +419,12 @@ pub(super) proof fn ipc_pci_rendezvous_eof(
         post.sched_mp.perms_wf(),
         post.sched_mp.spec_index(peer_sched_ptr).shards.inv(),
         post.sched_mp.spec_index(peer_sched_ptr).shard(wake_cpu_id).queue.wf(),
-        !cpu_may_halt_unwoken(post.cpu_op.view(), wake_cpu_id),
+        !cpu_halting(post.cpu_op.view(), wake_cpu_id),
     ensures
         post.inv(),
 {
-    assert(cpu_op_same_or_woke(mid.cpu_op.view(), post.cpu_op.view(), wake_cpu_id)) by { reveal(ipc_pci_rendezvous_eof_transition_framing); };
-    cpu_op_same_or_woke_keeps_cpu_op_conjuncts(mid, post, wake_cpu_id);
+    assert(cpu_op_unchanged_or_wake_raised(mid.cpu_op.view(), post.cpu_op.view(), wake_cpu_id)) by { reveal(ipc_pci_rendezvous_eof_transition_framing); };
+    cpu_op_unchanged_or_wake_raised_implies_cpu_op_conjuncts(mid, post, wake_cpu_id);
     reveal(ipc_pci_rendezvous_eof_transition_framing);
     assert(post.subsystems_inv()) by {
         assert({
@@ -443,7 +443,7 @@ pub(super) proof fn ipc_pci_rendezvous_eof(
         transferred, peer_result, thread_id, iommu_table, did_bdf);
     ipc_pci_rendezvous_eof_process_management_inv(pre, mid, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf,
         transferred, peer_result, thread_id, iommu_table, did_bdf);
-    assert(idle_cpus_that_may_halt_have_empty_shards(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && cpus_that_may_halt_have_no_offline_request(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(ipc_pci_rendezvous_eof_transition_framing); cpu_halt_work_wf_preserved_changed_shards_woke(mid, post, peer_sched_ptr, wake_cpu_id, wake_cpu_id); };
+    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(ipc_pci_rendezvous_eof_transition_framing); cpu_halt_work_wf_preserved_changed_shards_woke(mid, post, peer_sched_ptr, wake_cpu_id, wake_cpu_id); };
     assert(post.inv()) by { reveal(cpu_dirty_map_process_pcid_match); };
 }
 
