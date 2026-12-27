@@ -567,7 +567,6 @@ pub proof fn kernel_k_trap_enter_implies_inv_preserved(pre: KernelK, post: Kerne
     assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
     assert(cpu_hw_cr3_pcid_wf(post.cpu_hw_cr3_pcid, post.cpu_arr, post.pcid_needflush, post.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
-    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     assert(cpu_trap_frame_wf(post.cpu_trap_frame.view().view(), post.cpu_arr)) by {
         let a = pre.cpu_trap_frame.view().view();
@@ -576,7 +575,9 @@ pub proof fn kernel_k_trap_enter_implies_inv_preserved(pre: KernelK, post: Kerne
         assert_maps_equal!(b, if a.dom().contains(cpu_id) { a.insert(cpu_id, b[cpu_id]) } else { a }, c => { if c != cpu_id { vstd::map::axiom_map_remove_different(a, c, cpu_id); vstd::map::axiom_map_remove_different(b, c, cpu_id); } });
     };
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
-    assert(halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()));
+    assert forall|c: CpuId| #![trigger post.cpu_op.view().interrupts()[c as int]] index_valid(NUM_CPUS, c) && c != cpu_id implies
+        post.cpu_op.view().view()[c as int] == pre.cpu_op.view().view()[c as int] by {}
+    other_cpus_unchanged_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), cpu_id);
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
@@ -589,10 +590,11 @@ pub proof fn kernel_k_trap_return_implies_inv_preserved(pre: KernelK, post: Kern
     assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
     assert(cpu_hw_cr3_pcid_wf(post.cpu_hw_cr3_pcid, post.cpu_arr, post.pcid_needflush, post.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
-    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
-    assert(halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()));
+    assert forall|c: CpuId| #![trigger post.cpu_op.view().interrupts()[c as int]] index_valid(NUM_CPUS, c) && c != cpu_id implies
+        post.cpu_op.view().view()[c as int] == pre.cpu_op.view().view()[c as int] by {}
+    other_cpus_unchanged_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), cpu_id);
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
@@ -605,10 +607,11 @@ pub proof fn kernel_k_trap_divert_implies_inv_preserved(pre: KernelK, post: Kern
     assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
     assert(cpu_hw_cr3_pcid_wf(post.cpu_hw_cr3_pcid, post.cpu_arr, post.pcid_needflush, post.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
-    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     cpu_interrupt_state_wf_at(pre.cpu_op.view(), cpu_id);
-    assert(halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()));
+    assert forall|c: CpuId| #![trigger post.cpu_op.view().interrupts()[c as int]] index_valid(NUM_CPUS, c) && c != cpu_id implies
+        post.cpu_op.view().view()[c as int] == pre.cpu_op.view().view()[c as int] by {}
+    other_cpus_unchanged_implies_cpu_op_facts(pre.cpu_op.view(), post.cpu_op.view(), cpu_id);
     halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
 }
 
