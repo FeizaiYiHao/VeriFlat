@@ -85,8 +85,8 @@ release. A cpu that reads a lock word without holding the lock and decides on
 what it reads (rather than only spinning again) is serializable at its read
 only if every write of the bits it decides on happens at the writer's
 serialization point: the write is the last acquisition of its section, or its
-first release, and a section never both sets and clears it. Two words are
-read this way:
+first release, and a section never both sets and clears it. Three words are
+read this way, two lock words and one that a cpu's hardware reads:
 
 - Kill marks (processes, threads, containers, cpu sets): written by a marking
   acquisition, which ends the Acquire phase (`try_wlock_and_mark_kill`,
@@ -99,6 +99,17 @@ read this way:
   acquired and released in one section, each hold spans a step boundary and
   is visible in U as `write_owner`, and a refusal is true of the serialized
   state at the refusing read. A section releases at most one container.
+- The vectors pending for a cpu (`CpuInterruptState.pending` in
+  `src/cpu/cpu_op.rs`: its local APIC's IRR and the IPIs owed to it or on
+  their way), read by that cpu's own hardware. A delivery acts on presence, so
+  the wake-up sends (`ipi_wake`, `ipi_wake_for_work`) require the Release
+  phase: no acquisition follows the ICR write, which therefore comes after the
+  sender's serialization point, and every delivery after the sender's step.
+  `sti; hlt` may halt in the model with a vector still on its way
+  (`kernel_k_sti_hlt_executed`), so no model transition acts on absence; only
+  the cpu's own delivery clears a vector. The word decides no return value and
+  no U state, only whether a cpu halts ([TrustedBase.md](TrustedBase.md) §6.2,
+  §9).
 
 ### Why this is unforgeable
 
@@ -582,16 +593,24 @@ Batch 3 (workspace run #34166, noninterference run #34165, monolith run
   on it.
 - The interrupt model (branch `interrupt-model`) covers each cpu's interrupt
   hardware: its pending vectors (the timer and the wake-up IPI), its interrupt
-  flag and whether it is halted, in `CpuOpArray` (`src/cpu/cpu_op.rs`). The
-  timer raising its vector, a delivery, and the `sti; hlt` of the trusted
-  halt `halt_until_interrupt` are environment events
-  (`src/kernel/kernel_env_step_spec.rs`). `KernelK::inv` states that the flag
-  is clear inside a kernel step, and the two halting invariants: an Idle cpu
-  whose own shard holds a thread, and a cpu whose offline request bit is set,
-  do not halt without a vector pending to end the halt. The trap layer halts
-  only right after the verified `cpu_halt_check` found neither and left the
-  flag clear, and a step that gives a cpu such work sends it the wake-up IPI
-  first, under the lock that the target's check also takes. Open:
+  flag (RFLAGS.IF before and after every kernel step and environment event)
+  and whether it is halted, in `CpuOpArray` (`src/cpu/cpu_op.rs`), which also
+  records for each cpu whether its last step decided to halt (the step exit
+  without `sti` sets it, the next step entry and the `sti; hlt` clear it). The
+  timer raising its vector, a delivery, the `sti; hlt` of the trusted halt
+  `halt_until_interrupt`, the end of a halt without a modelled delivery, and
+  the boot `sti` are environment events (`src/kernel/kernel_env_step_spec.rs`).
+  `KernelK::inv` states how the flag goes with the running state (clear inside
+  a kernel step and on a cpu that decided to halt, set in user mode and on the
+  trap path and on a halted cpu), that a cpu that is not Off exists
+  (`cpu_present`), and the two halting invariants: a cpu that is halted or
+  decided to halt, with no vector pending, has no offline request and, when
+  Idle, an empty own shard. The trap layer halts only right after the
+  verified `cpu_halt_check` found neither and decided the halt, and a step
+  that gives a cpu such work sends it the wake-up IPI in the same section, in
+  its Release phase, while it still holds the lock under which it wrote the
+  work ([TrustedBase.md](TrustedBase.md) §6.2 has the argument and what it
+  rests on). Open:
   - Work that another cpu could take is not covered: a thread on a busy cpu's
     own shard that an idle cpu of the container could pull, and threads on
     orphan shards, of which each idle pass looks at one only, the first at or
@@ -599,7 +618,13 @@ Batch 3 (workspace run #34166, noninterference run #34165, monolith run
     `rebalance_orphan_pull_syscall_result`). A halted cpu finds them at its
     next tick, in the `no-timer` build only after some other interrupt.
     Covering them needs a wake-up of some idle cpu of the container (all of
-    them, or a chosen one) and an invariant over every shard.
+    them, or a chosen one) and an invariant over every shard. So the
+    `no-timer` build guarantees only that a halted cpu resumes for its own
+    shard, its offline request and `cpu_online`: such a thread can sit queued
+    while sibling cpus of its container are halted, and a cpu that runs a
+    thread in user mode acts on an offline request only when that thread next
+    enters the kernel through a path that schedules
+    ([TrustedBase.md](TrustedBase.md) §6.7).
   - The model is K-only: U has no interrupt state, the theorem crates do not
     use it, and liveness hypothesis (1), `timer_ticks_infinitely_often`
     (`liveness/src/run_fair.rs`, branch `proofs`), stays an assumption, now

@@ -72,8 +72,16 @@
   its own Acquire phase (a hardware reader acts in one atomic event), and when
   the value it acts on can be withdrawn, the reader acquires nothing after that
   load. A word no other cpu can read yet (an object born write-held by a
-  retype) is exempt until it can be read. A trusted primitive that cannot meet
-  this is listed in `TrustedBase.md` with the assumption it rests on.
+  retype) is exempt until it can be read. The pending vectors of a cpu
+  (`CpuInterruptState.pending`) decide no return value, but the cpu's own
+  hardware reads them without a lock and the halting invariants depend on
+  them, so they follow the same rule: a delivery acts on presence, so the
+  wake-up sends (`ipi_wake`, `ipi_wake_for_work`) require the Release phase;
+  `sti; hlt` may halt in the model with a vector still on its way
+  (`kernel_k_sti_hlt_executed`), so nothing acts on absence; only the cpu's own
+  delivery clears a vector. A trusted primitive that cannot meet this is
+  listed in `TrustedBase.md` with the assumption it rests on; TrustedBase §9
+  lists every word this rule covers, the pending vectors included.
 - Thread ownership metadata never disappears. Running, scheduled, and blocked
   states use their established dynamic lock-id majors; a `None` owner
   component changes only lock ordering and does not restrict IPC topology.
