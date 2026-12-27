@@ -523,10 +523,12 @@ proof fn kernel_k_cpu_tlb_filled_implies_cpu_tlb_and_structure_cache_wf(pre: Ker
         pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb),
 {
     let cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
-    if pcid != KERNEL_DEFAULT_PCID && !(cpu.current_pcid == pcid && cpu.current_pt is Some) {
-        kernel_k_cpu_tlb_filled_other_pcid_implies_cpu_tlb_and_structure_cache_wf(pre, post, cpu_id, pcid, added, added_cache);
-    } else {
+    if pcid == KERNEL_DEFAULT_PCID {
         kernel_k_cpu_tlb_filled_current_pcid_implies_cpu_tlb_and_structure_cache_wf(pre, post, cpu_id, pcid, added, added_cache);
+    } else if cpu.current_pcid == pcid && cpu.current_pt is Some {
+        kernel_k_cpu_tlb_filled_current_pcid_implies_cpu_tlb_and_structure_cache_wf(pre, post, cpu_id, pcid, added, added_cache);
+    } else {
+        kernel_k_cpu_tlb_filled_other_pcid_implies_cpu_tlb_and_structure_cache_wf(pre, post, cpu_id, pcid, added, added_cache);
     }
 }
 
@@ -586,6 +588,23 @@ proof fn kernel_k_cpu_tlb_filled_current_pcid_implies_cpu_tlb_and_structure_cach
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by {
         reveal(pending_stores_covered_by_tlb); reveal(cpu_tlb_wf); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id);
         process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
+        assert forall|c: CpuId, s: PendingStore| #![trigger post.cpu_op.view().store_buffer(c).contains(s)]
+            index_valid(NUM_CPUS, c) && post.cpu_op.view().store_buffer(c).contains(s) implies {
+                let tlb = single_tlb_of_size(post.cpu_tlb.spec_index((c, s.pcid)), s.size);
+                &&& pcid_valid(s.pcid)
+                &&& s.pcid != KERNEL_DEFAULT_PCID
+                &&& post.cpu_hw_cr3_pcid.spec_index(c as int).view().1 == s.pcid
+                &&& tlb.dom().contains(s.base_va)
+                &&& tlb.spec_index(s.base_va).write
+                &&& tlb.spec_index(s.base_va).addr == s.frame
+            } by {
+            pending_stores_covered_by_tlb_at(pre.cpu_op.view(), pre.cpu_hw_cr3_pcid, pre.cpu_tlb, c, s);
+            if c == cpu_id && s.pcid == pcid {
+                assert(filled.tlb_4k() =~= pre.cpu_tlb.spec_index((cpu_id, pcid)).tlb_4k().union_prefer_right(added.tlb_4k())
+                    && filled.tlb_2m() =~= pre.cpu_tlb.spec_index((cpu_id, pcid)).tlb_2m().union_prefer_right(added.tlb_2m())
+                    && filled.tlb_1g() =~= pre.cpu_tlb.spec_index((cpu_id, pcid)).tlb_1g().union_prefer_right(added.tlb_1g()));
+            }
+        };
     };
 }
 
