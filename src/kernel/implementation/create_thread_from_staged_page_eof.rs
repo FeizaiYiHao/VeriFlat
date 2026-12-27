@@ -608,7 +608,7 @@ pub(super) proof fn create_thread_from_staged_page_eof_inv(
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match); reveal(container_cpu_wf);
     };
-    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(create_thread_from_staged_page_eof_transition_framing); halting_invariants_preserved_changed_shard(pre, post, sched_ptr, cpu_id); };
+    assert(own_shard_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(create_thread_from_staged_page_eof_transition_framing); one_shard_grows_only_for_cpu_not_halting_implies_halting_invariants_preserved(pre, post, sched_ptr, cpu_id); };
 }
 
 /// The create-thread summary yields the new-thread step fields; container scheduler injectivity comes from `pre`.

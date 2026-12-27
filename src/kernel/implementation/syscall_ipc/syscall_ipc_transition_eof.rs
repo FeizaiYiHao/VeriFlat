@@ -272,7 +272,7 @@ pub(super) proof fn ipc_block_current_eof(
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by {
         reveal(pending_stores_covered_by_tlb); store_buffers_empty_in_step_or_off_at(pre.cpu_op.view(), cpu_id);
     };
-    assert(own_shards_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(ipc_block_current_eof_transition_framing); cpu_op_unchanged_implies_no_cpu_newly_halting(pre.cpu_op.view(), post.cpu_op.view()); halting_invariants_preserved_frame(pre, post); };
+    assert(own_shard_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(ipc_block_current_eof_transition_framing); cpu_op_unchanged_implies_halting_cpus_were_halting_in_same_op(pre.cpu_op.view(), post.cpu_op.view()); halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post); };
 }
 
 /// The cpu and emptied-thread relations close after the transition.
@@ -418,14 +418,14 @@ pub(super) proof fn ipc_schedule_waiting_peer_eof(
         thread_objects_wf(post.thrd_mp),
         endpoint_objects_wf(post.edp_mp),
         scheduler_objects_wf(post.sched_mp),
-        !cpu_halting(post.cpu_op.view(), wake_cpu_id),
+        !(post.cpu_op.view().view()[wake_cpu_id as int] is Idle && cpu_halting_with_no_vector_pending(post.cpu_op.view(), wake_cpu_id)),
     ensures post.inv(),
 {
     reveal(ipc_schedule_waiting_peer_eof_transition_framing);
     cpu_op_unchanged_or_wake_raised_implies_cpu_op_conjuncts(pre, post, wake_cpu_id);
     ipc_schedule_waiting_peer_eof_process(pre, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, peer_result, thread_id);
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
-    halting_invariants_preserved_changed_shards_wake_raised(pre, post, peer_sched_ptr, wake_cpu_id, wake_cpu_id);
+    wake_raised_and_two_shards_grow_only_for_cpus_not_halting_implies_halting_invariants_preserved(pre, post, peer_sched_ptr, wake_cpu_id, wake_cpu_id);
 }
 
 /// Records the rendezvous step fields between the syscall's snapshot and the scheduled state.

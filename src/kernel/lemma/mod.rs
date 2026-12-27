@@ -32,10 +32,10 @@ pub mod kernel_view_release_lock_op;
 pub mod container_without_processes;
 pub mod cached_translation_target;
 pub mod pending_writes_target;
-pub mod halting_invariants_eq;
+pub mod halting_invariants_lemmas;
 
 pub use kernel_fold_lemmas::*;
-pub use halting_invariants_eq::*;
+pub use halting_invariants_lemmas::*;
 pub use kernel_cardinality_lemmas::*;
 pub use set_fold_int_sum::*;
 pub use allocator_quota_fold::*;

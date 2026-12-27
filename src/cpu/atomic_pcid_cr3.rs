@@ -58,8 +58,9 @@ impl AtomicPcidCr3 {
     }
 
     /// Platform running-to-idle IPI to the remote cpu `cpu_id` that owns this entry: a maskable IPI whose acknowledgement
-    /// this cpu awaits. The target takes the IPI with its interrupt flag set, which holds exactly outside a kernel step:
-    /// in user mode, on its trap path, or in its idle loop. There it loads `cr3` with the default PCID and marks its next trap
+    /// this cpu awaits. The target takes the IPI once its interrupt flag is set: it is outside a kernel step and has no halt
+    /// decided (a marked cpu's own steps all refuse), so it takes it in user mode, on its trap path (the trap layer keeps the
+    /// flag clear only within one of its events), or in its idle loop. There it loads `cr3` with the default PCID and marks its next trap
     /// exit to divert to the idle loop; it acknowledges when it enters its idle loop, after it has left the trap path of the
     /// thread it ran. `target_lock` is the target's cpu lock, which the caller write-holds and marked: the target runs a
     /// thread, is not in a kernel step, and every kernel path of it that would lock its own cpu sees the mark and returns at
@@ -106,6 +107,7 @@ impl AtomicPcidCr3 {
             final(cpu_op).view() == old(cpu_op).view().update(cpu_id as int, CpuOpState::Idle),
             final(cpu_op).store_buffers() == old(cpu_op).store_buffers().insert(cpu_id, Set::<PendingStore>::empty()),
             final(cpu_op).interrupts() == old(cpu_op).interrupts(),
+            final(cpu_op).halt_decided() == old(cpu_op).halt_decided(),
             final(cpu_trap_frame).view() == old(cpu_trap_frame).view().remove(cpu_id),
             ret.view().addr() == old(cpu_trap_frame).view()[cpu_id].addr(),
             ret.view().value() == if old(cpu_op).view()[cpu_id as int] is User { cpu_regs.view()[cpu_id as int] } else { old(cpu_trap_frame).view()[cpu_id].value() },

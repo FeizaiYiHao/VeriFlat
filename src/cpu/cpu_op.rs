@@ -1,44 +1,42 @@
 //! Per-cpu running state and the per-cpu kernel-call permission.
 //!
-//! TCB model of `CpuOpState`. A cpu runs with its interrupt flag clear while it is `InStep`, and outside a step only on
-//! its way from a step that left the flag clear to the `sti; hlt` of its idle loop or Off wait (the flag itself is in
-//! `CpuInterruptState`, and `cpu_interrupt_state_wf` states the relation). `Off` is the hardware Off state: the cpu
-//! halts in `wait_until_online`; it is written at the step exit that published Off and left by the wake IPI of
-//! `ipi_wake`. `Idle` is the idle loop, which halts with `sti; hlt`; `User` is ring 3; `Trap` is the IF=1 kernel
-//! segment running without the own cpu lock (User to Trap at `syscall` and the interrupt gates, Trap to User at
-//! `sysretq`/`iretq`, Trap to Idle when the trap exit diverts after a running-to-idle IPI or a syscall returns
-//! CpuIdle); `InStep` is a cpu that write-holds its own cpu lock with its own `KernelCallPerm` in its `LocalContext`.
-//! `CpuLockedArray::wlock_own_cpu_enter_step` enters it, clearing IF when the lock is granted, and
-//! `CpuLockedArray::exit_step_wunlock_own_cpu` leaves it, setting IF after the release; they are called by
-//! `KernelK::wlock_own_cpu` and `KernelK::wunlock_own_cpu`. The only writers are that enter and that exit,
-//! `ipi_remote_running_to_idle_raw` (to Idle), `ipi_wake` (to Idle), and the boot trampolines; the trap U steps and the
-//! step-boundary havoc account for the trampolines' writes.
+//! TCB model of `CpuOpState`. `Off` is the hardware Off state: the cpu halts in `wait_until_online`; it is written at the
+//! step exit that published Off and left by the wake IPI of `ipi_wake`. `Idle` is the idle loop, which halts with
+//! `sti; hlt`; `User` is ring 3; `Trap` is the kernel segment running without the own cpu lock (User to Trap at `syscall`
+//! and the interrupt gates, Trap to User at `sysretq`/`iretq`, Trap to Idle when the trap exit diverts after a
+//! running-to-idle IPI or a syscall returns CpuIdle); `InStep` is a cpu that write-holds its own cpu lock with its own
+//! `KernelCallPerm` in its `LocalContext`. `CpuLockedArray::wlock_own_cpu_enter_step` enters it, and
+//! `CpuLockedArray::exit_step_wunlock_own_cpu` and `exit_step_wunlock_own_cpu_for_halt` leave it; they are called by
+//! `KernelK::wlock_own_cpu`, `KernelK::wunlock_own_cpu` and `KernelK::wunlock_own_cpu_for_halt`. The only writers are
+//! that enter and those exits, `ipi_remote_running_to_idle_raw` (to Idle), `ipi_wake` (to Idle), and the boot
+//! trampolines; the trap U steps and the step-boundary havoc account for the trampolines' writes.
 //!
 //! TCB model of each cpu's interrupt hardware (`CpuInterruptState`, field `interrupts`): the vectors pending for it
-//! (accepted by its local APIC, or sent and on their way there), its interrupt flag, and whether it is halted. The only
-//! writers are the primitives that execute `cli` / `sti` (the own-cpu enter and exits), the IPI senders (`ipi_wake`,
-//! `ipi_wake_under_work_lock`) and the environment events of `kernel_env_step_spec.rs` (the timer raising its vector, a
-//! delivery, the `sti; hlt` of the trusted halt `halt_until_interrupt`). Abstracted: the local APIC's in-service
-//! register, priorities and EOI. The model lets any pending vector be delivered whenever the flag is set; the real
-//! deliveries are among those because every source is edge-triggered, the glue keeps TPR at 0, and every handler of a
-//! vector that sets an in-service bit signals EOI before anything that may run long or reach the `sti; hlt` of the idle
-//! loop, so in-service vectors only order deliveries (TrustedBase §6.7). Also abstracted: the short stretches of the
-//! trap layer outside kernel steps where the flag is clear (a delivery the model allows there happens at the next `sti`
-//! or `iretq`), and the timer's count (the model lets the timer raise its vector at any time; `kernel_k_timer_raised`
-//! says when the glue's timer does).
+//! (accepted by its local APIC, or sent and on their way there), its interrupt flag (RFLAGS.IF), and whether it executed
+//! `hlt` and has not resumed; and, beside it, the trap layer's control state `halt_decided`: whether the cpu's last kernel
+//! step decided to halt and its `sti; hlt` has not executed yet. The writers are the own-cpu step entry and exits, the IPI
+//! senders (`ipi_wake`, `ipi_wake_for_work`), the remote flushes (their NMI ends a halt), the trusted halt
+//! (`halt_until_interrupt`) and the environment events of `kernel_env_step_spec.rs` (the timer raising its vector, a
+//! delivery, the `sti` before a cpu's first kernel step, the `sti; hlt` of the halt, a halt ended by something outside the
+//! model). Abstracted: the local APIC's in-service register, priorities and EOI. The model lets any pending vector be
+//! delivered whenever the flag is set; the real deliveries are among those because every source is edge-triggered, the
+//! glue keeps TPR at 0, and every handler of a vector that sets an in-service bit signals EOI before anything that may run
+//! long or reach the `sti; hlt` of the idle loop, so in-service vectors only order deliveries (TrustedBase §6.7). Also
+//! abstracted: the timer's count (the model lets the timer raise its vector at any time; `kernel_k_timer_raised` says when
+//! the glue's timer does).
 //!
 //! NMIs are outside this model. They are not maskable, so one can arrive at any instruction, also inside a kernel step.
 //! The remote flushes (`flush_remote_pcid`, `flush_remote_va_range`) send them, and their contracts state their effect
-//! within the sender's step; the platform may send others (firmware or a hypervisor; the glue masks LINT1). An NMI that
-//! ends a `hlt` is recorded at the cpu's next step entry (`CpuOpArray::enter_step`). This is sound only because the
-//! trap layer's NMI handler (`handle_nmi`) serves the flush requests posted to its cpu, does nothing for any other NMI,
-//! returns with `iretq`, and does nothing else: it takes no lock, logs nothing, sends no interrupt, executes no `cli`,
-//! `sti` or EOI (so the interrupt flag, the pending vectors and the halt state are as the interrupted code left them),
-//! and touches no kernel object and no state of the interrupted code but one: when it interrupted ring 0 at the `hlt`
-//! of `veriflat_enable_interrupts_and_halt`, which it can only have done between that `sti` and that `hlt` (a processor
-//! need not hold NMIs back in the STI shadow), it moves the saved `rip` past the `hlt`, so that `halt_until_interrupt`
-//! returns without halting and a vector pending then is delivered at once. In the model that is `kernel_k_halt_issued`
-//! followed by that delivery, or, with no vector pending, a halt that the NMI ended.
+//! within the sender's step, among it that the target is not halted afterwards; the platform may send others (firmware or
+//! a hypervisor; the glue masks LINT1), and the end of a halt by one of those is the event `kernel_k_halt_ended`. This is
+//! sound only because the trap layer's NMI handler (`handle_nmi`) serves the flush requests posted to its cpu, does nothing
+//! for any other NMI, returns with `iretq`, and does nothing else: it takes no lock, logs nothing, sends no interrupt,
+//! executes no `cli`, `sti` or EOI (so the interrupt flag and the pending vectors are as the interrupted code left them),
+//! and touches no kernel object and no state of the interrupted code but one: when it interrupted ring 0 at the `hlt` of
+//! `veriflat_enable_interrupts_and_halt`, which it can only have done between that `sti` and that `hlt` (a processor need
+//! not hold NMIs back in the STI shadow) or after an SMI handler restarted that halt, it moves the saved `rip` past the
+//! `hlt`, so that `halt_until_interrupt` returns without halting, or after a shorter halt. `kernel_k_sti_hlt_executed`
+//! leaves open whether the cpu halts, so either is one of its outcomes.
 use vstd::prelude::*;
 use crate::*;
 
@@ -86,23 +84,44 @@ pub ghost enum InterruptVector {
 /// The interrupt hardware of one cpu: the vectors pending for it, each accepted by its local APIC (in its IRR) or sent and
 /// on its way there, at most one instance each (the IRR has one bit per vector: a vector raised again while pending
 /// merges with it; once one is delivered, one more instance can be accepted while the first is in service, which the model
-/// shows as a new raise); its interrupt flag; and whether it executed `hlt` and waits for an interrupt.
+/// shows as a new raise); its interrupt flag, RFLAGS.IF; and whether it executed `hlt` and has not resumed.
+///
+/// `interrupt_flag` is the hardware flag before and after every kernel step and every environment event. The instructions
+/// that change it between those points are the `cli` before the instruction that grants the own-cpu lock and the `sti`
+/// after the release that ends a step (each touches only its own cpu, so the step is placed at one instant with it), the
+/// `sti` before a cpu's first kernel step (`kernel_k_interrupts_enabled`) and the `sti` of `sti; hlt`
+/// (`kernel_k_sti_hlt_executed`). The hardware also clears the flag at every gate and at `syscall`, and the trap layer
+/// clears it on its own way out; each such stretch lies inside one event, which begins and ends with the flag set:
+/// `kernel_k_trap_enter` (the gate or `syscall` to the trampoline's `sti`), `kernel_k_interrupt_delivered` in ring 0 (the
+/// handler, to its `iretq`), `kernel_k_trap_return` and `kernel_k_trap_divert` (the `cli` of `restore_frame` to the
+/// return, or to the `sti` on the idle stack); or inside an excursion that writes no model state and is no event: a round
+/// of the own-cpu lock that loses (its `cli`, then `sti`), a ring-3 `int3` (its gate to the `iretq` of `restore_frame`), an
+/// NMI, a machine check (fatal), and the trap layer's console output, which restores the flag.
 pub ghost struct CpuInterruptState {
     pub pending: Set<InterruptVector>,
-    pub interrupts_on: bool,
+    pub interrupt_flag: bool,
     pub halted: bool,
 }
 
-/// Running state of every cpu, the user stores in its store buffer and its interrupt hardware, written only by the TCB
-/// primitives of this module and by the hardware primitives that take it (the remote flushes of `cpu_tlb_flush.rs`, the
-/// IPI senders, the trusted halt). Only the unverified boot glue creates it, as the `Tracked::assume_new()` argument of
-/// `finish_init_from_boot`, whose `requires` the glue guarantees: cpu 0 Idle, every other cpu Off (not yet started), every
-/// store buffer empty, no vector pending and no cpu halted.
+/// Running state of every cpu, the user stores in its store buffer, its interrupt hardware and the trap layer's halt
+/// decision, written only by the TCB primitives of this module and by the hardware primitives that take it (the remote
+/// flushes of `cpu_tlb_flush.rs`, the IPI senders, the trusted halt). The unverified boot glue creates it with
+/// `Tracked::assume_new()` in two places: once as the argument of `finish_init_from_boot`, whose `requires` the glue
+/// guarantees (cpu 0 Idle, every other cpu Off, every store buffer empty, every interrupt flag clear, no cpu halted, no halt
+/// decided), and at every call of `halt_until_interrupt`, whose `requires` speak of the kernel's own token at the call
+/// (TrustedBase §4, §6.1).
 pub tracked struct CpuOpArray {
     ghost ops: Seq<CpuOpState>,
     ghost store_buffers: Map<CpuId, Set<PendingStore>>,
     ghost interrupts: Seq<CpuInterruptState>,
+    ghost halt_decided: Seq<bool>,
 }
+
+/// Whether a processor with id `cpu_id` exists and was started at boot (the trap layer's `cpu::is_started`, fixed once
+/// `start_aps` has returned). An id without one stays Off for good.
+// TCB: uninterpreted. The glue sends no IPI to an id without a processor (`veriflat_send_ipi`) and refuses `cpu_online` and
+// `cpu_online_child` for one before it calls verified code (`cpu::present_cpus`).
+pub uninterp spec fn cpu_present(cpu_id: CpuId) -> bool;
 
 impl CpuOpArray {
     pub closed spec fn view(&self) -> Seq<CpuOpState> { self.ops }
@@ -117,78 +136,95 @@ impl CpuOpArray {
     /// The interrupt hardware of every cpu.
     pub closed spec fn interrupts(&self) -> Seq<CpuInterruptState> { self.interrupts }
 
+    /// For each cpu, whether its last kernel step decided to halt and its `sti; hlt` has not executed yet. Control state of
+    /// the trap layer, not hardware: the step exit that leaves the interrupt flag clear sets it (`exit_step_for_halt`),
+    /// `sti; hlt` clears it (`kernel_k_sti_hlt_executed`, `halt_until_interrupt`), and in between the cpu executes no
+    /// instruction that sets its interrupt flag.
+    pub closed spec fn halt_decided(&self) -> Seq<bool> { self.halt_decided }
+
     /// TCB: cpu `cpu_id` enters a kernel step by write-locking its own cpu in `CpuLockedArray::wlock_own_cpu_enter_step`; the
     /// LOCKed instruction that grants the lock drains its store buffer, and the `cli` under the lock guard clears its
-    /// interrupt flag. A cpu that executes is not halted (an NMI may have ended its `hlt`).
+    /// interrupt flag. A cpu that executes exists, is not halted and has no halt decided.
     #[verifier::external_body]
-    pub(crate) proof fn enter_step(tracked &mut self, cpu_id: CpuId)
+    pub(in crate::cpu) proof fn enter_step(tracked &mut self, cpu_id: CpuId)
         requires
             index_valid(NUM_CPUS, cpu_id),
         ensures
             final(self).view() == old(self).view().update(cpu_id as int, CpuOpState::InStep),
             final(self).store_buffers() == old(self).store_buffers().insert(cpu_id, Set::<PendingStore>::empty()),
-            final(self).interrupts() == old(self).interrupts().update(cpu_id as int, CpuInterruptState { interrupts_on: false, halted: false, ..old(self).interrupts()[cpu_id as int] }),
+            final(self).interrupts() == old(self).interrupts().update(cpu_id as int, CpuInterruptState { interrupt_flag: false, halted: false, ..old(self).interrupts()[cpu_id as int] }),
+            final(self).halt_decided() == old(self).halt_decided().update(cpu_id as int, false),
+            cpu_present(cpu_id),
     { unimplemented!() }
 
     /// TCB: cpu `cpu_id` leaves its kernel step in `CpuLockedArray::exit_step_wunlock_own_cpu` and rests in the state its
     /// scheduling state implies; the `sti` after the release sets its interrupt flag.
     #[verifier::external_body]
-    pub(crate) proof fn exit_step(tracked &mut self, cpu_id: CpuId, state: CpuState)
+    pub(in crate::cpu) proof fn exit_step(tracked &mut self, cpu_id: CpuId, state: CpuState)
         requires
             index_valid(NUM_CPUS, cpu_id),
         ensures
             final(self).view() == old(self).view().update(cpu_id as int, cpu_op_after_step(state)),
             final(self).store_buffers() == old(self).store_buffers(),
-            final(self).interrupts() == old(self).interrupts().update(cpu_id as int, CpuInterruptState { interrupts_on: true, ..old(self).interrupts()[cpu_id as int] }),
+            final(self).interrupts() == old(self).interrupts().update(cpu_id as int, CpuInterruptState { interrupt_flag: true, ..old(self).interrupts()[cpu_id as int] }),
+            final(self).halt_decided() == old(self).halt_decided(),
     { unimplemented!() }
 
     /// TCB: cpu `cpu_id` leaves its kernel step in `CpuLockedArray::exit_step_wunlock_own_cpu_for_halt` and rests in
-    /// the state its scheduling state implies, with its interrupt flag still clear: no `sti` follows the release.
+    /// the state its scheduling state implies, with its interrupt flag still clear (no `sti` follows the release) and its
+    /// halt decided: the trap layer's next action is `sti; hlt` (`halt_until_interrupt`).
     #[verifier::external_body]
-    pub(crate) proof fn exit_step_for_halt(tracked &mut self, cpu_id: CpuId, state: CpuState)
+    pub(in crate::cpu) proof fn exit_step_for_halt(tracked &mut self, cpu_id: CpuId, state: CpuState)
         requires
             index_valid(NUM_CPUS, cpu_id),
         ensures
             final(self).view() == old(self).view().update(cpu_id as int, cpu_op_after_step(state)),
             final(self).store_buffers() == old(self).store_buffers(),
             final(self).interrupts() == old(self).interrupts(),
+            final(self).halt_decided() == old(self).halt_decided().update(cpu_id as int, true),
     { unimplemented!() }
 
     /// TCB: the IPI of `ipi_remote_running_to_idle_raw` moves remote cpu `cpu_id` to its idle loop; called only there. Taking
     /// the interrupt drains its store buffer. The vector it raises is taken before the sender's call returns (the target
     /// runs its victim, so it is neither inside a kernel step nor halted), so the target's interrupt state ends unchanged.
     #[verifier::external_body]
-    pub(crate) proof fn ipi_running_to_idle(tracked &mut self, cpu_id: CpuId)
+    pub(in crate::cpu) proof fn ipi_running_to_idle(tracked &mut self, cpu_id: CpuId)
         requires
             index_valid(NUM_CPUS, cpu_id),
         ensures
             final(self).view() == old(self).view().update(cpu_id as int, CpuOpState::Idle),
             final(self).store_buffers() == old(self).store_buffers().insert(cpu_id, Set::<PendingStore>::empty()),
             final(self).interrupts() == old(self).interrupts(),
+            final(self).halt_decided() == old(self).halt_decided(),
     { unimplemented!() }
 
-    /// TCB: a wake-up IPI sent by `ipi_wake_under_work_lock` to cpu `cpu_id`: the wake-up vector joins its pending
-    /// vectors; called only there.
+    /// TCB: a wake-up IPI sent by `ipi_wake_for_work` to cpu `cpu_id`: the wake-up vector joins its pending vectors if a
+    /// processor with that id exists (the glue sends nothing otherwise); called only there.
     #[verifier::external_body]
-    pub(crate) proof fn ipi_wake_under_work_lock(tracked &mut self, cpu_id: CpuId)
+    pub(in crate::cpu) proof fn ipi_wake_for_work(tracked &mut self, cpu_id: CpuId)
         requires
             index_valid(NUM_CPUS, cpu_id),
         ensures
             final(self).view() == old(self).view(),
             final(self).store_buffers() == old(self).store_buffers(),
-            final(self).interrupts() == old(self).interrupts().update(cpu_id as int, CpuInterruptState { pending: old(self).interrupts()[cpu_id as int].pending.insert(InterruptVector::Wake), ..old(self).interrupts()[cpu_id as int] }),
+            final(self).interrupts() == if cpu_present(cpu_id) {
+                old(self).interrupts().update(cpu_id as int, CpuInterruptState { pending: old(self).interrupts()[cpu_id as int].pending.insert(InterruptVector::Wake), ..old(self).interrupts()[cpu_id as int] })
+            } else { old(self).interrupts() },
+            final(self).halt_decided() == old(self).halt_decided(),
     { unimplemented!() }
 
-    /// TCB: the wake-up IPI of `ipi_wake` releases remote cpu `cpu_id` from `wait_until_online` into its idle loop;
-    /// called only there. The wake-up vector joins the target's pending vectors.
+    /// TCB: the wake-up IPI of `ipi_wake` releases remote cpu `cpu_id`, which exists, from `wait_until_online` into its
+    /// idle loop; called only there. The wake-up vector joins the target's pending vectors.
     #[verifier::external_body]
-    pub(crate) proof fn mark_idle_after_wake(tracked &mut self, cpu_id: CpuId)
+    pub(in crate::cpu) proof fn mark_idle_after_wake(tracked &mut self, cpu_id: CpuId)
         requires
             index_valid(NUM_CPUS, cpu_id),
+            cpu_present(cpu_id),
         ensures
             final(self).view() == old(self).view().update(cpu_id as int, CpuOpState::Idle),
             final(self).store_buffers() == old(self).store_buffers(),
             final(self).interrupts() == old(self).interrupts().update(cpu_id as int, CpuInterruptState { pending: old(self).interrupts()[cpu_id as int].pending.insert(InterruptVector::Wake), ..old(self).interrupts()[cpu_id as int] }),
+            final(self).halt_decided() == old(self).halt_decided(),
     { unimplemented!() }
 }
 

@@ -418,9 +418,10 @@ impl Cpu {
 
 impl CpuLockedArray {
     /// TCB: write-lock the own cpu `cpu_id` unless a killer marked it, and enter its kernel step. When the lock is granted
-    /// the cpu clears its interrupt flag under the lock guard (`cli`, `veriflat_disable_interrupts`; a failed attempt sets
-    /// it again); the lock then records the cpu as holder, the cpu's kernel-call permission moves from the cpu object into
-    /// the local context, and its running state becomes InStep. A marked cpu returns `None` at once and nothing changes.
+    /// the cpu clears its interrupt flag under the lock guard (`cli`, `veriflat_disable_interrupts`; a round that loses
+    /// sets it again: the trap layer calls every verified entry with the flag set, TrustedBase §6.1); the lock then records
+    /// the cpu as holder, the cpu's kernel-call permission moves from the cpu object into the local context, and its running
+    /// state becomes InStep. A marked cpu returns `None` at once and nothing changes.
     #[verifier::external_body]
     pub fn wlock_own_cpu_enter_step(&mut self, cpu_id: CpuId, Tracked(cpu_op): Tracked<&mut CpuOpArray>, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Option<Tracked<LockPerm>>)
         requires
@@ -464,7 +465,9 @@ impl CpuLockedArray {
             ret is Some ==> final(lctx).kernel_call_perm() == Some(cpu_id),
             ret is Some ==> final(cpu_op).view() == old(cpu_op).view().update(cpu_id as int, CpuOpState::InStep),
             ret is Some ==> final(cpu_op).store_buffers() == old(cpu_op).store_buffers().insert(cpu_id, Set::<PendingStore>::empty()),
-            ret is Some ==> final(cpu_op).interrupts() == old(cpu_op).interrupts().update(cpu_id as int, CpuInterruptState { interrupts_on: false, halted: false, ..old(cpu_op).interrupts()[cpu_id as int] }),
+            ret is Some ==> final(cpu_op).interrupts() == old(cpu_op).interrupts().update(cpu_id as int, CpuInterruptState { interrupt_flag: false, halted: false, ..old(cpu_op).interrupts()[cpu_id as int] }),
+            ret is Some ==> final(cpu_op).halt_decided() == old(cpu_op).halt_decided().update(cpu_id as int, false),
+            ret is Some ==> cpu_present(cpu_id),
     {
         let ret = self.wlock_unless_killed_cli(cpu_id, Tracked(&mut *lctx), Ghost(KernelObjId::Cpu(cpu_id)));
         if ret.is_none() {
@@ -525,7 +528,8 @@ impl CpuLockedArray {
             unlock_ensures(old(lctx), final(lctx), KernelObjId::Cpu(cpu_id), old(self).lock_id_by_index(cpu_id)),
             final(cpu_op).view() == old(cpu_op).view().update(cpu_id as int, cpu_op_after_step(old(self).spec_index(cpu_id).view().view().view().state)),
             final(cpu_op).store_buffers() == old(cpu_op).store_buffers(),
-            final(cpu_op).interrupts() == old(cpu_op).interrupts().update(cpu_id as int, CpuInterruptState { interrupts_on: true, ..old(cpu_op).interrupts()[cpu_id as int] }),
+            final(cpu_op).interrupts() == old(cpu_op).interrupts().update(cpu_id as int, CpuInterruptState { interrupt_flag: true, ..old(cpu_op).interrupts()[cpu_id as int] }),
+            final(cpu_op).halt_decided() == old(cpu_op).halt_decided(),
     {
         let Tracked(lock_perm) = lock_perm;
         let cpu = self.borrow_mut(cpu_id, Tracked(&*lctx), Tracked(&lock_perm));
@@ -538,8 +542,9 @@ impl CpuLockedArray {
         self.wunlock_sti(cpu_id, Tracked(&mut *lctx), Tracked(lock_perm), Ghost(KernelObjId::Cpu(cpu_id)));
     }
 
-    /// TCB: as `exit_step_wunlock_own_cpu`, but the cpu leaves its interrupt flag clear: the release is not followed by
-    /// `sti`. Only for an Idle or Off cpu whose trap layer executes `sti; hlt` next (`halt_until_interrupt`).
+    /// TCB: as `exit_step_wunlock_own_cpu`, but the cpu leaves its interrupt flag clear (the release is not followed by
+    /// `sti`) and its halt decided. Only for an Idle or Off cpu whose trap layer executes `sti; hlt` next
+    /// (`halt_until_interrupt`).
     #[verifier::external_body]
     pub fn exit_step_wunlock_own_cpu_for_halt(&mut self, cpu_id: CpuId, Tracked(cpu_op): Tracked<&mut CpuOpArray>, Tracked(lctx): Tracked<&mut LocalContext>, lock_perm: Tracked<LockPerm>)
         requires
@@ -582,6 +587,7 @@ impl CpuLockedArray {
             final(cpu_op).view() == old(cpu_op).view().update(cpu_id as int, cpu_op_after_step(old(self).spec_index(cpu_id).view().view().view().state)),
             final(cpu_op).store_buffers() == old(cpu_op).store_buffers(),
             final(cpu_op).interrupts() == old(cpu_op).interrupts(),
+            final(cpu_op).halt_decided() == old(cpu_op).halt_decided().update(cpu_id as int, true),
     {
         let Tracked(lock_perm) = lock_perm;
         let cpu = self.borrow_mut(cpu_id, Tracked(&*lctx), Tracked(&lock_perm));
@@ -752,6 +758,7 @@ impl CpuLockedArray {
             final(cpu_op).view() == old(cpu_op).view().update(cpu_id as int, CpuOpState::Idle),
             final(cpu_op).store_buffers() == old(cpu_op).store_buffers().insert(cpu_id, Set::<PendingStore>::empty()),
             final(cpu_op).interrupts() == old(cpu_op).interrupts(),
+            final(cpu_op).halt_decided() == old(cpu_op).halt_decided(),
             final(cpu_trap_frame).view() == old(cpu_trap_frame).view().remove(cpu_id),
             ret.view().addr() == old(cpu_trap_frame).view()[cpu_id].addr(),
             ret.view().value() == if old(cpu_op).view()[cpu_id as int] is User { cpu_regs.view()[cpu_id as int] } else { old(cpu_trap_frame).view()[cpu_id].value() },
@@ -786,6 +793,7 @@ impl CpuLockedArray {
             self.spec_index(cpu_id).view().view().kernel_call_perm() == Some(cpu_id),
             self.spec_index(cpu_id).view().view().view().state is Idle,
             old(cpu_op).view()[cpu_id as int] is Off,
+            cpu_present(cpu_id),
             cpu_lock_perm.view().state() is WriteLock,
             cpu_lock_perm.view().thread_id() == lctx.thread_id(),
             cpu_lock_perm.view().token() == self.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
@@ -793,6 +801,7 @@ impl CpuLockedArray {
             final(cpu_op).view() == old(cpu_op).view().update(cpu_id as int, CpuOpState::Idle),
             final(cpu_op).store_buffers() == old(cpu_op).store_buffers(),
             final(cpu_op).interrupts() == old(cpu_op).interrupts().update(cpu_id as int, CpuInterruptState { pending: old(cpu_op).interrupts()[cpu_id as int].pending.insert(InterruptVector::Wake), ..old(cpu_op).interrupts()[cpu_id as int] }),
+            final(cpu_op).halt_decided() == old(cpu_op).halt_decided(),
     {
         let cpu = self.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(lctx), cpu_lock_perm);
         ipi_wake(cpu_id, Tracked(&mut *cpu_op), Tracked(cpu.kernel_call_perm.borrow().tracked_borrow()), Tracked(lctx));

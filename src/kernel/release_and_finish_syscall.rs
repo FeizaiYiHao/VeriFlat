@@ -471,6 +471,7 @@ verus! {
             final(steps).snapshot_k() == *final(krnl),
             final(krnl).cpu_op.view().view() == old(krnl).cpu_op.view().view().update(cpu_id as int, cpu_op_after_step(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state)),
             final(krnl).cpu_op.view().interrupts() == old(krnl).cpu_op.view().interrupts(),
+            final(krnl).cpu_op.view().halt_decided() == old(krnl).cpu_op.view().halt_decided().update(cpu_id as int, true),
             final(lctx).kernel_call_perm() is None,
     {
         assert(old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid)) by {

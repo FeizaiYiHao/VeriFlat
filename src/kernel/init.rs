@@ -644,8 +644,10 @@ pub open spec fn boot_kernel_state(
     &&& krnl.cpu_op.view().view() == Seq::new(NUM_CPUS as nat, |i: int| if i == 0 { CpuOpState::Idle } else { CpuOpState::Off })
     &&& forall|cpu_id: CpuId| #![trigger krnl.cpu_op.view().store_buffer(cpu_id)] krnl.cpu_op.view().store_buffer(cpu_id) == Set::<PendingStore>::empty()
     &&& krnl.cpu_op.view().interrupts().len() == NUM_CPUS
-    &&& forall|cpu_id: CpuId| #![trigger krnl.cpu_op.view().interrupts()[cpu_id as int]] index_valid(NUM_CPUS, cpu_id) ==> !krnl.cpu_op.view().interrupts()[cpu_id as int].halted
-    &&& krnl.cpu_op.view().interrupts()[0].interrupts_on
+    &&& krnl.cpu_op.view().halt_decided().len() == NUM_CPUS
+    &&& forall|cpu_id: CpuId| #![trigger krnl.cpu_op.view().interrupts()[cpu_id as int]] index_valid(NUM_CPUS, cpu_id)
+        ==> !krnl.cpu_op.view().interrupts()[cpu_id as int].interrupt_flag && !krnl.cpu_op.view().interrupts()[cpu_id as int].halted && !krnl.cpu_op.view().halt_decided()[cpu_id as int]
+    &&& cpu_present(0)
     &&& krnl.cpu_regs.view().view().len() == NUM_CPUS
     &&& krnl.cpu_trap_frame.view().view() == Map::<CpuId, TrapFramePerm>::empty()
     &&& krnl.cpu_fp.view().view() == Seq::new(NUM_CPUS as nat, |i: int| fp_init_state())
@@ -1067,10 +1069,13 @@ pub fn finish_init_from_boot(
         cpu_op.view() == Seq::new(NUM_CPUS as nat, |i: int| if i == 0 { CpuOpState::Idle } else { CpuOpState::Off }),
         forall|cpu_id: CpuId| #![trigger cpu_op.store_buffer(cpu_id)] cpu_op.store_buffer(cpu_id) == Set::<PendingStore>::empty(),
         cpu_op.interrupts().len() == NUM_CPUS,
-        forall|cpu_id: CpuId| #![trigger cpu_op.interrupts()[cpu_id as int]] index_valid(NUM_CPUS, cpu_id) ==> cpu_op.interrupts()[cpu_id as int].pending.is_empty() && !cpu_op.interrupts()[cpu_id as int].halted,
-        // The boot cpu's interrupt flag counts as set: the trap layer sets it (`enter_first_thread`) before the cpu's first
-        // kernel step and runs only its own code in between.
-        cpu_op.interrupts()[0].interrupts_on,
+        cpu_op.halt_decided().len() == NUM_CPUS,
+        // Every cpu is handed over with its interrupt flag clear, not halted and with no halt decided: each executes `sti`
+        // before its first kernel step (`kernel_k_interrupts_enabled`). Nothing is assumed about pending vectors.
+        forall|cpu_id: CpuId| #![trigger cpu_op.interrupts()[cpu_id as int]] index_valid(NUM_CPUS, cpu_id)
+            ==> !cpu_op.interrupts()[cpu_id as int].interrupt_flag && !cpu_op.interrupts()[cpu_id as int].halted && !cpu_op.halt_decided()[cpu_id as int],
+        // The boot cpu exists.
+        cpu_present(0),
         cpu_regs.view() == Seq::new(NUM_CPUS as nat, |i: int| *initial_regs),
         cpu_fp.view() == Seq::new(NUM_CPUS as nat, |i: int| fp_init_state()),
         fp_components() == set![0nat, 1, 2] || fp_components() == set![0nat, 1, 2, 5, 6, 7],

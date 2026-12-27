@@ -1,6 +1,5 @@
 use vstd::prelude::*;
 use crate::*;
-use super::syscall_ipc_wake::ipc_wake_peer_cpu;
 use super::syscall_ipc_queue::{ipc_dequeue_endpoint_waiter, ipc_schedule_endpoint_waiter};
 #[cfg(verus_keep_ghost)]
 use super::syscall_ipc_cpu_spec::ipc_cpu_rendezvous_eof_transition_framing;
@@ -661,8 +660,7 @@ verus! {
             final(lctx).scheduler_lock_map().dom() =~= set![(peer_sched_ptr, wake_cpu_id)],
             typed_lock_map_contains_mode(final(lctx).scheduler_lock_map(), (peer_sched_ptr, wake_cpu_id), TypedLockMode::Write),
             *final(krnl) == (KernelK { cpu_arr: final(krnl).cpu_arr, cpu_set_mp: final(krnl).cpu_set_mp, sched_mp: final(krnl).sched_mp, cpu_op: final(krnl).cpu_op, ..*old(krnl) }),
-            cpu_op_unchanged_or_wake_raised(old(krnl).cpu_op.view(), final(krnl).cpu_op.view(), wake_cpu_id),
-            wake_cpu_id != cpu_id ==> !cpu_halting(final(krnl).cpu_op.view(), wake_cpu_id),
+            final(krnl).cpu_op == old(krnl).cpu_op,
             ({
                 let transfer_cpu = old(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view();
                 &&& ret.0 == if transfer_cpu.owning_ctn != source_container { RetValueType::ErrorIpcCpuOwnerMismatch }
@@ -768,9 +766,6 @@ verus! {
         let second_perm = krnl.wlock_cpu_set(second_cpu_set, Tracked(&mut *lctx));
         let (Tracked(source_cpu_set_lock_perm), Tracked(target_cpu_set_lock_perm)) = if source_cpu_set < target_cpu_set { (first_perm, second_perm) } else { (second_perm, first_perm) };
         let Tracked(peer_scheduler_lock_perm) = krnl.wlock_scheduler_shard(peer_sched_ptr, wake_cpu_id, Tracked(&mut *lctx));
-        // The peer goes onto its last cpu's shard, and that cpu may be halted: the wake-up vector, sent while this cpu holds
-        // the shard, makes it look at the shard after this section.
-        ipc_wake_peer_cpu(krnl, Tracked(&*lctx), cpu_id, peer_sched_ptr, wake_cpu_id);
         let source_set = krnl.cpu_set_mp.borrow_typed(source_cpu_set, Ghost(lctx.cpu_set_lock_map()), Tracked(&*lctx), Tracked(&source_cpu_set_lock_perm));
         let result = if !source_set.owned_cpus.contains(transfer_cpu_id) {
             RetValueType::ErrorIpcCpuOwnerMismatch
@@ -1025,6 +1020,23 @@ verus! {
             krnl, Tracked(&mut *lctx), cpu_id, current_thrd_ptr, peer_thrd_ptr, source_container, target_container, target_container_depth, source_cpu_set, target_cpu_set,
             peer_sched_ptr, wake_cpu_id, transfer_cpu_id,
         );
+        // The peer goes onto its last cpu's shard, and that cpu may be halted. The section's last acquisition is behind it (the
+        // off cpu of the transfer), so it ends the Acquire phase and sends the wake-up IPI while this cpu holds the shard: the
+        // target looks at the shard after this section.
+        proof { lctx.enter_kernel_view_release(); }
+        if wake_cpu_id != cpu_id {
+            ipi_wake_for_work(wake_cpu_id, Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
+        }
+        proof {
+            cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, wake_cpu_id);
+            cpu_interrupt_state_wf_at(old(krnl).cpu_op.view(), wake_cpu_id);
+            assert(cpu_op_unchanged_or_wake_raised(old(krnl).cpu_op.view(), krnl.cpu_op.view(), wake_cpu_id));
+            assert(wake_cpu_id != cpu_id ==> !(krnl.cpu_op.view().view()[wake_cpu_id as int] is Idle && cpu_halting_with_no_vector_pending(krnl.cpu_op.view(), wake_cpu_id))) by {
+                if wake_cpu_id != cpu_id && cpu_present(wake_cpu_id) {
+                    assert(krnl.cpu_op.view().interrupts()[wake_cpu_id as int].pending.contains(InterruptVector::Wake));
+                }
+            };
+        }
         let peer_result = if let RetValueType::Success = result { if is_send { RetValueType::SuccessUsize { value: transfer_cpu_id } } else { RetValueType::Success } } else { result };
         let caller_result = if let RetValueType::Success = result { if !is_send { RetValueType::SuccessUsize { value: transfer_cpu_id } } else { RetValueType::Success } } else { result };
         let ghost cpu_transfer: Option<(CpuId, RwLockThreadPtr)> = if result is Success { Some((transfer_cpu_id, if is_send { peer_thrd_ptr } else { current_thrd_ptr })) } else { None };
@@ -1045,7 +1057,6 @@ verus! {
         let (scheduler_node_addr, scheduler_node_perm) = ipc_schedule_endpoint_waiter(&mut krnl.thrd_mp, Tracked(&*lctx), peer_thrd_ptr, wake_cpu_id, current_thrd_ptr, peer_result, Tracked(endpoint_node_perm), Tracked(&peer_thread_lock_perm));
         scheduler_map_enqueue_scheduled_thread(&mut krnl.sched_mp, peer_sched_ptr, wake_cpu_id, peer_thrd_ptr, scheduler_node_addr, scheduler_node_perm, Tracked(&*lctx), Tracked(&peer_scheduler_lock_perm));
         proof {
-            lctx.enter_kernel_view_release();
             lctx.update_lock_id(KernelObjId::Thread(peer_thrd_ptr), old_peer_thread_lock_id, krnl.thrd_mp.lock_id_by_key(peer_thrd_ptr));
             scheduler_objects_wf_implies_map_perms_wf(old(krnl).sched_mp); scheduler_objects_wf_at(old(krnl).sched_mp, peer_sched_ptr);
             assert(ipc_cpu_rendezvous_eof_transition_framing(
