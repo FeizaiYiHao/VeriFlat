@@ -29,7 +29,7 @@
 //!
 //! NMIs are outside this model. They are not maskable, so one can arrive at any instruction, also inside a kernel step.
 //! The remote flushes (`flush_remote_pcid`, `flush_remote_va_range`) send them, and their contracts state their effect
-//! within the sender's step; the platform may send others (a BMC or the chipset; the glue masks LINT1). An NMI that
+//! within the sender's step; the platform may send others (firmware or a hypervisor; the glue masks LINT1). An NMI that
 //! ends a `hlt` is recorded at the cpu's next step entry (`CpuOpArray::enter_step`). This is sound only because the
 //! trap layer's NMI handler (`handle_nmi`) serves the flush requests posted to its cpu, does nothing for any other NMI,
 //! returns with `iretq`, and does nothing else: it takes no lock, logs nothing, sends no interrupt, executes no `cli`,

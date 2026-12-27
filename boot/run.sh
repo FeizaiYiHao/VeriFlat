@@ -8,6 +8,9 @@
 # kill_stress checks without ticks, but an idle, halted cpu then wakes only at some other interrupt and an offline request
 # sends no IPI, so its waits for such a cpu to go Off time out: the self-test fails in this build (README.md, Known
 # limitations).
+# NMI_STORM=1 (test only) builds the kernel and dom0 with feature `nmi-storm`: every wake-up IPI is followed, after a random
+# delay, by a flush NMI to its target, and dom0's `halt_wake` check runs 10000 online/offline cycles instead of 20; with
+# NO_TIMER=1 a wake-up lost at a halt hangs the boot (boot/run-all.sh variant `nmi-storm`).
 # VERIFLAT_BOOT_2M_BLOCKS=n (default 4) sets the free 2M blocks of the kernel build, the root container's 2M quota;
 # VERIFLAT_BOOT_1G_BLOCKS=0|1 (default 1) sets the free 1G block [1 GiB, 2 GiB) of the kernel build, the root container's
 # 1G quota (0 without CPUID pdpe1gb). The page array covers [0, 4 GiB); `-m 2304` is RAM, the rest stays Unavailable,
@@ -43,6 +46,7 @@ cd "$(dirname "$0")"
 PROFILE=${PROFILE:-release}
 BUILD_FEATURES=()
 if [ -n "${NO_TIMER:-}" ]; then BUILD_FEATURES+=(--features kernel/no-timer); fi
+if [ -n "${NMI_STORM:-}" ]; then BUILD_FEATURES+=(--features kernel/nmi-storm,dom0/nmi-storm); fi
 cargo +1.99.1 build --profile "$PROFILE" -p aloader -p kernel -p dom0 "${BUILD_FEATURES[@]}"
 OUT=target/x86_64-unknown-none/$PROFILE
 # The kernel must stay soft-float: the run stops (exit status 2) when its ELF contains floating-point or vector code.

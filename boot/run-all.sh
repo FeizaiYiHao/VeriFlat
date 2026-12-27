@@ -20,6 +20,11 @@
 #   no-xsavec         SMP 4 on a CPU model without `xsavec` (`-cpu host,+invtsc,-xsavec`): the kernel picks `xsaveopt` itself.
 #   no-1g             SMP 4 on a CPU model without pdpe1gb and a kernel built without the free 1G block: the six 1G syscalls
 #                     must be skipped (on this host the default boot runs them; a host without pdpe1gb would skip them there).
+#   nmi-storm         the `no-timer` kernel at SMP 4 with NMI_STORM=1 (test feature `nmi-storm` of kernel and dom0): every
+#                     wake-up IPI is followed, after a random delay, by a flush NMI to its target, and dom0's `halt_wake` runs
+#                     10000 online/offline cycles of CPUs 1-3; without ticks a wake-up lost at a halt hangs the boot. Under KVM no
+#                     NMI lands between the `sti` and the `hlt` (KVM waits for the STI shadow to end), so the exit line counts
+#                     no skipped halt there; the variant checks that NMIs around halts lose no wake-up.
 #   no-timer          known failing: the `no-timer` kernel at SMP 4. dom0 skips orphan_pull and kill_stress there, but an
 #                     offline request sends no IPI, so its waits for an idle CPU to go Off time out (README, Known limitations).
 # orphan_pull runs in every timer boot (it is skipped only without ticks, in no-timer); the 1G syscalls run in every boot on a
@@ -39,6 +44,7 @@ VARIANTS=(
     "no-xsavec|SMP=4|-cpu host,+invtsc,-xsavec|1|saved with xsaveopt"
     "no-1g|SMP=4 VERIFLAT_BOOT_1G_BLOCKS=0|-cpu host,+invtsc,-pdpe1gb|1|self-test: mmap_1g skipped"
     "no-timer|SMP=4 NO_TIMER=1 BOOT_TIMEOUT=120||0|self-test: kill_stress skipped"
+    "nmi-storm|SMP=4 NO_TIMER=1 NMI_STORM=1||1|nmi-storm: flush NMIs after wake-up IPIs"
 )
 
 if [ "${1:-}" = --list ]; then
