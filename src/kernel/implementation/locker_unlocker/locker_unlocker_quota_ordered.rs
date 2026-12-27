@@ -55,10 +55,7 @@ impl KernelK {
             assert(self.allc_4k_mp.typed_quota_lock_map_aligned(lctx.allocator_quota_4k_lock_map(), lctx.thread_id())) by { reveal(UnLockedMap::typed_quota_lock_map_aligned); };
             assert(self.allc_4k_mp.typed_cache_lock_map_aligned(lctx.allocator_cache_4k_lock_map(), lctx.thread_id())) by { reveal(UnLockedMap::typed_cache_lock_map_aligned); };
             assert(self.allc_4k_mp.typed_global_pool_lock_map_aligned(lctx.allocator_global_pool_4k_lock_map(), lctx.thread_id())) by { reveal(UnLockedMap::typed_global_pool_lock_map_aligned); };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
-            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
-            assert(allocator_invariant_fields_unchanged(old(self).allc_4k_mp, self.allc_4k_mp)) by { allocator_quota_lock_op_implies_allocator_invariant_fields_unchanged(old(self).allc_4k_mp, self.allc_4k_mp, alloc_ptr_4k); };
-            allocator_4k_lock_op_eof(*old(self), *self, alloc_ptr_4k);
+            wlock_allocator_quota_4k_ordered_eof(*old(self), *self, alloc_ptr_4k);
         }
         ret
     }
@@ -175,5 +172,32 @@ impl KernelK {
         }
         ret
     }
+}
+
+/// Closes `inv()` and the unchanged-field facts after the 4K quota lock of `wlock_allocator_quota_4k_ordered`, apart from
+/// the function's lock-map goals, so that the two groups do not share one query.
+proof fn wlock_allocator_quota_4k_ordered_eof(pre: KernelK, post: KernelK, alloc_ptr_4k: RwLockPageAllocatorPtr)
+    requires
+        pre.inv(),
+        post == (KernelK { allc_4k_mp: post.allc_4k_mp, ..pre }),
+        post.allc_4k_mp.perms_wf(),
+        post.allc_4k_mp.dom() =~= pre.allc_4k_mp.dom(),
+        post.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, alloc_ptr_4k),
+        post.allc_4k_mp.spec_index(alloc_ptr_4k).inv(),
+        post.allc_4k_mp.spec_index(alloc_ptr_4k).owning_ctn == pre.allc_4k_mp.spec_index(alloc_ptr_4k).owning_ctn,
+        post.allc_4k_mp.spec_index(alloc_ptr_4k).total_free_pgs == pre.allc_4k_mp.spec_index(alloc_ptr_4k).total_free_pgs,
+        post.allc_4k_mp.spec_index(alloc_ptr_4k).cpu_caches == pre.allc_4k_mp.spec_index(alloc_ptr_4k).cpu_caches,
+        post.allc_4k_mp.spec_index(alloc_ptr_4k).global_pool == pre.allc_4k_mp.spec_index(alloc_ptr_4k).global_pool,
+        post.allc_4k_mp.spec_index(alloc_ptr_4k).quota.view() == pre.allc_4k_mp.spec_index(alloc_ptr_4k).quota.view(),
+    ensures
+        post.inv(),
+        kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
+        kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
+        kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
+{
+    assert(kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+    assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
+    allocator_quota_lock_op_implies_allocator_invariant_fields_unchanged(pre.allc_4k_mp, post.allc_4k_mp, alloc_ptr_4k);
+    allocator_4k_lock_op_eof(pre, post, alloc_ptr_4k);
 }
 } // verus!

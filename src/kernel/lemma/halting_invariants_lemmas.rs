@@ -222,7 +222,18 @@ pub proof fn cpu_op_unchanged_implies_interrupt_state_wf_and_no_new_halting_cpu(
         cpu_interrupt_state_wf(post),
         cpus_halting_with_no_vector_pending_were_so_in_same_op(pre, post),
 {
-    reveal(cpu_interrupt_state_wf);
+    assert(cpu_interrupt_state_wf(post)) by {
+        reveal(cpu_interrupt_state_wf);
+        assert forall|c: CpuId| #![trigger post.interrupts()[c as int]] index_valid(NUM_CPUS, c) implies {
+            let op = post.view()[c as int];
+            &&& op is InStep ==> !post.interrupts()[c as int].interrupt_flag && !post.halt_decided()[c as int]
+            &&& (op is User || op is Trap) ==> post.interrupts()[c as int].interrupt_flag && !post.halt_decided()[c as int]
+            &&& post.halt_decided()[c as int] ==> !post.interrupts()[c as int].interrupt_flag && !post.interrupts()[c as int].halted
+            &&& post.interrupts()[c as int].halted ==> post.interrupts()[c as int].interrupt_flag && (op is Idle || op is Off)
+        } by {
+            cpu_interrupt_state_wf_at(pre, c);
+        };
+    };
     cpu_op_unchanged_implies_cpus_halting_with_no_vector_pending_were_so_in_same_op(pre, post);
 }
 

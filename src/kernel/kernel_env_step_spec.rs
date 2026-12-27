@@ -511,7 +511,8 @@ pub proof fn kernel_k_cpu_tlb_filled_implies_inv_preserved(pre: KernelK, post: K
 
 /// Part of `kernel_k_cpu_tlb_filled_implies_inv_preserved`: the CPU TLB and paging-structure-cache invariants and the
 /// coverage of pending stores after the fill, proved apart from the other conjuncts of `inv()` so that their goals do not
-/// share one query.
+/// share one query; one case lemma for a fill that changes nothing (a PCID that is neither the default one nor the cpu's
+/// current one) and one for the others.
 proof fn kernel_k_cpu_tlb_filled_implies_cpu_tlb_and_structure_cache_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, added: SingleTLB, added_cache: PagingStructureCache)
     requires
         pre.inv(),
@@ -522,15 +523,57 @@ proof fn kernel_k_cpu_tlb_filled_implies_cpu_tlb_and_structure_cache_wf(pre: Ker
         pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb),
 {
     let cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
+    if pcid != KERNEL_DEFAULT_PCID && !(cpu.current_pcid == pcid && cpu.current_pt is Some) {
+        kernel_k_cpu_tlb_filled_other_pcid_implies_cpu_tlb_and_structure_cache_wf(pre, post, cpu_id, pcid, added, added_cache);
+    } else {
+        kernel_k_cpu_tlb_filled_current_pcid_implies_cpu_tlb_and_structure_cache_wf(pre, post, cpu_id, pcid, added, added_cache);
+    }
+}
+
+/// Case of `kernel_k_cpu_tlb_filled_implies_cpu_tlb_and_structure_cache_wf`: a PCID that is neither the default one nor the
+/// cpu's current one, for which the walker may cache nothing, so the fill changes nothing.
+proof fn kernel_k_cpu_tlb_filled_other_pcid_implies_cpu_tlb_and_structure_cache_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, added: SingleTLB, added_cache: PagingStructureCache)
+    requires
+        pre.inv(),
+        kernel_k_cpu_tlb_filled(pre, post, cpu_id, pcid, added, added_cache),
+        pcid != KERNEL_DEFAULT_PCID,
+        !(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pt is Some),
+    ensures
+        cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
+        cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
+        pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb),
+{
     let filled = single_tlb_union(pre.cpu_tlb.spec_index((cpu_id, pcid)), added);
     let cache = pre.cpu_tlb.structure_cache((cpu_id, pcid));
-    if pcid != KERNEL_DEFAULT_PCID && !(cpu.current_pcid == pcid && cpu.current_pt is Some) {
-        assert(filled.tlb_4k =~= pre.cpu_tlb.spec_index((cpu_id, pcid)).tlb_4k);
-        assert(filled.tlb_2m =~= pre.cpu_tlb.spec_index((cpu_id, pcid)).tlb_2m);
-        assert(filled.tlb_1g =~= pre.cpu_tlb.spec_index((cpu_id, pcid)).tlb_1g);
-        assert(cache.l4_entries.union_prefer_right(added_cache.l4_entries) =~= cache.l4_entries && cache.l3_entries.union_prefer_right(added_cache.l3_entries) =~= cache.l3_entries
-            && cache.l2_entries.union_prefer_right(added_cache.l2_entries) =~= cache.l2_entries);
-    }
+    assert(filled.tlb_4k =~= pre.cpu_tlb.spec_index((cpu_id, pcid)).tlb_4k);
+    assert(filled.tlb_2m =~= pre.cpu_tlb.spec_index((cpu_id, pcid)).tlb_2m);
+    assert(filled.tlb_1g =~= pre.cpu_tlb.spec_index((cpu_id, pcid)).tlb_1g);
+    assert(cache.l4_entries.union_prefer_right(added_cache.l4_entries) =~= cache.l4_entries && cache.l3_entries.union_prefer_right(added_cache.l3_entries) =~= cache.l3_entries
+        && cache.l2_entries.union_prefer_right(added_cache.l2_entries) =~= cache.l2_entries);
+    assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
+        broadcast use cpu_dirty_map_wf_pagetable_at; reveal(cpu_tlb_wf); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
+    };
+    assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
+        broadcast use cpu_dirty_map_wf_pagetable_at; reveal(cpu_structure_cache_wf); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
+    };
+    assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by {
+        reveal(pending_stores_covered_by_tlb); reveal(cpu_tlb_wf); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id);
+        process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
+    };
+}
+
+/// Case of `kernel_k_cpu_tlb_filled_implies_cpu_tlb_and_structure_cache_wf`: the default PCID or the cpu's current one.
+proof fn kernel_k_cpu_tlb_filled_current_pcid_implies_cpu_tlb_and_structure_cache_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, added: SingleTLB, added_cache: PagingStructureCache)
+    requires
+        pre.inv(),
+        kernel_k_cpu_tlb_filled(pre, post, cpu_id, pcid, added, added_cache),
+        pcid == KERNEL_DEFAULT_PCID || (pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pt is Some),
+    ensures
+        cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
+        cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
+        pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb),
+{
+    let filled = single_tlb_union(pre.cpu_tlb.spec_index((cpu_id, pcid)), added);
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
         broadcast use cpu_dirty_map_wf_pagetable_at; reveal(cpu_tlb_wf); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
         assert(filled.tlb_4k() =~= pre.cpu_tlb.spec_index((cpu_id, pcid)).tlb_4k().union_prefer_right(added.tlb_4k())
