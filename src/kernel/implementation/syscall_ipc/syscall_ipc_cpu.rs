@@ -794,6 +794,30 @@ verus! {
         (result, Tracked(source_cpu_set_lock_perm), Tracked(target_cpu_set_lock_perm), Tracked(peer_scheduler_lock_perm), transfer_cpu_lock_perm)
     }
 
+    /// The wake-up of the peer's last cpu `wake_cpu_id` in the Release phase, when it is another cpu (`ipi_wake_for_work`).
+    /// Afterwards `wake_cpu_id` is not an Idle cpu halting with no vector pending: it received the vector, or it does not
+    /// exist and stays Off.
+    fn ipc_cpu_wake_peer_cpu(krnl: &mut KernelK, Tracked(lctx): Tracked<&LocalContext>, cpu_id: CpuId, wake_cpu_id: CpuId)
+        requires
+            index_valid(NUM_CPUS, wake_cpu_id),
+            lctx.lock_phase() is Release,
+            old(krnl).cpu_op.view().view()[wake_cpu_id as int] is Idle ==> cpu_present(wake_cpu_id),
+            old(krnl).cpu_op.view().interrupts().len() == NUM_CPUS,
+        ensures
+            *final(krnl) == (KernelK { cpu_op: final(krnl).cpu_op, ..*old(krnl) }),
+            cpu_op_unchanged_or_wake_raised(old(krnl).cpu_op.view(), final(krnl).cpu_op.view(), wake_cpu_id),
+            wake_cpu_id != cpu_id ==> !(final(krnl).cpu_op.view().view()[wake_cpu_id as int] is Idle && cpu_halting_with_no_vector_pending(final(krnl).cpu_op.view(), wake_cpu_id)),
+    {
+        if wake_cpu_id != cpu_id {
+            ipi_wake_for_work(wake_cpu_id, Tracked(krnl.cpu_op.borrow_mut()), Tracked(lctx));
+            proof {
+                if cpu_present(wake_cpu_id) {
+                    assert(krnl.cpu_op.view().interrupts()[wake_cpu_id as int].pending.contains(InterruptVector::Wake));
+                }
+            }
+        }
+    }
+
     /// Cross-container path of `ipc_rendezvous_cpu`: locks both CPU sets and the peer scheduler shard, transfers the closed CPU on success,
     /// schedules the dequeued peer, and releases every lock.
     fn ipc_rendezvous_cpu_cross_container(
@@ -1023,20 +1047,12 @@ verus! {
         // The peer goes onto its last cpu's shard, and that cpu may be halted. The section's last acquisition is behind it (the
         // off cpu of the transfer), so it ends the Acquire phase and sends the wake-up IPI while this cpu holds the shard: the
         // target looks at the shard after this section.
-        proof { lctx.enter_kernel_view_release(); }
-        if wake_cpu_id != cpu_id {
-            ipi_wake_for_work(wake_cpu_id, Tracked(krnl.cpu_op.borrow_mut()), Tracked(&*lctx));
-        }
         proof {
+            lctx.enter_kernel_view_release();
             cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, wake_cpu_id);
             cpu_interrupt_state_wf_at(old(krnl).cpu_op.view(), wake_cpu_id);
-            assert(cpu_op_unchanged_or_wake_raised(old(krnl).cpu_op.view(), krnl.cpu_op.view(), wake_cpu_id));
-            assert(wake_cpu_id != cpu_id ==> !(krnl.cpu_op.view().view()[wake_cpu_id as int] is Idle && cpu_halting_with_no_vector_pending(krnl.cpu_op.view(), wake_cpu_id))) by {
-                if wake_cpu_id != cpu_id && cpu_present(wake_cpu_id) {
-                    assert(krnl.cpu_op.view().interrupts()[wake_cpu_id as int].pending.contains(InterruptVector::Wake));
-                }
-            };
         }
+        ipc_cpu_wake_peer_cpu(krnl, Tracked(&*lctx), cpu_id, wake_cpu_id);
         let peer_result = if let RetValueType::Success = result { if is_send { RetValueType::SuccessUsize { value: transfer_cpu_id } } else { RetValueType::Success } } else { result };
         let caller_result = if let RetValueType::Success = result { if !is_send { RetValueType::SuccessUsize { value: transfer_cpu_id } } else { RetValueType::Success } } else { result };
         let ghost cpu_transfer: Option<(CpuId, RwLockThreadPtr)> = if result is Success { Some((transfer_cpu_id, if is_send { peer_thrd_ptr } else { current_thrd_ptr })) } else { None };
