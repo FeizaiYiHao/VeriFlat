@@ -1524,6 +1524,8 @@ proof fn thread_exit_finish_root_step_implies_other_view_unchanged(old_u: Kernel
     reveal(container_release_step_pre);
     let cpu = old_u.cpu_arr[cpu_id as int];
     let e = cpu_and_container_unlocked(new_u, cpu_id);
+    thread_exit_finish_root_step_implies_other_view_threads_and_processes_unchanged(old_u, new_u, cpu_id, a, b);
+    thread_exit_finish_root_step_implies_other_view_containers_and_cpus_unchanged(old_u, new_u, cpu_id, a, b);
     assert(domain_view(e, b) =~~= domain_view(old_u, b));
     assert(e.cpu_arr[cpu_id as int].owning_ctn == cpu.owning_ctn);
     assert(new_u.cpu_arr[cpu_id as int].owning_ctn == cpu.owning_ctn);
@@ -1532,6 +1534,62 @@ proof fn thread_exit_finish_root_step_implies_other_view_unchanged(old_u: Kernel
     assert(e.ctn_mp[b].subtree_set == old_u.ctn_mp[b].subtree_set || b == cpu.owning_ctn);
     assert(!in_domain(new_u, b, cpu.owning_ctn));
     cpu_and_container_unlocked_keeps_other_view(new_u, cpu_id, b);
+}
+
+/// The threads, endpoints, held endpoints, processes, and attached PCI functions of the view of `b` after a root-process exit finish on a cpu of `a`, with the cpu and container
+/// released, are those before the step (one part of `thread_exit_finish_root_step_implies_other_view_unchanged`).
+proof fn thread_exit_finish_root_step_implies_other_view_threads_and_processes_unchanged(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u), isolated(old_u, a, b), steps_in_domain(old_u, cpu_id, a),
+        thread_exit_exit_step_pre(old_u, cpu_id), thread_exit_exit_step(old_u, new_u, cpu_id),
+        old_u.prc_mp[old_u.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0,
+    ensures ({
+        let w = domain_view(cpu_and_container_unlocked(new_u, cpu_id), b);
+        let v = domain_view(old_u, b);
+        w.threads =~= v.threads && w.endpoints =~= v.endpoints && w.held_endpoints =~~= v.held_endpoints
+            && w.processes =~= v.processes && w.pci_attached =~~= v.pci_attached
+    }),
+{
+    reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_object_page_owner_wf);
+    reveal(container_release_step_pre);
+    assert(({
+        let w = domain_view(cpu_and_container_unlocked(new_u, cpu_id), b);
+        let v = domain_view(old_u, b);
+        w.threads =~= v.threads && w.endpoints =~= v.endpoints && w.held_endpoints =~~= v.held_endpoints
+            && w.processes =~= v.processes && w.pci_attached =~~= v.pci_attached
+    }));
+}
+
+/// The containers, cpus, kernel L4 end, and BAR table of the view of `b` after a root-process exit finish on a cpu of `a`, with the cpu and container
+/// released, are those before the step (one part of `thread_exit_finish_root_step_implies_other_view_unchanged`).
+proof fn thread_exit_finish_root_step_implies_other_view_containers_and_cpus_unchanged(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u), isolated(old_u, a, b), steps_in_domain(old_u, cpu_id, a),
+        thread_exit_exit_step_pre(old_u, cpu_id), thread_exit_exit_step(old_u, new_u, cpu_id),
+        old_u.prc_mp[old_u.cpu_arr[cpu_id as int].current_prc->Some_0].depth == 0,
+        ({
+            let w = domain_view(cpu_and_container_unlocked(new_u, cpu_id), b);
+            let v = domain_view(old_u, b);
+            w.threads =~= v.threads && w.endpoints =~= v.endpoints && w.held_endpoints =~~= v.held_endpoints
+                && w.processes =~= v.processes && w.pci_attached =~~= v.pci_attached
+        }),
+    ensures ({
+        let w = domain_view(cpu_and_container_unlocked(new_u, cpu_id), b);
+        let v = domain_view(old_u, b);
+        w.containers =~= v.containers && w.cpus =~= v.cpus && w.kernel_l4_end == v.kernel_l4_end
+            && w.pci_bars == v.pci_bars
+    }),
+{
+    reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_object_page_owner_wf);
+    reveal(container_release_step_pre);
+    assert(({
+        let w = domain_view(cpu_and_container_unlocked(new_u, cpu_id), b);
+        let v = domain_view(old_u, b);
+        w.containers =~= v.containers && w.cpus =~= v.cpus && w.kernel_l4_end == v.kernel_l4_end
+            && w.pci_bars == v.pci_bars
+    }));
 }
 
 /// `thread_exit_finish_step_lr` for a thread of a non-root process.
