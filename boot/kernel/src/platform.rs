@@ -69,6 +69,8 @@ static NMI_FLUSHES: [LineWord; MAX_CPUS] = [const { LineWord::new() }; MAX_CPUS]
 
 pub static REMOTE_RUNNING_TO_IDLE_IPIS: LineWord = LineWord::new();
 pub static WAKE_IPIS: LineWord = LineWord::new();
+/// Counts the NMIs that skipped the `hlt` of `veriflat_enable_interrupts_and_halt` (`handle_nmi`).
+pub static NMI_HALT_SKIPS: LineWord = LineWord::new();
 /// Counts the threads that became zombies: exits the kernel refused because a killer was reclaiming the thread's process or container.
 pub static ZOMBIE_THREADS: LineWord = LineWord::new();
 
@@ -236,6 +238,7 @@ pub fn acknowledge_running_to_idle() {
 pub fn handle_nmi(regs: &mut Registers) {
     if regs.cs & 3 == 0 && regs.rip == &raw const veriflat_enable_interrupts_and_halt_hlt as u64 {
         regs.rip += 1;
+        NMI_HALT_SKIPS.fetch_add(1, Ordering::Relaxed);
     }
     let me = cpu::cpu_id_without_gs();
     let served = &NMI_FLUSHES[me];
