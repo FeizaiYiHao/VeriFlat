@@ -51,6 +51,32 @@ pub open spec fn transfer_staged_4k_page_to_child_container_eof_transition_frami
         }
 }
 
+/// The transfer changes no container's subtree set.
+proof fn staged_4k_page_container_transfer_eof_subtree_sets_kept(pre: KernelK, post: KernelK, pg_ptr: PagePtr, staging_thrd_ptr: RwLockThreadPtr, parent: RwLockContainerPtr, child: RwLockContainerPtr)
+    requires transfer_staged_4k_page_to_child_container_eof_transition_framing(pre, post, pg_ptr, staging_thrd_ptr, parent, child),
+    ensures
+        forall|c: RwLockContainerPtr, sub: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c).view_ghost().subtree_set.view().contains(sub)]
+            pre.ctn_mp.dom().contains(c) ==> post.ctn_mp.spec_index(c).view_ghost().subtree_set.view().contains(sub) == pre.ctn_mp.spec_index(c).view_ghost().subtree_set.view().contains(sub),
+{
+    reveal(transfer_staged_4k_page_to_child_container_eof_transition_framing);
+}
+
+/// The transfer moves `pg_ptr` from the parent's owned pages to the child's; every other container keeps its owned pages.
+proof fn staged_4k_page_container_transfer_eof_owned_pages_moved(pre: KernelK, post: KernelK, pg_ptr: PagePtr, staging_thrd_ptr: RwLockThreadPtr, parent: RwLockContainerPtr, child: RwLockContainerPtr)
+    requires transfer_staged_4k_page_to_child_container_eof_transition_framing(pre, post, pg_ptr, staging_thrd_ptr, parent, child),
+    ensures
+        forall|c: RwLockContainerPtr, p: PagePtr| #![trigger post.ctn_mp.spec_index(c).view().owned_pgs.view().contains(p)]
+            pre.ctn_mp.dom().contains(c) ==> (post.ctn_mp.spec_index(c).view().owned_pgs.view().contains(p) <==> if c == parent {
+                pre.ctn_mp.spec_index(c).view().owned_pgs.view().contains(p) && p != pg_ptr
+            } else if c == child {
+                pre.ctn_mp.spec_index(c).view().owned_pgs.view().contains(p) || p == pg_ptr
+            } else {
+                pre.ctn_mp.spec_index(c).view().owned_pgs.view().contains(p)
+            }),
+{
+    reveal(transfer_staged_4k_page_to_child_container_eof_transition_framing);
+}
+
 proof fn staged_4k_page_container_transfer_eof_container_tree(pre: KernelK, post: KernelK, pg_ptr: PagePtr, staging_thrd_ptr: RwLockThreadPtr, parent: RwLockContainerPtr, child: RwLockContainerPtr)
     requires
         pre.inv(),
@@ -75,7 +101,9 @@ proof fn staged_4k_page_container_transfer_eof_container_tree(pre: KernelK, post
     assert(container_children_parent_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_children_parent_wf); };
     assert(container_linkedlist_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_linkedlist_wf); };
     assert(container_uppertree_seq_parent_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_uppertree_seq_parent_wf); };
-    assert(container_subtree_set_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_subtree_set_wf); };
+    assert(container_subtree_set_wf(post.rt_ctn, post.ctn_mp)) by {
+        staged_4k_page_container_transfer_eof_subtree_sets_kept(pre, post, pg_ptr, staging_thrd_ptr, parent, child); reveal(container_subtree_set_wf);
+    };
     assert(container_uppertree_seq_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_uppertree_seq_wf); };
 }
 
@@ -190,7 +218,10 @@ proof fn staged_4k_page_container_transfer_eof_owned_pages_2m_region(pre: Kernel
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == parent,
         transfer_staged_4k_page_to_child_container_eof_transition_framing(pre, post, pg_ptr, staging_thrd_ptr, parent, child),
     ensures container_owned_pages_2m_region_wf(post.ctn_mp, post.pg_arr),
-{ reveal(transfer_staged_4k_page_to_child_container_eof_transition_framing); reveal(container_owned_pages_wf); reveal(hugepage_2m_wf); }
+{
+    staged_4k_page_container_transfer_eof_owned_pages_moved(pre, post, pg_ptr, staging_thrd_ptr, parent, child);
+    reveal(transfer_staged_4k_page_to_child_container_eof_transition_framing); reveal(container_owned_pages_wf); reveal(hugepage_2m_wf);
+}
 
 /// The transferred Owned4k page lies in no 1G region, so no 1G region gains or loses a listed member.
 proof fn staged_4k_page_container_transfer_eof_owned_pages_1g_region(pre: KernelK, post: KernelK, pg_ptr: PagePtr, staging_thrd_ptr: RwLockThreadPtr, parent: RwLockContainerPtr, child: RwLockContainerPtr)
@@ -274,7 +305,7 @@ pub(super) proof fn staged_4k_page_container_transfer_eof_inv(pre: KernelK, post
             reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_objects_wf); reveal(pagetable_lower_wf);
         };
         assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
-        assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); };
+        assert(page_mappings_iommu_table_wf(post.it_mp, post.pg_arr) && container_process_page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(container_process_page_iommu_table_wf); reveal(iommu_table_objects_wf); };
         assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
         assert(container_pages_wf(post.ctn_mp, post.pg_arr)) by { container_pages_wf_preserved_for_page_state_eq(pre.ctn_mp, post.ctn_mp, pre.pg_arr, post.pg_arr); };
         assert(process_pages_wf(post.prc_mp, post.pg_arr)) by { process_pages_wf_preserved_for_page_state_eq(pre.prc_mp, post.prc_mp, pre.pg_arr, post.pg_arr); };

@@ -80,11 +80,11 @@ proof fn iommu_mapped_4k_page_owner_implies_position_in_thread_container_chain(
     let proc_ptr = krnl.it_mp.spec_index(iommu_table).view().prc_ptr;
     let thread_proc = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_prc;
     let thread_owner = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn;
-    assert(krnl.pg_arr.spec_index(pg_idx).view().view().state == PageState::Mapped4k && krnl.pg_arr.spec_index(pg_idx).view().view().iommu_mappings().contains((iommu_table, iova))) by { reveal(page_mappings_iommu_table_wf); };
+    assert(krnl.pg_arr.spec_index(pg_idx).view().view().state == PageState::Mapped4k && krnl.pg_arr.spec_index(pg_idx).view().view().iommu_mappings().contains((iommu_table, iova))) by { reveal(page_mappings_iommu_table_wf); reveal(container_process_page_iommu_table_wf); };
     assert(krnl.prc_mp.dom().contains(proc_ptr) && {
             ||| krnl.prc_mp.spec_index(proc_ptr).view_rodata().view().owning_ctn == owner
             ||| krnl.ctn_mp.spec_index(owner).view_ghost().subtree_set.view().contains(krnl.prc_mp.spec_index(proc_ptr).view_rodata().view().owning_ctn)
-        }) by { reveal(page_mappings_iommu_table_wf); };
+        }) by { reveal(page_mappings_iommu_table_wf); reveal(container_process_page_iommu_table_wf); };
     assert(krnl.prc_mp.dom().contains(thread_proc) && krnl.prc_mp.spec_index(thread_proc).view_rodata().view().owning_ctn == thread_owner) by { reveal(process_thread_wf); };
     assert(krnl.prc_mp.spec_index(proc_ptr).view_rodata().view().owning_ctn == thread_owner) by {
         if krnl.prc_mp.spec_index(thread_proc).view().it_ptr == Some(iommu_table) { assert(proc_ptr == thread_proc) by { process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, thread_proc); }; }

@@ -114,7 +114,7 @@ pub fn map_shared_page_into_iommu_4k(
     proof {
         assert(krnl.pg_arr.inv() && krnl.pg_arr.spec_index(pg_idx).view().inv()) by { page_array_wf_implies_page_array_inv(krnl.pg_arr); page_array_wf_at(krnl.pg_arr, pg_idx); };
         assert(!krnl.pg_arr.spec_index(pg_idx).view().view().iommu_mappings().contains((iommu_table_ptr, iova))) by {
-            page_mappings_iommu_table_wf_page_at(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr, pg_idx, iommu_table_ptr, iova);
+            page_mappings_iommu_table_wf_page_at(krnl.it_mp, krnl.pg_arr, pg_idx, iommu_table_ptr, iova);
         };
         assert(krnl.pg_arr.spec_index(pg_idx).view().view().ref_count < usize::MAX) by {
             mapped_4k_page_ref_count_lt_usize_max(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pg_idx, krnl.ctn_mp, krnl.prc_mp, krnl.it_mp);

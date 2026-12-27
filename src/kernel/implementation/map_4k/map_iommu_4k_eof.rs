@@ -38,11 +38,9 @@ pub(super) open spec fn map_shared_page_into_iommu_4k_eof_transition_framing(
 }
 
 /// A `(it_ptr, iova)` record on the mapped page `p_i` names a 4K leaf of IOMMU table `it_ptr`.
-pub(super) proof fn page_mappings_iommu_table_wf_page_at(
-    container_map: ContainerLockedMap, process_map: ProcessLockedMap, iommu_table_map: IommuTableLockedMap, page_array: PageLockedArray, p_i: PageIndex, it_ptr: RwLockPageTableRoot, iova: VAddr,
-)
+pub(super) proof fn page_mappings_iommu_table_wf_page_at(iommu_table_map: IommuTableLockedMap, page_array: PageLockedArray, p_i: PageIndex, it_ptr: RwLockPageTableRoot, iova: VAddr)
     requires
-        page_mappings_iommu_table_wf(container_map, process_map, iommu_table_map, page_array),
+        page_mappings_iommu_table_wf(iommu_table_map, page_array),
         index_valid(NUM_PAGES, p_i),
         page_array.spec_index(p_i).view().view().is_mapped(),
     ensures
@@ -152,7 +150,7 @@ proof fn map_shared_page_into_iommu_4k_eof_page_iommu_table(
         page_array_wf(post.pg_arr),
         hugepage_2m_wf(post.pg_arr),
         hugepage_1g_wf(post.pg_arr),
-    ensures page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
+    ensures page_mappings_iommu_table_wf(post.it_mp, post.pg_arr), container_process_page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
 {
     reveal(map_shared_page_into_iommu_4k_eof_transition_framing);
     let entry = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k().spec_index(va);
@@ -167,7 +165,7 @@ proof fn map_shared_page_into_iommu_4k_eof_page_iommu_table(
         &&& (pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == owner
             || pre.ctn_mp.spec_index(owner).view_ghost().subtree_set.view().contains(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn))
     }) by { reveal(container_process_page_pagetable_wf); };
-    reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf);
+    reveal(page_mappings_iommu_table_wf); reveal(container_process_page_iommu_table_wf); reveal(iommu_table_objects_wf);
 }
 
 /// Page-table mapping records of all pages are preserved, since only the IOMMU record set of `pg_idx` changed.

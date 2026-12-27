@@ -648,10 +648,10 @@ proof fn kill_retire_eof_iommu_mappings(
             &&& pre.pg_arr.spec_index(kill_retire_pages(pre, target)[k]).view().view().state is Allocated4k
             &&& pre.pg_arr.spec_index(kill_retire_pages(pre, target)[k]).view().view().owning_ctn == ctn_ptr
         },
-    ensures page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
+    ensures page_mappings_iommu_table_wf(post.it_mp, post.pg_arr), container_process_page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
 {
     reveal(kill_retire_eof_transition_framing);
-    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); reveal(process_iommu_table_wf); };
+    assert(page_mappings_iommu_table_wf(post.it_mp, post.pg_arr) && container_process_page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(container_process_page_iommu_table_wf); reveal(iommu_table_objects_wf); reveal(process_iommu_table_wf); };
 }
 
 proof fn kill_retire_eof_table_matches(
