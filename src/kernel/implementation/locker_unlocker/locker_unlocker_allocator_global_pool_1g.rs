@@ -4,6 +4,42 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
+/// What `KernelK::wlock_allocator_global_pool_1g_ordered` needs before it takes the lock, in its own query: the allocator map
+/// is well formed, the pool's lock id is acyclic for this thread, and the thread does not hold the pool yet.
+proof fn allocator_global_pool_1g_wlock_acquire_facts(k: KernelK, lctx: LocalContext, alloc_ptr_1g: RwLockPageAllocatorPtr)
+    requires
+        k.inv(),
+        k.allc_1g_mp.dom().contains(alloc_ptr_1g),
+        lctx.lock_phase() is Acquire,
+        lctx.pcid_counter_lock_map().dom().is_empty(),
+        lctx.pcid_allocator_lock_map().dom().is_empty(),
+        lctx.pcid_needflush_lock_map().dom().is_empty(),
+        forall|held_cpu_id: CpuId| #![trigger lctx.cpu_lock_map().dom().contains(held_cpu_id)] lctx.cpu_lock_map().dom().contains(held_cpu_id) ==> !(k.cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off),
+        forall|held_page: PageIndex| #![trigger lctx.page_lock_map().dom().contains(held_page)] lctx.page_lock_map().dom().contains(held_page) ==> k.pg_arr.spec_index(held_page).view().view().orders_below_allocator_locks(),
+        forall|held_thread: RwLockThreadPtr| #![trigger lctx.thread_lock_map().dom().contains(held_thread)] lctx.thread_lock_map().dom().contains(held_thread) ==> !(k.thrd_mp.spec_index(held_thread).view().state is SCHEDULED),
+        lctx.allocator_quota_4k_lock_map().dom().is_empty(),
+        lctx.allocator_quota_2m_lock_map().dom().is_empty(),
+        lctx.allocator_quota_1g_lock_map().dom().is_empty(),
+        forall|held: RwLockPageAllocatorPtr| #![trigger lctx.allocator_global_pool_1g_lock_map().dom().contains(held)] lctx.allocator_global_pool_1g_lock_map().dom().contains(held)
+            ==> k.allc_1g_mp.spec_index(held).owning_ctn < k.allc_1g_mp.spec_index(alloc_ptr_1g).owning_ctn,
+        typed_lock_maps_aligned(&k, &lctx),
+    ensures
+        k.allc_1g_mp.perms_wf(),
+        k.allc_1g_mp.spec_index(alloc_ptr_1g).inv(),
+        lctx.lock_id_acyclic(k.allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.lock_id()),
+        !k.allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.locked_by_thread(lctx.thread_id()),
+        wlock_requires(k.allc_1g_mp.spec_index(alloc_ptr_1g).global_pool, &lctx),
+{
+    assert(k.allc_1g_mp.perms_wf() && k.allc_1g_mp.spec_index(alloc_ptr_1g).inv()) by { allocator_objects_wf_implies_map_perms_wf(k.allc_1g_mp); allocator_objects_wf_at(k.allc_1g_mp, alloc_ptr_1g); };
+    assert(lctx.lock_id_acyclic(k.allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.lock_id())) by {
+        held_global_pools_owned_below_implies_global_pool_lock_ids_lt(k.allc_1g_mp, lctx.allocator_global_pool_1g_lock_map(), lctx.thread_id(), alloc_ptr_1g);
+        allocator_acquire_conditions_implies_lock_id_acyclic(k, lctx, k.allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.lock_id());
+    };
+    assert(!k.allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.locked_by_thread(lctx.thread_id()) && wlock_requires(k.allc_1g_mp.spec_index(alloc_ptr_1g).global_pool, &lctx)) by {
+        reveal(UnLockedMap::typed_global_pool_lock_map_aligned); assert(!lctx.allocator_global_pool_1g_lock_map().dom().contains(alloc_ptr_1g));
+    };
+}
+
 impl KernelK {
     /// Write-hold the global pool of the 1G allocator `alloc_ptr_1g` while 4K and 2M global pools may be held; 1G global pools are ordered by their
     /// owning container (the pool minor).
@@ -44,16 +80,7 @@ impl KernelK {
             wlock_ensures(old(self).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool, final(self).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool, old(self).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.lock_id(), final(lctx), ret.view()),
             typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::AllocatorGlobalPool(PageSize::SZ1g, alloc_ptr_1g), TypedHeldLock { lock_id: final(self).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.lock_id(), mode: TypedLockMode::Write }),
     {
-        proof {
-            assert(old(self).allc_1g_mp.perms_wf() && old(self).allc_1g_mp.spec_index(alloc_ptr_1g).inv()) by { allocator_objects_wf_implies_map_perms_wf(old(self).allc_1g_mp); allocator_objects_wf_at(old(self).allc_1g_mp, alloc_ptr_1g); };
-            assert(old(lctx).lock_id_acyclic(old(self).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.lock_id())) by {
-                held_global_pools_owned_below_implies_global_pool_lock_ids_lt(old(self).allc_1g_mp, old(lctx).allocator_global_pool_1g_lock_map(), old(lctx).thread_id(), alloc_ptr_1g);
-                allocator_acquire_conditions_implies_lock_id_acyclic(*old(self), *old(lctx), old(self).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.lock_id());
-            };
-            assert(!self.allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.locked_by_thread(lctx.thread_id()) && wlock_requires(self.allc_1g_mp.spec_index(alloc_ptr_1g).global_pool, &*lctx)) by {
-                reveal(UnLockedMap::typed_global_pool_lock_map_aligned); assert(!lctx.allocator_global_pool_1g_lock_map().dom().contains(alloc_ptr_1g));
-            };
-        }
+        proof { allocator_global_pool_1g_wlock_acquire_facts(*old(self), *old(lctx), alloc_ptr_1g); }
         let ret = self.allc_1g_mp.wlock_global_pool(alloc_ptr_1g, Tracked(&mut *lctx), Ghost(PageSize::SZ1g));
         proof {
             assert(self.allc_1g_mp.typed_quota_lock_map_aligned(lctx.allocator_quota_1g_lock_map(), lctx.thread_id())) by { reveal(UnLockedMap::typed_quota_lock_map_aligned); };
