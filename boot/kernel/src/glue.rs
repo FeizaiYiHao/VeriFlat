@@ -586,9 +586,12 @@ pub unsafe fn init_kernel(boot_info: &BootInfo) {
 
     // The three tracked arguments after the IOTLB are the cpu running states, every cpu's registers and every cpu's
     // extended registers, which `finish_init_from_boot` requires to be cpu 0 Idle and the others Off with empty store
-    // buffers (no AP is started yet and no user code has run), every cpu's registers equal to `initial_regs`, and every
-    // cpu's extended registers in their initial configuration (`cpu::init_user_fp` loaded `FP_INIT_IMAGE` on the boot cpu
-    // and does so on every AP before its first user entry) for the components `FP_XCR0` enables.
+    // buffers (no AP is started yet and no user code has run), every cpu's interrupt flag clear, no cpu halted and no
+    // halt decided (cpu 0 runs with interrupts off until `enter_first_thread`, each AP until `enter_off_cpu`), cpu 0
+    // present, and nothing about pending vectors (the firmware may have left some), every cpu's registers equal to
+    // `initial_regs`, and every cpu's extended registers in their initial configuration (`cpu::init_user_fp` loaded
+    // `FP_INIT_IMAGE` on the boot cpu and does so on every AP before its first user entry) for the components `FP_XCR0`
+    // enables.
     // Ghost arguments, in order: the kernel's L4 entries, dom0's 4K manifest (every present user leaf `walk_dom0`
     // checked, all RAM, at its VA, owned by the root container), every page pointer, and the boot table reverse maps;
     // the BAR table sits between the manifest and the page pointers. Every PCI function starts unowned.

@@ -565,7 +565,8 @@ extern "C" fn running_to_idle_entry() -> ! {
 
 /// Runs the idle loop on the boot CPU until a thread is chosen, then enters it. Called once
 /// after the verified kernel is initialized. The boot CPU runs with interrupts off until the `sti`
-/// here, its first; the idle loop runs with them on between its steps.
+/// here, its first (the event `kernel_k_interrupts_enabled`), before its first kernel step: the
+/// trap layer calls every verified entry with interrupts on; the idle loop keeps them on between its steps.
 pub unsafe fn enter_first_thread() -> ! {
     cpu::assert_user_fp_ready();
     start_timer();
@@ -577,7 +578,8 @@ pub unsafe fn enter_first_thread() -> ! {
 
 /// Parks a started AP: it is Off in the verified model until `cpu_online` wakes it, then runs the
 /// idle loop and enters the thread it finds. The AP trampoline turned interrupts off; the `sti` here,
-/// the AP's first, turns them on, and the Off wait keeps them on between its attempts of
+/// the AP's first (the event `kernel_k_interrupts_enabled`, before its first kernel step), turns them
+/// on, and the Off wait keeps them on between its attempts of
 /// `cpu_online_resume` (one that answers StillOff leaves them off for the `sti; hlt` that follows,
 /// whose halt the wake IPI ends).
 pub unsafe fn enter_off_cpu() -> ! {
@@ -635,10 +637,10 @@ fn orphan_pull(cpu_id: usize) -> RebalanceResult {
 }
 
 /// Wake-up IPI (`platform::veriflat_send_ipi`): sent by `cpu_online` (`ipi_wake`), and by every kernel step that gives a
-/// CPU work, a thread on its shard or its offline request bit (`ipi_wake_under_work_lock`). It ends a `hlt`, the one of
-/// [`wait_until_online`] or of the idle loop. One sent after the CPU's last step looked (`cpu_online_resume` read it Off,
-/// or `cpu_halt_check` found no work) is still pending at the `sti; hlt` that follows (that step leaves interrupts off),
-/// so it keeps the halt from happening.
+/// CPU work, a thread on its shard, its offline request bit, or a new owning container (`ipi_wake_for_work`). It ends a
+/// `hlt`, the one of [`wait_until_online`] or of the idle loop. One sent after the CPU's last step looked
+/// (`cpu_online_resume` read it Off, or `cpu_halt_check` found no work) is pending or on its way at the `sti; hlt` that
+/// follows (that step leaves interrupts off), so it keeps the halt from happening, or ends it when it arrives.
 pub fn wake_interrupt(_regs: &mut Registers) {
     interrupt::end_of_interrupt();
 }

@@ -352,9 +352,9 @@ unsafe extern "C" {
 
 /// `sti; hlt`: enables interrupts and halts as one event (an interrupt pending at the `sti` is held for one instruction
 /// and ends the `hlt` at once). The trusted `halt_until_interrupt` of the verified kernel (`src/cpu/cpu_ipi.rs`), whose
-/// model effect is the environment event `kernel_k_halt_issued`, is its only caller: the trap layer calls that right
-/// after a kernel step that left interrupts off (`cpu_halt_check` answered Halt, or `cpu_online_resume` answered
-/// StillOff), so every interrupt raised since that step is still pending here. Returns after the event that ends the
+/// model effect is the environment event `kernel_k_sti_hlt_executed`, is its only caller: the trap layer calls that right
+/// after a kernel step that left interrupts off and decided to halt (`cpu_halt_check` answered Halt, or
+/// `cpu_online_resume` answered StillOff), so every interrupt raised since that step is pending here or on its way. Returns after the event that ends the
 /// halt, or at once when an NMI came between the `sti` and the `hlt` (`skip_halt_after_nmi`); either way its caller
 /// looks for work again. Naked, so that the `hlt` directly follows the `sti`, at the global label the NMI handler
 /// compares the interrupted `rip` with.
