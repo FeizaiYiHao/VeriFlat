@@ -153,6 +153,7 @@ pub proof fn kernel_inv_implies_iotlb_translation_names_mapped_4k_page_at(k: Ker
             &&& page.state == PageState::Mapped4k && page.iommu_mappings().contains((it, iova))
         }),
 {
+    assert(PCI_DEVFN_COUNT == 256 && PCI_FUNCTION_COUNT == 8) by (compute);
     let anchor = pci_bdf_of_did(did);
     let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().it_ptr->Some_0;
     assert(k.irt.view().spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did)) by { reveal(iommu_tlb_wf); };
