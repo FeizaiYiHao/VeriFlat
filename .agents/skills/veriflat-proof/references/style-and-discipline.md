@@ -152,10 +152,12 @@
 
 # Proof discipline
 
-- No bare `assert(condition);` or empty `by {}`. Do not leave `assume(...)`,
-  `assume(false)`, or `admit()` in delivered proof code. Temporary diagnostic
-  cutoffs require the explicit authorization and immediate restoration described
-  in [proof-debugging.md](proof-debugging.md).
+- No bare `assert(condition);` or empty `by {}`. The 12 bare asserts in the four
+  `*_helpers.rs` files of the reference directory `syscall_alloc_quota/` are a
+  historical exemption and not part of the reference: do not copy them into new
+  code. Do not leave `assume(...)`, `assume(false)`, or `admit()` in delivered
+  proof code. Temporary diagnostic cutoffs require the explicit authorization
+  and immediate restoration described in [proof-debugging.md](proof-debugging.md).
 - Do not add `#[verifier::external_body]`
   outside the explicitly approved page-retype TCB boundary:
   `retype_4k_page_perm_to_allocator`, `retype_4k_page_perm_to_scheduler`,

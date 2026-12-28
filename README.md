@@ -213,7 +213,11 @@ hypotheses of the theorems on `proofs`, with counts.
   the machine (`NR_DEBUG_EXIT`: QEMU's exit device, a `ramlog=` reset, or else
   its cpu stops for good while the others go on, and nothing is claimed from
   then on, [TrustedBase.md](TrustedBase.md) §6.2), start the DMA test device's
-  probe, and read the loader's PCI and BAR records.
+  probe, and read the loader's PCI and BAR records. `NR_DEBUG_NULL` with a
+  nonzero first argument also writes `rcx` in the caller's trap frame (to force
+  the return through `iretq`), one register more than the `rax`, `rdx` and `rsi`
+  that the event `kernel_k_trap_return_values_written` lets the glue write, so a
+  run that issues it is not a behaviour of the model.
 
 ## License
 

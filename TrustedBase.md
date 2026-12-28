@@ -102,6 +102,14 @@ in the same file: the releases and the first round of `wlock`, `wlock_unless_kil
 `rlock` run at the call site (`#[inline(always)]`), and a failed first round spins in the `#[cold]` `spin_until`; the
 items above and their contracts are unchanged by this.
 
+The spin and compare-and-swap loops of these items (`spin_until` and the loops in `SpinWord::try_wlock_and_mark_kill`,
+`SpinWord::dynamic_wlock`, `wlock_slot`, `wlock_unless_killed_with` and `rlock_unless_killed`), and the one in
+`l2_entry_lock` (§3.3), carry no `decreases` clause, and Verus does not ask an `external_body` function for one. They
+end only when another cpu releases the lock (or marks it, for the operations that refuse a marked lock) and the waiter
+then wins the word, so their termination is a hypothesis about the other cpus: that a waiter spins only while another
+cpu holds the word is TCB (b) of `deadlockfree`, that every holder releases is its Argued (d) (§8.4), and that the
+waiter eventually takes its step is the fairness hypothesis `weakly_fair_witness` of `liveness` (§8.2).
+
 ### 3.2 Lock primitives with contracts (`src/locks/`, 37 `external_body`, 1 `external`, 1 uninterpreted)
 
 | Item | File | Trusted to |
@@ -190,6 +198,16 @@ These turn owned page permissions into kernel objects and back. The approved lis
 
 The cells themselves are `static` items with `unsafe impl Sync` outside `verus!` in the same files.
 
+"Init only, once per cell" of `cpu_cell_init`, `irt_cell_init`, `default_pagetable_cell_init` and
+`TrustedAtomicUsize::new` is a convention that no tool checks: no `requires` states it, and a second call for the same
+cell would overwrite a live cell and mint a second token for it (for the default page table, write a cell that is
+already borrowed as `&'static`). What limits the calls today: `cpu_cell_init` and `irt_cell_init` are `pub(crate)` and
+`default_pagetable_cell_init` is `pub(super)`, each with one caller, `Cpu::new_boot_array` (one call per cpu index) for
+the first and `finish_init_from_boot` for the other two; `TrustedAtomicUsize::new` is `pub`, with the one caller
+`AtomicPcidCr3::new`. `Cpu::new_boot_array` and `AtomicPcidCr3::new` are closed to verified code by `requires false`
+(§4), but `finish_init_from_boot` is not: that the glue calls each of the three once (per cpu for the last) is part of
+the boot contract.
+
 ### 3.6 CPU, interrupts and TLBs (20 `external_body`, 1 uninterpreted)
 
 | Item | File | Trusted to |
@@ -207,7 +225,7 @@ The cells themselves are `static` items with `unsafe impl Sync` outside `verus!`
 | `CpuTLB::write_cr3_pcid` | `src/cpu/cpu_tlb_def.rs` | the cr3 write; the walker may refill the new PCID only from present entries of the table `cr3` roots |
 | `flush_remote_pcid`, `flush_remote_va_range` | `src/cpu/cpu_tlb_def/cpu_tlb_flush.rs` | INVPCID single-context / individual-address flushes run by the target cpu in its NMI handler, which drains its store buffer; the target is not halted afterwards (the NMI ends a `hlt`; one taken between the `sti` and the `hlt` of a halt makes its handler skip that `hlt`, §6.7) |
 | `flush_local_va_range`, `flush_all_local_pcids` | same | the local INVPCID flushes of a range, and of every non-default PCID before the cpu goes Off |
-| `TrustedAtomicUsize::load`, `store` | `src/cpu/cpu_hw_cr3_pcid_cells_t.rs` | acquire load and release store of a cpu's published cr3/pcid word, ordered by the needflush entry lock; a store that leaves a PCID for the default one (`block_current`, the running-to-idle IPI in its caller's Acquire phase) can at worst make a flusher send one spurious flush |
+| `TrustedAtomicUsize::load`, `store` | `src/cpu/cpu_hw_cr3_pcid_cells_t.rs` | acquire load and release store of a cpu's published cr3/pcid word, ordered by the needflush entry lock; a store that leaves a PCID for the default one (`block_current`, the running-to-idle IPI in its caller's Acquire phase) is harmless in both directions: a flusher that loads the new word skips a flush the target no longer needs, one that loads the old word sends a spurious one |
 
 Two restrictions of this table are conventions that no tool checks. The six trusted proof functions of `CpuOpArray` are
 `pub(in crate::cpu)`, so Verus rejects a call from outside `src/cpu/`, but verified code inside `src/cpu/` could call
@@ -294,9 +312,17 @@ The boot glue builds the initial kernel state and hands it to verified code. Not
   The skip has not been run on a real c6320.
 - `Cpu::new_boot_array` requires one kernel-call permission per cpu id.
 - The ghost tokens the glue creates with `Tracked::assume_new()`: `CpuOpArray`, `CpuRegsArray`, `CpuFpArray`, the
-  `KernelCallPerm` map, the page-table, page and object permissions passed to `finish_init_from_boot`, the token
-  cells of the page and needflush arrays, the free-list node permissions (`boot/kernel/src/glue.rs`); and, for each
-  `halt_until_interrupt` call, a second `CpuOpArray`, unrelated to the kernel's own (§6.1).
+  `KernelCallPerm` map, the page-table, page and object permissions passed to `finish_init_from_boot`, the default page
+  table's L4 permission passed to `PageTable::new`, the token cells of the page and needflush arrays, the free-list node
+  permissions, and the three permissions inside every `Page` (`perm_4k`, `perm_2m`, `perm_1g`, set by `new_page`)
+  (`boot/kernel/src/glue.rs`); and, for each `halt_until_interrupt` call, a second `CpuOpArray`, unrelated to the
+  kernel's own (§6.1).
+- The ghost values the glue creates with `Ghost::assume_new()` (same file); no code gives them a value, so each is
+  whatever the `requires` of its consumer says: the two reverse maps of every page (`mappings`, `iommu_mappings`), the
+  allocator pointer of every free page's state (`Free4k`, `Free2m`, `Free1g`), the ghost field of every page and
+  needflush lock cell, the cpu and PCID indices of every `PcidNeedFlush`, the kernel L4 entries passed to
+  `PageTable::new`, and the four ghost arguments of `finish_init_from_boot` (the kernel's L4 entries, dom0's 4K
+  manifest, the page pointers, the boot table reverse maps).
 
 ## 5. Environment events
 
@@ -351,6 +377,15 @@ hooks, and runs the trap and idle paths.
   `LocalContext` and `KernelSteps` created with `Tracked::assume_new()`. `syscall_schedule`, for example, requires a
   context of this cpu holding no lock, in the Acquire phase, `KernelK::inv`, all objects unlocked by this context,
   typed lock maps aligned, and a step snapshot equal to the kernel.
+- While it builds the boot state, `init_kernel` (`boot/kernel/src/glue.rs`) also calls verified constructors and helpers
+  directly, and their `requires` are assumed in the same way: `ExternalNode::new_parked` (an initialized node permission
+  for the address), `ExternalNode::take` (the node is parked), `LinkedList::push_tail` (a well-formed list, an
+  initialized node permission, a value not yet in the list), `LockCell::new_unlocked` (the value's `inv()`),
+  `PageLockedArray::from_token_cells` (`TokenCells::wf`), `PcidNeedFlushArray::from_token_cells` (`perms_wf`),
+  `PcidNeedFlush::new` (valid cpu and PCID indices) and `PageTable::new` (a valid, initialized, well-formed L4 page that
+  holds the kernel entries); the trusted `node_update_value` (§3.4) and the five `requires false` constructors of §4
+  belong here too. `LinkedList::new`, `ReadOnlyNode::new`, `ReadOnlyNode::borrow` and the address functions
+  `page_cells_base`, `pcid_needflush_cells_base` and `irt_cell_base` of §3.5 are called as well but have no `requires`.
 - Every verified entry but `finish_init_from_boot`, which takes no cpu lock, is called with the interrupt flag set.
   Outside a kernel step, and apart from the stretches inside one event and the excursions listed in §5, the flag is
   clear in two stretches only: on each cpu before its boot `sti` (`kernel_k_interrupts_enabled`), which precedes its
@@ -722,6 +757,12 @@ Top theorems (`liveness/src/`):
 - Not covered: kill_process, kill_container, thread_exit, the dangling reply, IPC endpoint and IPC pages are not
   `WorldCall`s, so the call-bound theorem does not apply to them (kill_process, kill_container and thread_exit have
   the trace-length bounds of `bounds.rs`); the zombie theorem covers non-root processes only.
+- For kill_container the statement with content is `kill_container_syscall_trace_table_clause_implies_len_bounded`: from
+  the trace's table clause it bounds the length by 3 plus terms linear in the processes retired, the containers retired
+  and the threads, with the constants `process_tables_step_bound()`, `NUM_CPUS` and `NUM_PAGES`, plus the number of
+  reclaim steps in the trace. `kill_container_syscall_trace_implies_len_bounded` is not a bound despite its name: its
+  `ensures` is the partition identity that the trace length equals 3 plus the numbers of its table steps, other-object
+  steps, own-page steps and page-move steps.
 
 ### 8.3 usermem
 
@@ -740,7 +781,9 @@ current-PCID TLB, mode or process changes (H2), store buffers are FIFO with forw
 present writable IOTLB entry (H4), the kernel writes user memory only by zeroing mmap leaves (H5), states are well
 formed and buffers start empty (H7). Not proved (`lib.rs`): the TLB and IOTLB facts of the first state, the two
 honest-peer conditions above, and any connection between the crate's store buffers and the kernel's
-`PendingStore` / `PendingDma` sets.
+`PendingStore` / `PendingDma` sets. `equal_mem_views_implies_equal_load_value` does not cover a load through a hidden
+translation, one whose leaf U does not show: it requires the current process's table to hold a leaf at `va`
+(`table_of_size(p.pt->Some_0, size).dom().contains(va)`) and a PCID other than `KERNEL_DEFAULT_PCID`.
 
 ### 8.4 deadlockfree
 
@@ -754,8 +797,27 @@ id, with at least one holder edge), the wanted id at most the object's id, and `
 implement their contracts; the NMI handler serves every flush request without taking a lock; the target of
 `ipi_remote_running_to_idle_raw` takes the IPI and acknowledges; the IOMMU completes every queued invalidation;
 interrupts are delivered; the trap layer's halt (`halt_until_interrupt`, between kernel steps only) returns after the
-event that ends it (§6.7, HW3). Argued in prose, not verified: the spin locks are not
-fair, so no theorem says that a given waiter eventually wins.
+event that ends it (§6.7, HW3).
+
+How each hypothesis is discharged (`deadlockfree/src/lib.rs`, sections 1, 3, 4 and 5). Verified means a contract or a
+lemma of this repository states it, TCB (x) is an item of the list above, and Argued means a prose argument in that file
+that no tool checks:
+
+| Hypothesis | Status |
+|---|---|
+| `krnl.inv()` | Verified: every locker requires it and the step boundary re-establishes it |
+| `typed_lock_maps_aligned(krnl, &cpus[i])` | Verified for each cpu alone; that all cpus align with one `KernelK` at one instant is TCB (a) |
+| the Acquire phase | Verified by the lockers' `requires`; the theorems do not use it (deletion test) |
+| holder edge: the next cpu holds the wanted object | TCB (b): the holder of the physical lock word has the typed entry |
+| same-want edge: a cpu waits behind a per-cpu reader-lock writer that has not taken every slot | TCB (b): the pending bit is not in `KernelK` |
+| wanted id at most `kernel_obj_lock_id(krnl, obj)`, mapped pages | Verified: guard lemmas, with the guard each waiter holds |
+| the same, containers | TCB (b): the owner depth in the dynamic lock word |
+| the same, every other family, pages that are not mapped included | Argued (a): a waiter's id stays the object's id while it spins, by a case analysis of the `update_lock_id` calls that re-key an object. The file says that its list of these calls gives examples of each category and is not complete, so a new re-keying call needs the argument again |
+| `lock_id_acyclic(wants[i])` | Verified at the call sites of the blocking primitives; Argued (b) that no site is missed (`l2_entry_lock` does not require it, its caller `lock_window` does) |
+
+Argued as well: (c) the primitives that never wait (`downgrade`, locks born held, `l2_entry_lock` of an unpublished
+page) add no edge; (d) from no wait cycle to no cpu waiting forever: every holder releases, because every syscall ends
+after finitely many steps. The spin locks are not fair, so no theorem says that a given waiter eventually wins.
 
 ### 8.5 pagesafety
 
