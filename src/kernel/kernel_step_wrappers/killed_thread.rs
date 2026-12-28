@@ -216,9 +216,13 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
     } else { kernel_process_maps_unchanged_implies_u_process_map(before, after); }
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
     if to_killer_process {
-        assert(kernel_u_dangling_thread_reclaimed_refunding_killer_process(pre, post, cpu_id)) by { reveal(kernel_u_dangling_thread_reclaimed_refunding_killer_process); reveal(kernel_k_to_kernel_u); reveal(process_thread_wf); };
+        assert(kernel_u_dangling_thread_reclaimed_refunding_killer_process(pre, post, cpu_id)) by {
+            reveal(kernel_u_dangling_thread_reclaimed_refunding_killer_process); process_thread_wf_and_thread_absent_implies_no_u_process_lists_thread(after, dangling_ptr);
+        };
     } else {
-        assert(kernel_u_dangling_thread_reclaimed(pre, post, cpu_id)) by { reveal(kernel_u_dangling_thread_reclaimed); reveal(kernel_k_to_kernel_u); reveal(process_thread_wf); };
+        assert(kernel_u_dangling_thread_reclaimed(pre, post, cpu_id)) by {
+            reveal(kernel_u_dangling_thread_reclaimed); process_thread_wf_and_thread_absent_implies_no_u_process_lists_thread(after, dangling_ptr);
+        };
     }
     assert(kernel_u_killed_thread_reclaim_step(pre, post, cpu_id)) by {
         reveal(kernel_u_killed_thread_reclaim_step); kernel_cpu_projection_at(before, cpu_id);
@@ -234,6 +238,16 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
     };
     reveal(kernel_u_killed_thread_reclaim_within_container);
 }
+
+/// No process of the projection lists a thread outside the thread map.
+proof fn process_thread_wf_and_thread_absent_implies_no_u_process_lists_thread(krnl: &KernelK, thrd_ptr: RwLockThreadPtr)
+    requires
+        process_thread_wf(krnl.prc_mp, krnl.thrd_mp),
+        !krnl.thrd_mp.dom().contains(thrd_ptr),
+    ensures
+        forall|p: RwLockProcessPtr| #![trigger kernel_k_to_kernel_u(*krnl).prc_mp.dom().contains(p)]
+            kernel_k_to_kernel_u(*krnl).prc_mp.dom().contains(p) ==> !kernel_k_to_kernel_u(*krnl).prc_mp.spec_index(p).owned_thrds.contains(thrd_ptr),
+{ reveal(kernel_k_to_kernel_u); reveal(process_thread_wf); }
 
 /// The held thread `holder_ptr` dropping its dead caller `dead_ptr`, and the dead thread freed with its page refunding the killer's
 /// process `killer_prc_ptr` when that process's container owns the page, else the owning container, projects to
