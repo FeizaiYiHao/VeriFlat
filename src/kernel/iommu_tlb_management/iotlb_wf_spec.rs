@@ -138,6 +138,7 @@ pub broadcast proof fn iommu_table_without_did_implies_page_unreferenced_by_iomm
             &&& k.irt.view().spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(did) ==> k.irt.view().spec_index_iommu_root(did_bdf.0, did_bdf.1, did_bdf.2) != Some(page)
         },
 {
+    assert(PCI_DEVFN_COUNT == 256 && PCI_FUNCTION_COUNT == 8) by (compute);
     let irt = k.irt.view();
     let did_bdf = pci_bdf_of_did(did);
     iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, page);
