@@ -98,6 +98,7 @@ impl PageMap {
         let u = page_entry2usize(&value);
         self.ar.set(index, u);
         proof { self.spec_seq = Ghost(self.spec_seq.view().update(index as int, value)); }
+        proof { Self::set_internal_eof_wf(*old(self), *self, index, value, u); }
     }
 
     pub fn index(&self, index: usize) -> (ret: PageEntry)
