@@ -96,6 +96,25 @@ pub proof fn kernel_cpu_moved_to_container_implies_u_step(before: &KernelK, afte
     assert(post.cpu_arr[cpu_id as int].owning_ctn != pre.cpu_arr[cpu_id as int].owning_ctn) by { kernel_cpu_projection_at(before, cpu_id); kernel_cpu_projection_at(after, cpu_id); };
 }
 
+/// With no cpu below `bound` in the cpu set of the container `ctn_ptr`, no cpu below `bound` of the projection belongs to that
+/// container.
+pub proof fn kernel_container_without_cpus_below_implies_u_cpus_below_not_owned(krnl: &KernelK, ctn_ptr: RwLockContainerPtr, bound: CpuId)
+    requires
+        container_cpu_wf(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr),
+        bound <= NUM_CPUS,
+        forall|i: CpuId| #![trigger krnl.cpu_set_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).view().owned_cpus.view().contains(i)]
+            i < bound ==> !krnl.cpu_set_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).view().owned_cpus.view().contains(i),
+    ensures
+        forall|i: int| #![trigger kernel_k_to_kernel_u(*krnl).cpu_arr[i]] 0 <= i < bound ==> kernel_k_to_kernel_u(*krnl).cpu_arr[i].owning_ctn != ctn_ptr,
+{
+    let u = kernel_k_to_kernel_u(*krnl);
+    let other: RwLockContainerPtr = if ctn_ptr == 0usize { 1usize } else { 0usize };
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
+    assert_seqs_equal!(u.cpu_arr == Seq::new(NUM_CPUS as nat, |i: int| if i < bound && u.cpu_arr[i].owning_ctn == ctn_ptr { CpuU { owning_ctn: other, ..u.cpu_arr[i] } } else { u.cpu_arr[i] }), i => {
+        if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(krnl, i as usize); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, i as usize); }
+    });
+}
+
 /// With no cpu in the cpu set of the container `ctn_ptr`, no cpu of the projection belongs to that container.
 pub proof fn kernel_container_without_cpus_implies_u(krnl: &KernelK, ctn_ptr: RwLockContainerPtr)
     requires
@@ -104,12 +123,5 @@ pub proof fn kernel_container_without_cpus_implies_u(krnl: &KernelK, ctn_ptr: Rw
             index_valid(NUM_CPUS, i) ==> !krnl.cpu_set_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).view().owned_cpus.view().contains(i),
     ensures
         forall|i: int| #![trigger kernel_k_to_kernel_u(*krnl).cpu_arr[i]] 0 <= i < NUM_CPUS ==> kernel_k_to_kernel_u(*krnl).cpu_arr[i].owning_ctn != ctn_ptr,
-{
-    let u = kernel_k_to_kernel_u(*krnl);
-    let other: RwLockContainerPtr = if ctn_ptr == 0usize { 1usize } else { 0usize };
-    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
-    assert_seqs_equal!(u.cpu_arr == Seq::new(NUM_CPUS as nat, |i: int| if u.cpu_arr[i].owning_ctn == ctn_ptr { CpuU { owning_ctn: other, ..u.cpu_arr[i] } } else { u.cpu_arr[i] }), i => {
-        if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(krnl, i as usize); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, i as usize); }
-    });
-}
+{ kernel_container_without_cpus_below_implies_u_cpus_below_not_owned(krnl, ctn_ptr, NUM_CPUS); }
 }
