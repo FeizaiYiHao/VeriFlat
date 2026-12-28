@@ -74,7 +74,7 @@ pub(crate) proof fn kill_container_move_cpu_pre_from_k(krnl: &KernelK, moved: Cp
             &&& cpu.lock_state is Unlocked
         }),
         forall|j: int| #![trigger kernel_k_to_kernel_u(*krnl).cpu_arr[j]] 0 <= j < moved ==> kernel_k_to_kernel_u(*krnl).cpu_arr[j].owning_ctn != ctn_ptr,
-{ kernel_cpu_projection_at(krnl, moved); kernel_k_to_kernel_u_implies_cpu_array_from_cpu_arr(krnl); reveal(container_cpu_wf); }
+{ kernel_cpu_projection_at(krnl, moved); kernel_container_without_cpus_below_implies_u_cpus_below_not_owned(krnl, ctn_ptr, moved); }
 
 /// Marking and write-locking the cpu set of the marked target `ctn_ptr`, which has no child containers and no
 /// processes, and moving the kill on to its cpus is a middle step of the container kill.

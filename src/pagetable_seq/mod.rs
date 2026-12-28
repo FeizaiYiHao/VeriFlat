@@ -1,4 +1,5 @@
 pub mod pagemap;
+mod pagemap_eof;
 pub mod pagemap_util_t;
 mod pagemap_util_t_eof;
 pub mod entry;
