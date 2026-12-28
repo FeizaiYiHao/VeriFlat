@@ -30,6 +30,10 @@ pub(super) open spec fn drop_endpoint_descriptor_eof_transition_framing(pre: Ker
     &&& new_endpoint.view() == (Endpoint { rf_counter: new_endpoint.view().rf_counter, owning_thrds: new_endpoint.view().owning_thrds, ..old_endpoint.view() })
     &&& new_endpoint.view().rf_counter == old_endpoint.view().rf_counter - 1
     &&& new_endpoint.view().owning_thrds.view() == old_endpoint.view().owning_thrds.view().remove((thrd_ptr, index))
+    &&& forall|e: RwLockEndpointPtr, t: RwLockThreadPtr, edp_idx: EndpointIdx|
+        #![trigger post.edp_mp.spec_index(e).view().owning_thrds.view().contains((t, edp_idx))]
+        post.edp_mp.dom().contains(e) && post.edp_mp.spec_index(e).view().owning_thrds.view().contains((t, edp_idx))
+            ==> pre.edp_mp.spec_index(e).view().owning_thrds.view().contains((t, edp_idx))
 }
 
 /// The cleared descriptor and the dropped endpoint reference keep the thread-endpoint reference relation.
