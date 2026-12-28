@@ -285,7 +285,12 @@ symlinks to the canonical `.agents/skills/`.
   clauses) need no user approval, as long as S stays a complete
   transition/framing summary, holds no final invariant or `*_wf` closure and no
   operation precondition (those stay in the exec `requires`), and changes no
-  model semantics. This exception never covers a reusable or cross-operation
+  model semantics. Container representation facts that an executed callee's
+  `ensures` already guarantees (such as an array's storage well-formedness and
+  length, or `perms_wf`) and the changed object's own lock invariant are not
+  final invariants in this sense: the ban means that the exec equation does not
+  close the operation's final invariants or `*_wf` leaves, which the independent
+  closures close. This exception never covers a reusable or cross-operation
   framing abstraction. EOL applies the same structure and rules to a loop whose
   equation exceeds 5 seconds of SMT time under `--time-expanded`; the proof
   skill's `slow-equation.md` has the details. A loop below that threshold may
