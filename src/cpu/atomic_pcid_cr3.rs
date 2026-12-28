@@ -124,6 +124,9 @@ impl AtomicPcidCr3 {
         Tracked::assume_new()
     }
 
+    /// Publish `(cr3, pcid)` as this cpu's hardware cr3/pcid word. A store that enters a non-default PCID runs inside the critical
+    /// section of its `(cpu_id, pcid)` needflush entry, which orders it against the load of a flusher that holds the same entry
+    /// (`TrustedAtomicUsize::store`).
     pub fn store(&mut self, cpu_id: CpuId, cr3: PageTableRoot, pcid: Pcid, Tracked(lctx): Tracked<&LocalContext>)
         requires
             index_valid(NUM_CPUS, cpu_id),
@@ -131,6 +134,7 @@ impl AtomicPcidCr3 {
             pcid_valid(pcid),
             old(self).owner_cpu() == cpu_id,
             cpu_id == lctx.cpu_id(),
+            pcid != KERNEL_DEFAULT_PCID ==> typed_lock_map_contains_mode(lctx.pcid_needflush_lock_map(), (cpu_id, pcid), TypedLockMode::Write),
             lctx.lock_phase() is Release,
         ensures
             final(self).inv(),

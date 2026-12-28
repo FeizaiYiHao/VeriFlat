@@ -14,7 +14,7 @@ pub fn iommu_root_table_detach_owned(
     Tracked(irt_lock_perm): Tracked<&LockPerm>, Tracked(iommu_table_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: Option<PciBdf>)
     requires
-        iommu_table_objects_wf(k.it_mp),
+        k.it_mp == *old(iommu_table_map),
         old(irt).inv(),
         old(iommu_tlb).inv(),
         pci.wf(),
@@ -214,59 +214,13 @@ fn iommu_root_table_migrate_did(
     proof { assert(iommu_root_table_typed_lock_map_aligned(*irt, lctx.iommu_root_table_lock_map(), lctx.thread_id())) by { reveal(iommu_root_table_typed_lock_map_aligned); }; }
 }
 
-/// Detaches one B/D/F under the held root-table lock; its owner is untouched. If the entry was present, drops every cached
-/// context entry tagged with its old DID and flushes that DID's IOTLB domain; an absent entry is never cached.
-pub fn iommu_root_table_detach(
-    irt: &mut IommuRootTableLock, iommu_tlb: &mut IommuTLB, bus: usize, device: usize, function: usize, Ghost(k): Ghost<KernelK>,
-    Tracked(lctx): Tracked<&LocalContext>, Tracked(irt_lock_perm): Tracked<&LockPerm>,
-)
-    requires
-        iommu_table_objects_wf(k.it_mp),
-        old(irt).inv(),
-        old(iommu_tlb).inv(),
-        pci_bdf_valid(bus, device, function),
-        iommu_root_table_typed_lock_map_aligned(*old(irt), lctx.iommu_root_table_lock_map(), lctx.thread_id()),
-        typed_lock_map_contains_mode(lctx.iommu_root_table_lock_map(), old(irt).view().table_base(), TypedLockMode::Write),
-        irt_lock_perm.state() is WriteLock,
-        irt_lock_perm.thread_id() == lctx.thread_id(),
-        irt_lock_perm.token() == old(irt).locking_thread()->Write_lock_id,
-    ensures
-        final(irt).inv(),
-        iommu_root_table_typed_lock_map_aligned(*final(irt), lctx.iommu_root_table_lock_map(), lctx.thread_id()),
-        final(irt).locking_thread() == old(irt).locking_thread(),
-        final(irt).view().table_base() == old(irt).view().table_base(),
-        final(irt).view().owners() == old(irt).view().owners(),
-        final(irt).view().iommu_roots() == per_bdf_update(old(irt).view().iommu_roots(), bus as int, device as int, function as int, None),
-        final(irt).view().iommu_dids() == per_bdf_update(old(irt).view().iommu_dids(), bus as int, device as int, function as int, None),
-        final(iommu_tlb).inv(),
-        old(irt).view().spec_index_iommu_did(bus, device, function) matches Some(did) ==> {
-            &&& final(iommu_tlb).view() == old(iommu_tlb).view().insert(did, final(iommu_tlb).spec_index(did))
-            &&& iommu_tlb_subset_of_cacheable(KernelK { irt: *final(irt), ..k }, did, final(iommu_tlb).spec_index(did))
-            &&& final(iommu_tlb).structure_caches() == old(iommu_tlb).structure_caches().insert(did, final(iommu_tlb).structure_cache(did))
-            &&& iommu_structure_cache_subset_of_cacheable(KernelK { irt: *final(irt), ..k }, did, final(iommu_tlb).structure_cache(did))
-            &&& Map::new(final(iommu_tlb).context_cache().dom().filter(|bdf: PciBdf| final(iommu_tlb).context_cache()[bdf].1 != did), |bdf: PciBdf| final(iommu_tlb).context_cache()[bdf])
-                == Map::new(old(iommu_tlb).context_cache().dom().filter(|bdf: PciBdf| old(iommu_tlb).context_cache()[bdf].1 != did), |bdf: PciBdf| old(iommu_tlb).context_cache()[bdf])
-            &&& forall|bdf: PciBdf| #![trigger final(iommu_tlb).context_cache().dom().contains(bdf)] final(iommu_tlb).context_cache().dom().contains(bdf) && final(iommu_tlb).context_cache()[bdf].1 == did
-                ==> iommu_context_entry_matches(KernelK { irt: *final(irt), ..k }, bdf, final(iommu_tlb).context_cache()[bdf])
-            &&& final(iommu_tlb).pending_dma() =~= old(iommu_tlb).pending_dma().filter(|r: PendingDma| r.did != did)
-        },
-        old(irt).view().spec_index_iommu_did(bus, device, function) is None ==> final(iommu_tlb).view() == old(iommu_tlb).view() && final(iommu_tlb).context_cache() == old(iommu_tlb).context_cache()
-            && final(iommu_tlb).structure_caches() == old(iommu_tlb).structure_caches() && final(iommu_tlb).pending_dma() == old(iommu_tlb).pending_dma(),
-{
-    assert(irt.wlocked_by(lctx)) by { reveal(iommu_root_table_typed_lock_map_aligned); };
-    let table = irt.borrow_mut(Tracked(lctx), Tracked(irt_lock_perm));
-    let old_did = table.iommu_did(bus, device, function);
-    table.detach(bus, device, function);
-    if let Some(did) = old_did { iommu_tlb.invalidate_domain(did, Ghost(KernelK { irt: *irt, iommu_tlb: *iommu_tlb, ..k }), Tracked(lctx)); }
-    proof { assert(iommu_root_table_typed_lock_map_aligned(*irt, lctx.iommu_root_table_lock_map(), lctx.thread_id())) by { reveal(iommu_root_table_typed_lock_map_aligned); }; }
-}
-
 /// Points one absent B/D/F context entry at the root of the write-held IOMMU table `iommu_table_ptr` under the held root-table
 /// lock and returns the DID it carries: the table's DID, or, for a table without one, the B/D/F's candidate DID, which the table
 /// then takes and which the B/D/F names. Needs no invalidation: a not-present entry is never cached (`CAP.CM = 0`).
+/// The remapping hardware reads the entry without the lock, so the publication ends the Acquire phase.
 pub fn iommu_root_table_attach(
     irt: &mut IommuRootTableLock, iommu_table_map: &mut IommuTableLockedMap, iommu_table_ptr: RwLockPageTableRoot, bus: usize, device: usize, function: usize,
-    Tracked(lctx): Tracked<&LocalContext>, Tracked(irt_lock_perm): Tracked<&LockPerm>, Tracked(iommu_table_lock_perm): Tracked<&LockPerm>,
+    Tracked(lctx): Tracked<&mut LocalContext>, Tracked(irt_lock_perm): Tracked<&LockPerm>, Tracked(iommu_table_lock_perm): Tracked<&LockPerm>,
 ) -> (did: VtdDomainId)
     requires
         old(irt).inv(),
@@ -274,24 +228,29 @@ pub fn iommu_root_table_attach(
         old(irt).view().spec_index_iommu_root(bus, device, function) is None,
         old(irt).view().spec_index_owner(bus, device, function) == Some(old(iommu_table_map).spec_index(iommu_table_ptr).view().prc_ptr),
         page_ptr_valid(old(iommu_table_map).spec_index(iommu_table_ptr).view().cr3),
-        iommu_root_table_typed_lock_map_aligned(*old(irt), lctx.iommu_root_table_lock_map(), lctx.thread_id()),
-        typed_lock_map_contains_mode(lctx.iommu_root_table_lock_map(), old(irt).view().table_base(), TypedLockMode::Write),
+        iommu_root_table_typed_lock_map_aligned(*old(irt), old(lctx).iommu_root_table_lock_map(), old(lctx).thread_id()),
+        typed_lock_map_contains_mode(old(lctx).iommu_root_table_lock_map(), old(irt).view().table_base(), TypedLockMode::Write),
         irt_lock_perm.state() is WriteLock,
-        irt_lock_perm.thread_id() == lctx.thread_id(),
+        irt_lock_perm.thread_id() == old(lctx).thread_id(),
         irt_lock_perm.token() == old(irt).locking_thread()->Write_lock_id,
         iommu_table_objects_wf(*old(iommu_table_map)),
         old(iommu_table_map).dom().contains(iommu_table_ptr),
-        old(iommu_table_map).typed_lock_map_aligned(lctx.iommu_table_lock_map(), lctx.thread_id()),
-        typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), iommu_table_ptr, TypedLockMode::Write),
+        old(iommu_table_map).typed_lock_map_aligned(old(lctx).iommu_table_lock_map(), old(lctx).thread_id()),
+        typed_lock_map_contains_mode(old(lctx).iommu_table_lock_map(), iommu_table_ptr, TypedLockMode::Write),
         iommu_table_lock_perm.state() is WriteLock,
-        iommu_table_lock_perm.thread_id() == lctx.thread_id(),
+        iommu_table_lock_perm.thread_id() == old(lctx).thread_id(),
         iommu_table_lock_perm.token() == old(iommu_table_map).spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
+        old(lctx).lock_phase() is Acquire,
     ensures
+        final(lctx).cpu_id() == old(lctx).cpu_id(),
+        final(lctx).thread_id() == old(lctx).thread_id(),
+        final(lctx).lock_phase() is Release,
+        typed_lock_maps_unchanged(old(lctx), final(lctx)),
         vtd_domain_id_valid(did),
         did == if old(iommu_table_map).spec_index(iommu_table_ptr).view().did is Some { old(iommu_table_map).spec_index(iommu_table_ptr).view().did.unwrap() }
             else { pci_bdf_flat_index(bus, device, function) },
         final(irt).inv(),
-        iommu_root_table_typed_lock_map_aligned(*final(irt), lctx.iommu_root_table_lock_map(), lctx.thread_id()),
+        iommu_root_table_typed_lock_map_aligned(*final(irt), final(lctx).iommu_root_table_lock_map(), final(lctx).thread_id()),
         final(irt).locking_thread() == old(irt).locking_thread(),
         final(irt).view().table_base() == old(irt).view().table_base(),
         final(irt).view().owners() == old(irt).view().owners(),
@@ -299,27 +258,28 @@ pub fn iommu_root_table_attach(
         final(irt).view().iommu_dids() == per_bdf_update(old(irt).view().iommu_dids(), bus as int, device as int, function as int, Some(did)),
         iommu_table_objects_wf(*final(iommu_table_map)),
         final(iommu_table_map).unchanged_except(old(iommu_table_map), iommu_table_ptr),
-        final(iommu_table_map).typed_lock_map_aligned(lctx.iommu_table_lock_map(), lctx.thread_id()),
+        final(iommu_table_map).typed_lock_map_aligned(final(lctx).iommu_table_lock_map(), final(lctx).thread_id()),
         final(iommu_table_map).lock_id_by_key(iommu_table_ptr) == old(iommu_table_map).lock_id_by_key(iommu_table_ptr),
         final(iommu_table_map).spec_index(iommu_table_ptr).locking_thread() == old(iommu_table_map).spec_index(iommu_table_ptr).locking_thread(),
         final(iommu_table_map).spec_index(iommu_table_ptr).being_killed() == old(iommu_table_map).spec_index(iommu_table_ptr).being_killed(),
         final(iommu_table_map).spec_index(iommu_table_ptr).view() == (IommuTable { did: Some(did), ..old(iommu_table_map).spec_index(iommu_table_ptr).view() }),
 {
-    assert(irt.wlocked_by(lctx)) by { reveal(iommu_root_table_typed_lock_map_aligned); };
+    proof { lctx.enter_kernel_view_release(); }
+    assert(irt.wlocked_by(&*lctx)) by { reveal(iommu_root_table_typed_lock_map_aligned); };
     assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).is_init() && iommu_table_map.spec_index(iommu_table_ptr).view().inv()) by {
         iommu_table_objects_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_objects_wf_at(*iommu_table_map, iommu_table_ptr);
     };
-    let iommu_table = iommu_table_map.borrow_typed(iommu_table_ptr, Ghost(lctx.iommu_table_lock_map()), Tracked(lctx), Tracked(iommu_table_lock_perm));
+    let iommu_table = iommu_table_map.borrow_typed(iommu_table_ptr, Ghost(lctx.iommu_table_lock_map()), Tracked(&*lctx), Tracked(iommu_table_lock_perm));
     let root = iommu_table.cr3;
     let did = match iommu_table.did {
         Some(did) => did,
         None => {
             let did = IommuRootTable::pci_bdf_slot(bus, device, function);
-            iommu_table_map_set_did(iommu_table_map, iommu_table_ptr, Some(did), Tracked(lctx), Tracked(iommu_table_lock_perm));
+            iommu_table_map_set_did(iommu_table_map, iommu_table_ptr, Some(did), Tracked(&*lctx), Tracked(iommu_table_lock_perm));
             did
         },
     };
-    irt.borrow_mut(Tracked(lctx), Tracked(irt_lock_perm)).attach(bus, device, function, root, did);
+    irt.borrow_mut(Tracked(&*lctx), Tracked(irt_lock_perm)).attach(bus, device, function, root, did);
     proof { assert(iommu_root_table_typed_lock_map_aligned(*irt, lctx.iommu_root_table_lock_map(), lctx.thread_id())) by { reveal(iommu_root_table_typed_lock_map_aligned); }; }
     did
 }
@@ -332,7 +292,7 @@ pub fn iommu_root_table_detach_array(
     pci: &PciFunctionArray, Ghost(k): Ghost<KernelK>, Tracked(lctx): Tracked<&LocalContext>, Tracked(irt_lock_perm): Tracked<&LockPerm>, Tracked(iommu_table_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        iommu_table_objects_wf(k.it_mp),
+        k.it_mp == *old(iommu_table_map),
         old(irt).inv(),
         old(iommu_tlb).inv(),
         pci.wf(),

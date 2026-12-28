@@ -153,7 +153,7 @@ pub fn l2_entry_set_published_locked(pptr: &PPtr<L2PageMap>, Tracked(perm): Trac
 
 /// Publish `value` in entry `i` of the L2 page at `pptr` while no thread holds the entry's lock (the caller holds the table's big
 /// lock in write mode); the stored word keeps the lock bit clear.
-pub fn l2_entry_set_published_unlocked(pptr: &PPtr<L2PageMap>, Tracked(perm): Tracked<&mut PointsTo<L2PageMap>>, i: L2Index, value: PageEntry, Tracked(lctx): Tracked<&mut LocalContext>)
+pub(super) fn l2_entry_set_published_unlocked(pptr: &PPtr<L2PageMap>, Tracked(perm): Tracked<&mut PointsTo<L2PageMap>>, i: L2Index, value: PageEntry, Tracked(lctx): Tracked<&mut LocalContext>)
     requires
         pptr.addr() == old(perm).addr(),
         old(perm).is_init(),

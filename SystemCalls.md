@@ -141,6 +141,30 @@ empty and `post == pre`. A rejection with a visible effect is an explicit step
 **R7 Traces.** A `*_syscall_trace` is the first step, the phase steps with
 exact length bounds, and the exit step, each with its pre and transition.
 
+What a U trace does not say:
+
+- It does not chain its steps. No clause states
+  `trace[i + 1].old_u == trace[i].new_u`, since other cpus take steps in
+  between. What the call may rely on across a step boundary is what its held
+  locks protect, and each later pre repeats the part it needs (R4). Where the
+  entry state matters, the spec names it (`trace[0].old_u == pre`,
+  `second_section_state` of R9).
+- It does not express conservation of quota. A refund step of an unmap, exit or
+  kill says that one container, process or thread ends with more quota than it
+  had (for example `kernel_u_container_quota_4k_increased`), not how much: U does
+  not show the pending amounts, and no clause bounds a refund from above by what
+  the call unmapped (only the thread's quota has a cap,
+  `THREAD_QUOTA_4K_REFUND_CAP`). That the amounts add up follows from
+  `container_allocator_quota_sum_wf`, a K invariant.
+- It does not state the functional end state of a call that takes several
+  steps. That a successful unmap has hidden and flushed its whole range is
+  derived from the progress recorded in `prog`: the exit pre holds only in the
+  last phase, and each phase step advances `prog` by the change it makes. That
+  its refunds are complete does not show in U at all: the pending amounts are K
+  fields of the thread. Some syscalls state part of the end state separately
+  over K, for example `unmap_4k_syscall_ensures` (no page of the range is mapped
+  at return).
+
 **R8 Idle cpu.** Every syscall entry starts on its cpu's trap path
 (`cpu.op is Trap`, so the cpu is Running), write-locks its cpu first
 (`wlock_cpu_if_running`, which enters the kernel call, §15), and returns
@@ -631,7 +655,7 @@ detach syscall: a transfer (§11), exit (§17), and kill (§18) detach.
 - Effect: `iommu_root_table.attached[bus][device][function] = true`, and
   `IT(P).did` keeps its value or, when `None` (first attach), becomes the
   function's candidate DID `pci_bdf_flat_index(bus, device, function)`, which makes
-  the function the table's anchor (`kernel_u_pci_attach_dma_changed`). The IOTLB
+  the function the table's `did_bdf` (§15; `kernel_u_pci_attach_dma_changed`). The IOTLB
   is unchanged. In K `iommu_root_table_attach` publishes the context entry
   with `IT(P)`'s root and DID (`publish_context_entry`: upper word first, P
   last). No invalidation is needed: `CAP.CM = 0` caches no not-present
@@ -1376,6 +1400,11 @@ The Pci payload uses anchor DIDs (§15; Batch 3, workspace run #34166, noninterf
 - Effect: `kernel_u_ipc_block_changed`: `T` waits on `E(i)` with the payload,
   the CPU goes idle, and the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB
   entry is flushed when `flushed_default_pcid`; the cpu may show nothing under a PCID other than the one it now runs (`kernel_u_cpu_tlbs_noncurrent_dropped`): such a key is marked for a flush at its next activation.
+- `flushed_default_pcid` is a K-internal choice (R1), not a function of the U
+  pre-state: `ipc_block_flushed_default_pcid` reads
+  `pcid_needflush[(cpu_id, KERNEL_DEFAULT_PCID)]` of the K pre-state, which U
+  does not show. For an observer of U the block step is therefore
+  nondeterministic in whether that TLB entry is emptied.
 
 **Rendezvous**
 
@@ -1421,18 +1450,19 @@ The Pci payload uses anchor DIDs (§15; Batch 3, workspace run #34166, noninterf
   every other function stays attached exactly when it was, and every IOMMU
   table keeps its present mappings. An unattached B/D/F changes nothing
   else. An attached one is detached and the IOTLB domain of the sender
-  table's DID `d` is emptied; when the B/D/F was the table's anchor
-  (`d == pci_bdf_flat_index(bdf)`), the table re-anchors as `pci_handoff_new_table_did_valid`
-  states: at the candidate DID of the lexicographically smallest remaining
-  attached B/D/F of the sender, or without a DID when none remains. No other
+  table's DID `d` is emptied; when the B/D/F was the table's `did_bdf`
+  (`d == pci_bdf_flat_index(bdf)`), the table changes its DID as `pci_handoff_new_table_did_valid`
+  states: to the candidate DID of the lexicographically smallest remaining
+  attached B/D/F of the sender, or to no DID when none remains. No other
   table's DID changes. Once SameProcess has passed, both page tables are
   write-locked (10004, in address order, `wlock_pagetable_pair`) for the
   array checks; for a transfer the root table lock (non-U, 10005) follows,
   and for an attached B/D/F the sender's IOMMU table (10006), named by
   `ProcessRO.it_ptr` so the sender process stays unlocked, is
   write-locked under it before the peer's shard. The detach clears the entry
-  and runs `invalidate_domain(d)`; a re-anchor moves the DID to the first
-  remaining attached function of the sender's array. Then the sender's entry
+  and runs `invalidate_domain(d)`; when the B/D/F was `did_bdf`, the first
+  remaining attached function of the sender's array becomes the new `did_bdf`
+  (`iommu_root_table_migrate_did`). Then the sender's entry
   releases the function and a free entry of the receiver claims it
   (`update_pci_entry`). Every lock is released in the step.
 
@@ -2402,9 +2432,9 @@ U projection changes:
   above 47 that `spec_v2l4index` masks off.
 
 PCI ownership redesign (phase 2, 2026-11-19; supersedes the reverse set,
-`owner_slots`, `set_owner`, `first_attached_owned`, and the reassign/detach-all
-scans described below; a re-anchoring transfer now picks the next anchor with
-`IommuRootTable::first_attached_in_did` over the sender's array):
+`owner_slots`, and `set_owner` described below; a transfer of a table's
+`did_bdf` picks the next one with `IommuRootTable::first_attached_in_did` over
+the sender's array):
 `IommuRootTable` keeps a real `owned: Array<bool, PCI_BDF_COUNT>` and a ghost
 `owners: Seq<Option<RwLockProcessPtr>>` (`owned[i] == owners[i] is Some`;
 16 metadata pages, static size 1,118,208 bytes); `new_disabled` leaves every
@@ -2454,7 +2484,7 @@ contract is under anchor DIDs below). New results: `ErrorIpcPciOwnerMismatch`,
 `ErrorPciOwnerMismatch`, `ErrorPciNoIommuTable`, `ErrorPciAlreadyAttached`.
 
 IOTLB dirty marker (applied; `iommu_table_lock_wf` is deleted): the IOMMU
-table's write lock is the dirty marker. `iommu_tlb_wf_spec` keeps every
+table's write lock is the dirty marker. `iommu_tlb_wf` keeps every
 attached BDF's domain a subset of its owner's IOMMU table, and of its present
 leaves when that table is not write-locked
 (`single_iotlb_subset_of_present_iommu_table`). A write holder may hide leaves of
@@ -2462,7 +2492,7 @@ an attached table; `iommu_table_tlb_entries_present(iommu_tlb, root_table,
 it_mp, it)` is the per-table flushed fact, and `kernel_step_boundary_raw` and
 the step-boundary wrappers keep it for write-held IOMMU tables (TCB: a write
 holder's hidden leaves are never re-cached, `CAP.CM = 0`).
-`flush_iommu_tlb_for_table` invalidates only the table's anchor-DID domain
+`flush_iommu_tlb_for_table` invalidates only the domain of the table's DID
 with `IommuTLB::invalidate_domain` (anchor DIDs below); there is no flush-all
 primitive or boot hook. `wlock_iommu_table` no longer needs the process
 lock or detached functions, and `wunlock_process` no longer needs the IOMMU
@@ -2479,29 +2509,34 @@ carries any valid DID in its upper word (`IommuRootTable::iommu_dids`,
 `spec_index_iommu_did`, exec `iommu_did`; `attach` takes the DID).
 `process_iommu_root_table_wf`: every present entry carries its owner
 table's root and `Some` DID, so all attached functions of a table share its
-DID and a table without one has no attached function; a table DID `d` is
-anchored at `pci_bdf_of_did(d)`, which the table's process owns, is attached
-to the table, and carries `d`, so distinct tables never share a DID. First
-attach adopts the attaching function's candidate DID (§4d). Detaching a
-non-anchor function in an IPC transfer invalidates the DID; detaching the
-anchor re-anchors deterministically at the lexicographically smallest
-remaining attached B/D/F of the same owner and DID
-(`IommuRootTable::first_attached_owned`), migrating every such entry to its
-candidate DID (`iommu_root_table_migrate_did`), or drops the DID when none
-remains (U: `pci_handoff_new_table_did_valid`, §11). Thread exit
-(`iommu_root_table_detach_all`) and kill (`iommu_root_table_reassign_detach_all`,
-or `iommu_root_table_reassign_owned` for a table-less owner) clear every
-entry the owner owns (`detach_owned_contexts`), invalidate the table's DID
-once, and drop it (§17, §18). Every DID change (`iommu_table_map_set_did`)
+DID and a table without one has no attached function; a table DID `d` names
+the function `did_bdf = pci_bdf_of_did(d)`, which the table's process owns, is
+attached to the table, and carries `d`, so distinct tables never share a DID.
+First attach adopts the attaching function's candidate DID (§4d). An IPC
+transfer detaches through `iommu_root_table_detach_owned`: detaching a
+function other than `did_bdf` invalidates the DID; detaching `did_bdf` picks as
+the new `did_bdf` the lexicographically smallest remaining attached B/D/F of
+the sender's array in the same DID (`IommuRootTable::first_attached_in_did`),
+migrating every such entry to its candidate DID
+(`iommu_root_table_migrate_did`), or drops the DID when none remains (U:
+`pci_handoff_new_table_did_valid`, §11). During the migration each function's
+entry is cleared, invalidated, and republished under the new DID in turn;
+while an entry is cleared that function's DMA may fault, so a driver should
+quiesce its device before the handoff. Thread exit and kill both call
+`iommu_root_table_detach_array`, which clears the entry of every function in
+the owner's array (`IommuRootTable::detach_array`), invalidates the table's
+DID once, and drops it (§17, §18); an owner without an IOMMU table has no
+attached function and only releases its array (`release_pci_functions`).
+Every DID change (`iommu_table_map_set_did`)
 happens in one of these `iommu_subsystem_mutation.rs` helpers, with the
 root-table lock and the table's write lock held. `ProcessRO.it_ptr`
 (K-only) mirrors `Process::it_ptr` (`process_iommu_table_match`), so
 IPC locks the sender's table without the sender process.
 `IommuTLB.context_cache: Map<PciBdf, (PageTableRoot, VtdDomainId)>` is keyed
 by B/D/F; `IommuTLB::inv` requires valid B/D/F keys and valid DIDs.
-`iommu_tlb_wf_spec`: a cached entry equals the current present root and DID;
+`iommu_tlb_wf`: a cached entry equals the current present root and DID;
 a present entry's domain is its owner table's DID domain; a candidate DID
-whose anchor does not carry it is inactive and its domain is empty. Trusted
+whose `did_bdf` does not carry it is inactive and its domain is empty. Trusted
 (external_body): `invalidate_domain(did)` (root-table lock held) now drops
 every cached B/D/F tagged `did`, then empties domain `did`; the new
 `invalidate_iotlb_domain(did)` (an IOMMU-table lock held; FFI
@@ -2559,8 +2594,8 @@ The boot-side checks of this boundary are listed in `Methodology.md`.
    before it removes hidden leaves (§15). An IPC Pci transfer needs both sides to name the same
    B/D/F, is not restricted to one container (the endpoint is the
    authority), and always detaches the function; under anchor DIDs (§15) an
-   attached function's transfer invalidates its table's DID and re-anchors
-   the table when the function was its anchor.
+   attached function's transfer invalidates its table's DID and gives the
+   table a new `did_bdf`, or no DID, when the function was its `did_bdf`.
    `syscall_pci_attach_dma` attaches a function to its owner's IOMMU table;
    there is no detach syscall.
 7. Parent cpu hotplug (2026-10-10): a container may offline or online a cpu of

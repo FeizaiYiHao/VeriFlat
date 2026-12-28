@@ -110,7 +110,7 @@ pub proof fn l2_entry_take_l1(tracked perm: &mut PointsTo<L2PageMap>, i: L2Index
 /// the entry's lock; the caller holds the table's big lock in write mode, which every window lock follows. No memory is
 /// touched.
 #[verifier::external_body]
-pub proof fn l2_entry_take_l1_unlocked(tracked perm: &mut PointsTo<L2PageMap>, i: L2Index) -> (tracked ret: PointsTo<PageMap>)
+pub(super) proof fn l2_entry_take_l1_unlocked(tracked perm: &mut PointsTo<L2PageMap>, i: L2Index) -> (tracked ret: PointsTo<PageMap>)
     requires
         old(perm).is_init(),
         pei_valid(i),
@@ -133,7 +133,7 @@ pub proof fn l2_entry_take_l1_unlocked(tracked perm: &mut PointsTo<L2PageMap>, i
 /// holds the entry's lock; the caller holds the table's big lock in write mode, which every window lock follows. No memory
 /// is touched.
 #[verifier::external_body]
-pub proof fn l2_entry_put_l1_unlocked(tracked perm: &mut PointsTo<L2PageMap>, i: L2Index, tracked l1: PointsTo<PageMap>)
+pub(super) proof fn l2_entry_put_l1_unlocked(tracked perm: &mut PointsTo<L2PageMap>, i: L2Index, tracked l1: PointsTo<PageMap>)
     requires
         old(perm).is_init(),
         pei_valid(i),

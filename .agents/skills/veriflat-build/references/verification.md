@@ -97,6 +97,15 @@
   handoff records, run logs, profiles, or benchmark source snapshots. Use
   temporary files while measuring and remove them before handoff. Keep only
   the shared run counter, not a persistent history of commands or results.
+- Deliver the full report by writing it to the designated report file outside
+  the repo tree (the orchestration record directory), not only in the final
+  message: a print-mode runtime captures just the last message, so a report
+  left only in stdout is truncated or lost. The final message is a summary;
+  still report every run number in the conversation. This delivery file lives
+  outside the repo and does not conflict with the no-retained-reports rule
+  above. A dispatched subagent works directly and does not spawn its own Task
+  subagents in a print-mode runtime (the parent can exit at a background-wait
+  ceiling before the child finishes, orphaning the work).
 - Label function-body SMT, independently verified callees, package wall, and
   whole-workspace/monolith wall separately. A call-chain cost must include its
   constituent obligations, with shared callees counted once. Sum all independent

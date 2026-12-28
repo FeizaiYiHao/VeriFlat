@@ -7,7 +7,7 @@ use super::unmap_4k_flush_one_cpu::{stale_cpus_only_change_implies_present_tlb_s
 #[cfg(verus_keep_ghost)]
 use super::unmap_caller_4k_spec::*;
 #[cfg(verus_keep_ghost)]
-use super::unmap_caller_4k_trace::{caller_process_tlb_flush_step_from_k, caller_process_tlb_flush_step_pre_from_k};
+use super::unmap_caller_4k_trace::{caller_process_tlb_flush_step_from_u, caller_process_tlb_flush_step_pre_from_u};
 
 verus! {
 /// Flushes `pcid` on cpu `cpu_id` under its needflush lock, drops `cpu_id` from the stale-CPU records of `pagetable` the
@@ -226,9 +226,9 @@ pub(super) fn flush_caller_pagetable_tlb_on_cpu<const WRITE: bool>(krnl: &mut Ke
             broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
         };
         krnl.kernel_step_boundary_cpu_tlb_updated_cpu_set_rlocked(&mut *lctx, &mut *steps, cpu_id, pcid, hw_cr3_pcid.0 == cr3 && hw_cr3_pcid.1 == pcid, ctn_ptr);
-        caller_process_tlb_flush_step_pre_from_k(&flushed, &entry, &flushed_lctx, &held, local_cpu, thrd_ptr, caller_ptr, pagetable, snap_u, ctn_ptr);
+        caller_process_tlb_flush_step_pre_from_u(&flushed, &entry, &flushed_lctx, &held, local_cpu, thrd_ptr, caller_ptr, pagetable, snap_u, ctn_ptr);
         if before.len() < steps.view().len() {
-            caller_process_tlb_flush_step_from_k(&entry, &snap, steps.view()[before.len() as int].old_u, steps.view()[before.len() as int].new_u, local_cpu, thrd_ptr, caller_ptr, ctn_ptr, pcid);
+            caller_process_tlb_flush_step_from_u(&entry, &snap, steps.view()[before.len() as int].old_u, steps.view()[before.len() as int].new_u, local_cpu, thrd_ptr, caller_ptr, ctn_ptr, pcid);
         }
     }
     Ghost(if steps.view().len() > before.len() { seq![snap] } else { Seq::empty() })

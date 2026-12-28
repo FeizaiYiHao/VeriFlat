@@ -138,6 +138,7 @@ pub fn wunlock_cache<const SIZE: usize>(pptr: &PPtr<PageAllocator<SIZE>>, Tracke
         old(perm).value().cpu_caches.inv(),
         0 <= cpu_id < NUM_CPUS,
         old(perm).value().cpu_caches.spec_index(cpu_id).view().wlocked_by(old(lctx)),
+        old(perm).value().cpu_caches.spec_index(cpu_id).view().inv(),
         old(perm).value().cpu_caches.spec_index(cpu_id).view().being_killed() == false,
         lp.view().state() is WriteLock,
         lp.view().thread_id() == old(lctx).thread_id(),

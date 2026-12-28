@@ -123,7 +123,7 @@ metadata:
   that root and DID (`CAP.CM = 0`: never a not-present entry). `inv` makes
   the domains exactly the valid DIDs and the cache keys valid B/D/Fs with
   valid DIDs.
-- `iommu_tlb_wf_spec` only constrains cached state: a cached entry equals
+- `iommu_tlb_wf` only constrains cached state: a cached entry equals
   the current present root and DID; a present entry's domain (its owner
   table's DID) is a `single_iotlb_subset_of_iommu_table` of that table, and a
   `single_iotlb_subset_of_present_iommu_table` when the table is not

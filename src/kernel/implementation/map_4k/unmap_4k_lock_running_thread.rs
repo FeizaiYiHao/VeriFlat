@@ -36,7 +36,7 @@ pub fn unmap_4k_lock_running_thread(krnl: &mut KernelK, Tracked(lctx): Tracked<&
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         ret.0 is Err ==> ({
             let r = ret.0->Err_0;
-            let mid = ret.1@;
+            let mid = ret.1.view();
             let cpu = old(krnl).cpu_arr.spec_index(cpu_id).value;
             let thrd_ptr = cpu.view().view().current_thrd->Some_0;
             let thread = old(krnl).thrd_mp.spec_index(thrd_ptr);
@@ -75,7 +75,7 @@ pub fn unmap_4k_lock_running_thread(krnl: &mut KernelK, Tracked(lctx): Tracked<&
         }),
         ret.0 is Ok ==> ({
             let e = ret.0->Ok_0;
-            let mid = ret.1@;
+            let mid = ret.1.view();
             let old_cpu = old(krnl).cpu_arr.spec_index(cpu_id).view();
             let cpu_lock = final(krnl).cpu_arr.spec_index(cpu_id).view();
             let cpu = cpu_lock.view().view();

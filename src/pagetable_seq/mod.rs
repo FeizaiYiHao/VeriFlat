@@ -4,6 +4,7 @@ pub mod pagemap_util_t;
 mod pagemap_util_t_eof;
 pub mod entry;
 pub mod pagetable_spec;
+pub mod pagetable_lemma;
 pub mod pagetable_util_t;
 mod pagetable_util_t_eof;
 mod pagetable_window_stale_eof;
