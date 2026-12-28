@@ -85,7 +85,7 @@ pub(crate) proof fn kill_retire_eof_process_tree_wf(
 
 /// Every process below the retired `target` in its tree records `target` at `target`'s depth in its upper tree, followed by
 /// the next process on its path.
-proof fn kill_retire_eof_target_descendant_uppers(pre: KernelK, root_process: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, target: RwLockProcessPtr)
+proof fn kill_retire_eof_target_descendant_implies_target_at_its_depth_in_uppertree_seq(pre: KernelK, root_process: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, target: RwLockProcessPtr)
     requires
         process_tree_fields_wf(pre.prc_mp),
         process_tree_wf(root_process, process_tree_dom, pre.prc_mp),
@@ -124,13 +124,13 @@ proof fn kill_retire_eof_target_descendant_implies_successor_in_tree_with_path_p
                 &&& child_depth + 1 < uppers.len() ==> pre.prc_mp.spec_index(succ_ptr).view().uppertree_seq.view() =~= uppers.subrange(0, pre.prc_mp.spec_index(succ_ptr).view_rodata().view().depth as int)
             },
 {
-    kill_retire_eof_target_descendant_uppers(pre, root_process, process_tree_dom, target);
+    kill_retire_eof_target_descendant_implies_target_at_its_depth_in_uppertree_seq(pre, root_process, process_tree_dom, target);
     reveal(process_uppertree_seq_wf); reveal(process_subtree_set_wf);
 }
 
 /// A process below `target` and the process after `target` on its upper-tree path are not the root, and that process sits
 /// one level below `target` with `target` at `target`'s depth in its upper tree.
-proof fn kill_retire_eof_target_descendant_root(pre: KernelK, root_process: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, target: RwLockProcessPtr)
+proof fn kill_retire_eof_target_descendant_implies_nonroot_and_successor_one_level_below(pre: KernelK, root_process: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, target: RwLockProcessPtr)
     requires
         process_tree_fields_wf(pre.prc_mp),
         process_tree_wf(root_process, process_tree_dom, pre.prc_mp),
@@ -148,14 +148,14 @@ proof fn kill_retire_eof_target_descendant_root(pre: KernelK, root_process: RwLo
                 &&& child_depth + 1 < uppers.len() ==> pre.prc_mp.spec_index(succ_ptr).view().uppertree_seq.view().spec_index(child_depth as int) == target
             },
 {
-    kill_retire_eof_target_descendant_uppers(pre, root_process, process_tree_dom, target);
+    kill_retire_eof_target_descendant_implies_target_at_its_depth_in_uppertree_seq(pre, root_process, process_tree_dom, target);
     kill_retire_eof_target_descendant_implies_successor_in_tree_with_path_prefix(pre, root_process, process_tree_dom, target);
     reveal(process_root_wf);
 }
 
 /// A process below `target` reaches it through one of `target`'s children: the process after `target` on its upper-tree
 /// path, or the process itself when `target` ends that path.
-proof fn kill_retire_eof_target_descendant_child(pre: KernelK, root_process: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, target: RwLockProcessPtr)
+proof fn kill_retire_eof_target_descendant_implies_path_through_target_child(pre: KernelK, root_process: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, target: RwLockProcessPtr)
     requires
         process_tree_fields_wf(pre.prc_mp),
         process_tree_wf(root_process, process_tree_dom, pre.prc_mp),
@@ -174,9 +174,9 @@ proof fn kill_retire_eof_target_descendant_child(pre: KernelK, root_process: RwL
                 &&& child_depth + 1 == uppers.len() ==> pre.prc_mp.spec_index(target).view().children.view().contains(p_ptr)
             },
 {
-    kill_retire_eof_target_descendant_uppers(pre, root_process, process_tree_dom, target);
+    kill_retire_eof_target_descendant_implies_target_at_its_depth_in_uppertree_seq(pre, root_process, process_tree_dom, target);
     kill_retire_eof_target_descendant_implies_successor_in_tree_with_path_prefix(pre, root_process, process_tree_dom, target);
-    kill_retire_eof_target_descendant_root(pre, root_process, process_tree_dom, target);
+    kill_retire_eof_target_descendant_implies_nonroot_and_successor_one_level_below(pre, root_process, process_tree_dom, target);
     reveal(process_children_parent_wf); reveal(process_root_wf); reveal(process_uppertree_seq_parent_wf);
 }
 
@@ -193,10 +193,10 @@ proof fn kill_retire_eof_target_no_descendant(pre: KernelK, root_process: RwLock
             #![trigger pre.prc_mp.spec_index(p_ptr).view().uppertree_seq.view().contains(u_ptr)]
             process_tree_dom.contains(p_ptr) && p_ptr != target && pre.prc_mp.spec_index(p_ptr).view().uppertree_seq.view().contains(u_ptr) ==> u_ptr != target,
 {
-    kill_retire_eof_target_descendant_uppers(pre, root_process, process_tree_dom, target);
+    kill_retire_eof_target_descendant_implies_target_at_its_depth_in_uppertree_seq(pre, root_process, process_tree_dom, target);
     kill_retire_eof_target_descendant_implies_successor_in_tree_with_path_prefix(pre, root_process, process_tree_dom, target);
-    kill_retire_eof_target_descendant_root(pre, root_process, process_tree_dom, target);
-    kill_retire_eof_target_descendant_child(pre, root_process, process_tree_dom, target);
+    kill_retire_eof_target_descendant_implies_nonroot_and_successor_one_level_below(pre, root_process, process_tree_dom, target);
+    kill_retire_eof_target_descendant_implies_path_through_target_child(pre, root_process, process_tree_dom, target);
 }
 
 /// Parent-link part of `kill_retire_eof_process_tree_wf`: the remaining tree keeps its root, parent/child links,

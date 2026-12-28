@@ -40,6 +40,7 @@ pub use kernel::kernel_total_define_spec::*;
 pub use kernel::kernel_step_wrappers::*;
 pub use kernel::kernel_step_spec::*;
 pub use kernel::kernel_env_step_spec::*;
+#[cfg(verus_keep_ghost)]
 pub use kernel::kernel_env_step_lemmas::*;
 pub use kernel::kernel_step_framing::*;
 pub use kernel::held_objects_unchanged_spec::*;
