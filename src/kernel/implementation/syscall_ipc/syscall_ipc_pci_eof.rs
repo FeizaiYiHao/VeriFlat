@@ -679,6 +679,7 @@ pub(super) proof fn ipc_pci_transfer_eof_subset_of_cacheable(pre: KernelK, locke
     ensures
         iommu_tlb_subset_of_cacheable(KernelK { irt: post.irt, ..pre }, did, tlb),
 {
+    assert(PCI_DEVFN_COUNT == 256 && PCI_FUNCTION_COUNT == 8) by (compute);
     assert(vtd_domain_id_valid(did)) by { pre.irt.view().wf_context_entry_at(bdf.0, bdf.1, bdf.2); };
     let a = pci_bdf_of_did(did);
     if detached.irt.view().spec_index_iommu_did(a.0, a.1, a.2) == Some(did) {

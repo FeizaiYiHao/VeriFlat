@@ -39,13 +39,15 @@ impl WholePageTable {
     pub open spec fn spec_mapping_4k_range_empty(&self, start: (L4Index, L3Index, L2Index, L1Index), end: (L4Index, L3Index, L2Index, L1Index)) -> bool {
         forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
             #![trigger self.mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))]
+            #![trigger self.lower.mapping_4k.dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))]
             pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i) && spec_l4_index_path_le(start, (l4i, l3i, l2i, l1i)) && spec_l4_index_path_le((l4i, l3i, l2i, l1i), end)
                 ==> !self.mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))
     }
 
     #[verifier::opaque]
     pub open spec fn spec_mapping_4k_va_range_empty(&self, start_va: VAddr, end_va: VAddr) -> bool {
-        forall|va: VAddr| #![trigger self.mapping_4k().dom().contains(va)] spec_va_4k_valid(va) && start_va <= va <= end_va ==> !self.mapping_4k().dom().contains(va)
+        forall|va: VAddr| #![trigger self.mapping_4k().dom().contains(va)] #![trigger self.lower.mapping_4k.dom().contains(va)]
+            spec_va_4k_valid(va) && start_va <= va <= end_va ==> !self.mapping_4k().dom().contains(va)
     }
 
     /// Every address in the 4K range resolves to a user-present concrete leaf whose abstract mapping carries a
@@ -58,6 +60,7 @@ impl WholePageTable {
     {
         forall|i: int|
             #![trigger self.mapping_4k().dom().contains(range.view().spec_index(i))]
+            #![trigger range.view().spec_index(i)]
             #![trigger self.spec_resolve_mapping_4k_l1(spec_va2index(range.view().spec_index(i)).0, spec_va2index(range.view().spec_index(i)).1, spec_va2index(range.view().spec_index(i)).2, spec_va2index(range.view().spec_index(i)).3)]
             0 <= i < range.len ==> {
                 let va = range.view().spec_index(i);
@@ -81,7 +84,7 @@ impl WholePageTable {
 
     /// No mapped address in the 4K range maps device memory.
     pub open spec fn spec_mapping_4k_va_range_ram(&self, range: &VaRange4k) -> bool {
-        forall|i: int| #![trigger self.mapping_4k().dom().contains(range.view().spec_index(i))]
+        forall|i: int| #![trigger self.mapping_4k().dom().contains(range.view().spec_index(i))] #![trigger self.lower.mapping_4k.dom().contains(range.view().spec_index(i))]
             0 <= i < range.len && self.mapping_4k().dom().contains(range.view().spec_index(i)) ==> !self.mapping_4k().spec_index(range.view().spec_index(i)).is_io
     }
 
@@ -102,6 +105,7 @@ impl WholePageTable {
             va <= spec_index2va((end_l4i, end_l3i, end_l2i, end_l1i)),
         ensures
             #![trigger self.mapping_4k().dom().contains(va), spec_index2va((start_l4i, start_l3i, start_l2i, start_l1i)), spec_index2va((end_l4i, end_l3i, end_l2i, end_l1i))]
+            #![trigger self.lower.mapping_4k.dom().contains(va), spec_index2va((start_l4i, start_l3i, start_l2i, start_l1i)), spec_index2va((end_l4i, end_l3i, end_l2i, end_l1i))]
             !self.mapping_4k().dom().contains(va),
     {
         let va_l4i = spec_v2l4index(va);
