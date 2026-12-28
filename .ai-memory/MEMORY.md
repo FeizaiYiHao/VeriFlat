@@ -7,7 +7,7 @@ captured by the repository instructions or obvious from one implementation.
 
 1. `AGENTS.md` is the repository-wide source of truth.
 2. Live code and contracts are the semantic authority.
-3. The matching skill under `.codex/skills/` owns detailed workflow and current
+3. The matching skill under `.agents/skills/` owns detailed workflow and current
    model rules.
 4. These notes are orientation aids, not specifications. Re-check them against
    live code and the matching skill before making a design decision.

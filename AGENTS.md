@@ -1,13 +1,15 @@
 # VeriFlat repository rules
 
 This is the repository-level source of truth for coding agents, including
-Codex and Claude. Live code wins over older notes. Preserve the user's dirty
-worktree and unrelated edits.
+Codex, Claude, and Qoder. Live code wins over older notes. Preserve the user's
+dirty worktree and unrelated edits.
 
-Detailed workflow and model rules live in `.codex/skills/`. Durable design
+Detailed workflow and model rules live in `.agents/skills/`. Durable design
 orientation lives in `.ai-memory/` and is never a specification. Tool-specific
-files such as `CLAUDE.md`, `.claude/`, and `.kiro/` are compatibility adapters;
+files such as `CLAUDE.md`, `.claude/`, and `.qoder/` are compatibility adapters;
 they must point to these canonical sources instead of redefining their rules.
+The `.codex/skills`, `.claude/skills`, and `.qoder/skills` directories are
+symlinks to the canonical `.agents/skills/`.
 
 ## Terms used in these rules
 
@@ -90,24 +92,26 @@ they must point to these canonical sources instead of redefining their rules.
   authorized. Anything that outlives the task needs explicit user permission:
   scheduled or recurring agents, hooks, settings, workflow scripts, and other
   persistent orchestration.
-- Codex model policy. Default to `gpt-6.1-sol` for main and implementation
-  agents. Escalate genuinely difficult proof, invariant, trigger, or semantic
-  problems to `gpt-6-astra`. Use `gpt-6-luna` only for straightforward,
-  bounded auxiliary tasks, never primary kernel proof or model design. Start
-  at the model's default reasoning effort and raise it as needed. This policy
-  applies only to Codex.
-- Claude model policy. Claude subagents use Opus 5.5 unless the user requests
-  otherwise.
+- Model policy. Select models by capability tier, mapped to what each platform
+  can actually run. Use the strongest reasoning model for genuinely difficult
+  proof, invariant, trigger, or semantic problems and for model design; a strong
+  model for routine implementation; and a lighter model only for straightforward,
+  bounded auxiliary tasks, never primary kernel proof or model design. Start at
+  the model's default reasoning effort and raise it as needed. Per-platform
+  mapping: Codex uses `gpt-6-astra` (hard), `gpt-6.1-sol` (implementation), and
+  `gpt-6-luna` (bounded auxiliary); Claude subagents use Opus 5.5 unless the user
+  requests otherwise; Qoder and Bailian use the best model available (Bailian
+  only its strongest).
 - Review model policy. The two audited-code review seats use the strongest and
   the second-strongest models available, preferably from two different
   companies, mapped to whatever each platform can actually run. The author's
   model never fills a review seat; a seat the author would occupy is filled by
   a same-tier model from another company. This policy selects reviewers only,
   not the running main agent.
-- On both platforms, actual model availability, the user's selection, and
+- On every platform, actual model availability, the user's selection, and
   runtime limits take precedence: never silently substitute an unavailable
-  model or claim one was used. Neither policy selects or switches the model of
-  the running main agent.
+  model or claim one was used. These policies select subagents and reviewers,
+  not the model of the running main agent.
 - Coordination. Brief subagents once with complete scope and file paths instead
   of pasted code. Subagents resolve routine issues themselves and report only
   necessary issues and final delivery: changed files, concise results, and
@@ -135,7 +139,8 @@ they must point to these canonical sources instead of redefining their rules.
   (`./verify.sh`) only, not the whole split workspace as well; on `proofs` the
   theorem crates run too (`./verify-theorems.sh --fresh`). Whole-package runs
   remain a development tool.
-- Git. The repository has three long-lived branches. `main` holds the kernel
+- Git. The repository has three integration branches (`main`, `proofs`, `bench`)
+  plus many short-lived task and experimental branches. `main` holds the kernel
   (`src/`, `crates/`), what it needs to boot (`boot/` loader, kernel glue,
   serial driver, `vsys`), and the small `boot/dom0` (hello world plus one short
   self-test per syscall). `proofs` is `main` plus `noninterference/`,
@@ -154,9 +159,18 @@ they must point to these canonical sources instead of redefining their rules.
   step-bound proof that a merge breaks is repaired on `proofs`. Work that
   touches only a branch's own
   directories is committed on that branch. Do not open other long-lived
-  branches. Commit locally and report; the user decides when to push. Commit
-  messages carry no AI attribution lines (no `Co-Authored-By` or
-  `Generated with` trailers).
+  integration branches; short-lived task branches are normal. Commit locally
+  and report; the user decides when to push. Commit messages carry no AI
+  attribution lines (no `Co-Authored-By` or `Generated with` trailers).
+- Worktrees. Each agent works in its own dedicated worktree and never edits
+  another agent's worktree; the main agent coordinates cross-worktree work and
+  freezes shared signatures before parallel launches. Give new worktrees a
+  consistent, agent- or task-named location; existing worktrees stay where they
+  are. A worktree's dirty edits belong to its agent and are preserved.
+- Completion. When a task is complete, notify the user through the platform's
+  notification or question mechanism so they get a phone notification (Claude:
+  end the turn with a short `AskUserQuestion` "done, anything next?"; other
+  platforms: their equivalent).
 - Do not reset, overwrite, restage, or clean unrelated changes. Before launching
   subagents in parallel, freeze the signatures and contracts of every item they
   share; a subagent does not change an item that another running subagent
@@ -206,6 +220,12 @@ they must point to these canonical sources instead of redefining their rules.
   boundaries. Remove diagnostic or commented-out proof blocks before handoff. A
   green proof is not style-complete until this cleanup and the changed-file
   style audit are done.
+- Style gate. Codex and Claude enforce the changed-file style pass through the
+  shared `.codex/hooks/style_gate.py` SessionStart/Stop hooks. An agent without
+  those hooks (Qoder, Bailian) runs `python3 .codex/hooks/style_gate.py check`
+  before finishing to list its session-changed `src/**/*.rs` files, then does
+  the same final style pass over them and finishes without further edits once
+  clean.
 - When an invariant does not close automatically, inspect producer triggers and
   quantified fact shape before adding assertions or reveals.
 - Trigger tuning is judged on the whole chain, never on one site. A trigger
@@ -376,9 +396,10 @@ that its `SKILL.md` routes to for the current task.
 - Use `$veriflat-build` for crate/module/API boundaries, Cargo-Verus workspace
   changes, verification runs, measurements, and final handoff.
 
-The canonical skill sources are under `.codex/skills/`. If a fresh Codex
-process has not discovered one yet, open its `SKILL.md` there directly and
-follow the same routing.
+The canonical skill sources are under `.agents/skills/` (the `.codex/skills`,
+`.claude/skills`, and `.qoder/skills` directories symlink to it). If an agent
+has not discovered a skill yet, open its `SKILL.md` there directly and follow
+the same routing.
 
 ## Durable project memory
 

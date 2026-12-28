@@ -5,7 +5,7 @@
 `AGENTS.md` is the repository-wide authority. Live code wins over every note.
 Do not maintain a separate proof, lock-model, or verification policy here.
 
-`.claude/skills` links to the canonical `.codex/skills/`. Before acting, invoke
+`.claude/skills` links to the canonical `.agents/skills/`. Before acting, invoke
 the matching skill (`$name` in `AGENTS.md` means the same skill):
 
 - Verus proof work: `veriflat-proof`

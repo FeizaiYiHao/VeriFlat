@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 
@@ -180,13 +181,56 @@ def self_test() -> int:
     return 0
 
 
+def check(args: list[str]) -> int:
+    """Manual style gate for agents without SessionStart/Stop hooks.
+
+    Lists the session-changed src/**/*.rs files (explicit paths if given, else
+    the worktree diff against HEAD) and prints the required final style pass.
+    Advisory: always returns 0; the agent does the pass and finishes clean.
+    """
+    root = repo_root()
+    if args:
+        changed = sorted({a for a in args if a.endswith(".rs")})
+    else:
+        try:
+            out = subprocess.run(
+                ["git", "-C", str(root), "diff", "--name-only", "HEAD", "--", "src"],
+                capture_output=True, text=True, check=True,
+            ).stdout
+        except (OSError, subprocess.CalledProcessError):
+            out = ""
+        changed = sorted(p for p in out.splitlines() if p.endswith(".rs"))
+    if not changed:
+        print("style gate: no session-changed src/**/*.rs files; nothing to audit.")
+        return 0
+    shown = changed[:40]
+    file_list = "\n".join(f"- {p}" for p in shown)
+    if len(changed) > len(shown):
+        file_list += f"\n- ... and {len(changed) - len(shown)} more"
+    print(
+        "Run the required final VeriFlat style pass before finishing. Review "
+        "the current forms of the files below against AGENTS.md and the "
+        "veriflat-proof style rules, using the hand-edited "
+        "src/kernel/implementation/syscall_alloc_quota/ directory as a style "
+        "reference. Fix every finding and run the smallest relevant verification. "
+        "Finish without further edits once the pass is clean."
+        f"\nSession-changed Verus files:\n{file_list}"
+    )
+    return 0
+
+
 def main() -> int:
-    if len(sys.argv) != 2:
-        print("usage: style_gate.py session-start|stop|self-test", file=sys.stderr)
+    if len(sys.argv) < 2:
+        print(
+            "usage: style_gate.py session-start|stop|check|self-test [files...]",
+            file=sys.stderr,
+        )
         return 2
     mode = sys.argv[1]
     if mode == "self-test":
         return self_test()
+    if mode == "check":
+        return check(sys.argv[2:])
     event = read_event()
     if mode == "session-start":
         return session_start(event)
