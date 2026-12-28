@@ -9,6 +9,9 @@
 //! three syscalls. `pilot` holds the per-step facts both routes share; `route_explicit` proves the theorems with explicit
 //! indices and fairness witnesses (IronFleet style), `temporal` is a small temporal logic, and `route_temporal` proves the
 //! same theorems with it (Anvil style). Fairness and every environment assumption are explicit theorem hypotheses.
+//! The rounds below are history, each as it stood then. The only restriction on world steps left is `world_post_allowed` (gaps
+//! G26 and G36 of `u_gaps.md`); G39, the container kill's step count, is open without one; `world_allowed` is gone, and with it
+//! its clauses for G24, G25, and G27 to G31.
 //! Round 2: `trace` adds `unmap_4k` and behaviours whose per-cpu invocations are prefixes of the traces the exec contracts
 //! ensure, which bounds every invocation's own steps by its arguments; `contention` derives the lock invariants from a
 //! quiescent start and proves waiters' progress under bounded contention.

@@ -44,7 +44,7 @@
 //!   taken by `acquire_invalidation_lock`), a leaf lock outside `LocalContext` whose holder only polls hardware,
 //!   releases it.
 //! - (f) Interrupts are delivered: the maskable IPIs of (d) and the wake-up IPIs of `ipi_wake` and
-//!   `ipi_wake_under_work_lock` (`src/cpu/cpu_ipi.rs`) reach their targets (TrustedBase §6.7, HW5).
+//!   `ipi_wake_for_work` (`src/cpu/cpu_ipi.rs`) reach their targets (TrustedBase §6.7, HW5).
 //! - (g) The trap layer's halt (`halt_until_interrupt` in `src/cpu/cpu_ipi.rs`, whose hook
 //!   `veriflat_enable_interrupts_and_halt` in `boot/kernel/src/platform.rs` executes `sti; hlt`; called only by the idle
 //!   loop and the Off wait right after a kernel step that left interrupts off; no verified code halts) returns after the
