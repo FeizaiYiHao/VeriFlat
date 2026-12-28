@@ -14,6 +14,7 @@ impl IommuTable {
     {
         forall|i: int|
             #![trigger self.mapping_4k().dom().contains(range.view().spec_index(i))]
+            #![trigger self.mapping_4k.view().dom().contains(range.view().spec_index(i))]
             #![trigger self.spec_resolve_mapping_4k_l1(spec_va2index(range.view().spec_index(i)).0, spec_va2index(range.view().spec_index(i)).1, spec_va2index(range.view().spec_index(i)).2, spec_va2index(range.view().spec_index(i)).3)]
             0 <= i < range.len ==> {
                 let va = range.view().spec_index(i);
@@ -37,13 +38,15 @@ impl IommuTable {
 
     /// No abstract 4K mapping exists in the inclusive L1 interval under one fixed L4/L3/L2 path.
     pub open spec fn spec_mapping_4k_l1_range_empty(&self, l4i: L4Index, l3i: L3Index, l2i: L2Index, start_l1i: L1Index, end_l1i: L1Index) -> bool {
-        forall|l1i: L1Index| #![trigger self.mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))] start_l1i <= l1i <= end_l1i ==> !self.mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))
+        forall|l1i: L1Index| #![trigger self.mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))] #![trigger self.mapping_4k.view().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))]
+            start_l1i <= l1i <= end_l1i ==> !self.mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))
     }
 
     /// No abstract 4K mapping exists in the inclusive (L2, L1) interval under one fixed L4/L3 path.
     pub open spec fn spec_mapping_4k_l2_range_empty(&self, l4i: L4Index, l3i: L3Index, start: (L2Index, L1Index), end: (L2Index, L1Index)) -> bool {
         forall|l2i: L2Index, l1i: L1Index|
             #![trigger self.mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))]
+            #![trigger self.mapping_4k.view().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))]
             pei_valid(l2i) && pei_valid(l1i) && spec_l2_index_path_le(start, (l2i, l1i)) && spec_l2_index_path_le((l2i, l1i), end) ==> !self.mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))
     }
 
@@ -51,6 +54,7 @@ impl IommuTable {
     pub open spec fn spec_mapping_4k_l3_range_empty(&self, l4i: L4Index, start: (L3Index, L2Index, L1Index), end: (L3Index, L2Index, L1Index)) -> bool {
         forall|l3i: L3Index, l2i: L2Index, l1i: L1Index|
             #![trigger self.mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))]
+            #![trigger self.mapping_4k.view().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))]
             pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i) && spec_l3_index_path_le(start, (l3i, l2i, l1i)) && spec_l3_index_path_le((l3i, l2i, l1i), end) ==> !self.mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))
     }
 
@@ -58,6 +62,7 @@ impl IommuTable {
     pub open spec fn spec_mapping_4k_range_empty(&self, start: (L4Index, L3Index, L2Index, L1Index), end: (L4Index, L3Index, L2Index, L1Index)) -> bool {
         forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
             #![trigger self.mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))]
+            #![trigger self.mapping_4k.view().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))]
             pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i) && spec_l4_index_path_le(start, (l4i, l3i, l2i, l1i)) && spec_l4_index_path_le((l4i, l3i, l2i, l1i), end)
                 ==> !self.mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))
     }
