@@ -1,13 +1,15 @@
 # VeriFlat repository rules
 
 This is the repository-level source of truth for coding agents, including
-Codex and Claude. Live code wins over older notes. Preserve the user's dirty
-worktree and unrelated edits.
+Codex, Claude, and Qoder. Live code wins over older notes. Preserve the user's
+dirty worktree and unrelated edits.
 
-Detailed workflow and model rules live in `.codex/skills/`. Durable design
+Detailed workflow and model rules live in `.agents/skills/`. Durable design
 orientation lives in `.ai-memory/` and is never a specification. Tool-specific
-files such as `CLAUDE.md`, `.claude/`, and `.kiro/` are compatibility adapters;
+files such as `CLAUDE.md`, `.claude/`, and `.qoder/` are compatibility adapters;
 they must point to these canonical sources instead of redefining their rules.
+The `.codex/skills`, `.claude/skills`, and `.qoder/skills` directories are
+symlinks to the canonical `.agents/skills/`.
 
 ## Terms used in these rules
 
@@ -39,21 +41,43 @@ they must point to these canonical sources instead of redefining their rules.
   checked it itself against the code, the diffs, and the run records: results,
   numbers, texts put up for approval, and questions for the user alike. The
   main agent does not relay a subagent's report or question unchecked, and it
-  tells the user what it checked and what it did not.
+  tells the user what it checked and what it did not. The independent review
+  panel (see Audited code) is a set of separate top-level agents, possibly on
+  other platforms, which the main agent coordinates; they are not its subagents.
 - Approvals. Where this file asks for the user's approval, the main agent
   gives that approval itself when it has checked the item (the complete text,
   its use sites, and the measurements) and is certain that it is correct and
   conforms to this file. It asks the user only when it is not certain. A
   subagent does not approve its own work. The main agent lists what it
-  approved, with the reason, in its report to the user.
+  approved, with the reason, in its report to the user. Approval is tiered,
+  and these tiers override the general self-approval above. A new framing spec
+  or framing lemma, and a new proof lemma outside the four exempt kinds, are
+  approved by the review panel before introduction (see Audited code); the
+  main agent then decides and does not ask the user. A new invariant, a
+  reusable cross-operation abstraction, or a change of model semantics is
+  first reviewed by the panel and then still put to the user for final
+  approval before introduction. Push, persistent orchestration, additions to
+  the spinoff_prover list, a persistent wall-time regression, and a termination
+  model question always go to the user.
 - Audited code. Audited code is what a person must read to trust the system,
   as the paper counts it: all spec code reachable from the system call
   specifications and from the global invariants, and the contracts and bodies
   of the trusted functions (trusted contracts, trusted code, the machine
   model); the statements and hypotheses of the top-level theorems count too.
-  Every change to audited code is reviewed independently before the main agent
-  decides on it: a subagent on the Fable model that did not write the change
-  reads it against the code, reports what is wrong, and proposes concrete
+  Changes to audited code are reviewed independently before the main agent
+  decides on them. The panel runs in two modes: pre-introduction approval of a
+  new framing spec or framing lemma or a new non-exempt proof lemma (and
+  pre-review, still followed by user approval, of a new invariant, reusable
+  abstraction, or model-semantics change), and a batch, integration, or handoff
+  review of the accumulated audited-code changes. The review panel is two
+  independent top-level agents, not subagents of the main agent: one on the
+  strongest available model and one on the second-strongest, preferably from
+  two different companies. Neither reviewer may be the author of the change;
+  if the author would occupy a seat, fill that seat with a same-tier model from
+  another company. The main agent dispatches the panel across platforms, hands
+  each reviewer the change and its code context, and checks both reports itself
+  against the code before anything reaches the user. Each reviewer reads the
+  change against the code, reports what is wrong, and proposes concrete
   modifications. The main agent then decides under the Approvals rule, and
   records in its report which proposals it took and which it declined, with
   the reason.
@@ -68,18 +92,26 @@ they must point to these canonical sources instead of redefining their rules.
   authorized. Anything that outlives the task needs explicit user permission:
   scheduled or recurring agents, hooks, settings, workflow scripts, and other
   persistent orchestration.
-- Codex model policy. Default to `gpt-6.1-sol` for main and implementation
-  agents. Escalate genuinely difficult proof, invariant, trigger, or semantic
-  problems to `gpt-6-astra`. Use `gpt-6-luna` only for straightforward,
-  bounded auxiliary tasks, never primary kernel proof or model design. Start
-  at the model's default reasoning effort and raise it as needed. This policy
-  applies only to Codex.
-- Claude model policy. Claude subagents use Opus 5.5 unless the user requests
-  otherwise; the independent reviewer of a change to audited code uses Fable.
-- On both platforms, actual model availability, the user's selection, and
+- Model policy. Select models by capability tier, mapped to what each platform
+  can actually run. Use the strongest reasoning model for genuinely difficult
+  proof, invariant, trigger, or semantic problems and for model design; a strong
+  model for routine implementation; and a lighter model only for straightforward,
+  bounded auxiliary tasks, never primary kernel proof or model design. Start at
+  the model's default reasoning effort and raise it as needed. Per-platform
+  mapping: Codex uses `gpt-6-astra` (hard), `gpt-6.1-sol` (implementation), and
+  `gpt-6-luna` (bounded auxiliary); Claude subagents use Opus 5.5 unless the user
+  requests otherwise; Qoder and Bailian use the best model available (Bailian
+  only its strongest).
+- Review model policy. The two audited-code review seats use the strongest and
+  the second-strongest models available, preferably from two different
+  companies, mapped to whatever each platform can actually run. The author's
+  model never fills a review seat; a seat the author would occupy is filled by
+  a same-tier model from another company. This policy selects reviewers only,
+  not the running main agent.
+- On every platform, actual model availability, the user's selection, and
   runtime limits take precedence: never silently substitute an unavailable
-  model or claim one was used. Neither policy selects or switches the model of
-  the running main agent.
+  model or claim one was used. These policies select subagents and reviewers,
+  not the model of the running main agent.
 - Coordination. Brief subagents once with complete scope and file paths instead
   of pasted code. Subagents resolve routine issues themselves and report only
   necessary issues and final delivery: changed files, concise results, and
@@ -107,7 +139,8 @@ they must point to these canonical sources instead of redefining their rules.
   (`./verify.sh`) only, not the whole split workspace as well; on `proofs` the
   theorem crates run too (`./verify-theorems.sh --fresh`). Whole-package runs
   remain a development tool.
-- Git. The repository has three long-lived branches. `main` holds the kernel
+- Git. The repository has three integration branches (`main`, `proofs`, `bench`)
+  plus many short-lived task and experimental branches. `main` holds the kernel
   (`src/`, `crates/`), what it needs to boot (`boot/` loader, kernel glue,
   serial driver, `vsys`), and the small `boot/dom0` (hello world plus one short
   self-test per syscall). `proofs` is `main` plus `noninterference/`,
@@ -126,9 +159,18 @@ they must point to these canonical sources instead of redefining their rules.
   step-bound proof that a merge breaks is repaired on `proofs`. Work that
   touches only a branch's own
   directories is committed on that branch. Do not open other long-lived
-  branches. Commit locally and report; the user decides when to push. Commit
-  messages carry no AI attribution lines (no `Co-Authored-By` or
-  `Generated with` trailers).
+  integration branches; short-lived task branches are normal. Commit locally
+  and report; the user decides when to push. Commit messages carry no AI
+  attribution lines (no `Co-Authored-By` or `Generated with` trailers).
+- Worktrees. Each agent works in its own dedicated worktree and never edits
+  another agent's worktree; the main agent coordinates cross-worktree work and
+  freezes shared signatures before parallel launches. Give new worktrees a
+  consistent, agent- or task-named location; existing worktrees stay where they
+  are. A worktree's dirty edits belong to its agent and are preserved.
+- Completion. When a task is complete, notify the user through the platform's
+  notification or question mechanism so they get a phone notification (Claude:
+  end the turn with a short `AskUserQuestion` "done, anything next?"; other
+  platforms: their equivalent).
 - Do not reset, overwrite, restage, or clean unrelated changes. Before launching
   subagents in parallel, freeze the signatures and contracts of every item they
   share; a subagent does not change an item that another running subagent
@@ -178,6 +220,12 @@ they must point to these canonical sources instead of redefining their rules.
   boundaries. Remove diagnostic or commented-out proof blocks before handoff. A
   green proof is not style-complete until this cleanup and the changed-file
   style audit are done.
+- Style gate. Codex and Claude enforce the changed-file style pass through the
+  shared `.codex/hooks/style_gate.py` SessionStart/Stop hooks. An agent without
+  those hooks (Qoder, Bailian) runs `python3 .codex/hooks/style_gate.py check`
+  before finishing to list its session-changed `src/**/*.rs` files, then does
+  the same final style pass over them and finishes without further edits once
+  clean.
 - When an invariant does not close automatically, inspect producer triggers and
   quantified fact shape before adding assertions or reveals.
 - Trigger tuning is judged on the whole chain, never on one site. A trigger
@@ -209,8 +257,9 @@ they must point to these canonical sources instead of redefining their rules.
   self-reveal batch fails, reaches rlimit, or shows abnormal SMT time, bisect
   immediately and resume one-leaf trigger/recommendation diagnosis; do not add
   dependency reveals to make a mixed batch pass.
-- Before introducing a new framing spec or framing lemma, obtain explicit user
-  approval for that specific abstraction. Show its proposed name, complete
+- Before introducing a new framing spec or framing lemma, obtain review-panel
+  approval for that specific abstraction (the panel pre-approves; the user is
+  not asked). Show its proposed name, complete
   definition or lemma statement, objects and fields preserved, intended use
   sites, and why direct proof or existing relations are insufficient. Reuse,
   performance, and ordinary proof isolation do not waive approval. Names must
@@ -249,7 +298,8 @@ they must point to these canonical sources instead of redefining their rules.
   Non-EOF framing names state what is preserved (`held_*_unchanged`,
   `kernel_*_nonlock_fields_unchanged`); rename names that do not
   (`*_framed_fields_equal`, `*_kernel_state_framing`).
-- Every new proof lemma requires explicit user approval except these four kinds:
+- Every new proof lemma requires review-panel approval before introduction
+  (the panel pre-approves; the user is not asked) except these four kinds:
   an EOF/EOL closure function; a `*_wf_at` point lemma, which may instantiate
   several predicates at one index; a fold-related lemma; and a K-to-U lemma in
   one of two layers, either a generic K-to-U fact in the step-wrapper layer
@@ -264,9 +314,11 @@ they must point to these canonical sources instead of redefining their rules.
   operation's own step, step_pre, trace, and result specs and otherwise
   composes wrapper conclusions. Any other proof function needs approval,
   including one placed in the wrapper layer and one with an empty body. List
-  every added lemma in the report. New framing specs or framing lemmas,
-  reusable cross-operation abstractions, new invariants, and any change of
-  model semantics always require approval. Every new lemma name states what
+  every added lemma in the report. New framing specs or framing lemmas are
+  approved by the panel before introduction. Reusable cross-operation
+  abstractions, new invariants, and any change of model semantics are first
+  reviewed by the panel and then require the user's final approval before
+  introduction. Every new lemma name states what
   implies what, `<premise>_implies_<conclusion>` (or
   `<producer>_implies_<fact>` for point/frame facts); names like `lemma_*`,
   `*_helper`, or `*_successor` without the conclusion are not accepted.
@@ -344,9 +396,10 @@ that its `SKILL.md` routes to for the current task.
 - Use `$veriflat-build` for crate/module/API boundaries, Cargo-Verus workspace
   changes, verification runs, measurements, and final handoff.
 
-The canonical skill sources are under `.codex/skills/`. If a fresh Codex
-process has not discovered one yet, open its `SKILL.md` there directly and
-follow the same routing.
+The canonical skill sources are under `.agents/skills/` (the `.codex/skills`,
+`.claude/skills`, and `.qoder/skills` directories symlink to it). If an agent
+has not discovered a skill yet, open its `SKILL.md` there directly and follow
+the same routing.
 
 ## Durable project memory
 

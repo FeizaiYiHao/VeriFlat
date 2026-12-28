@@ -113,5 +113,7 @@
   assumes, dead ghosts, duplicate reveals, and new wrappers. Exclude pre-existing
   dirty files. Use the hand-edited `syscall_alloc_quota/` directory as a style
   reference, not as an immutable or excluded path.
-- The Codex hooks in `.codex/hooks.json` enforce a session-level two-pass
-  reminder/gate for changed Rust files; they do not certify proof correctness.
+- The shared style gate (`.codex/hooks/style_gate.py`, wired via `.codex/hooks.json`
+  and `.claude/settings.json`) enforces a session-level two-pass reminder/gate for
+  changed Rust files on hook-capable agents; agents without hooks run its `check`
+  mode manually. It does not certify proof correctness.
