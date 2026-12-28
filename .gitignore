@@ -19,6 +19,9 @@ smt_pt.json
 smt_report.txt
 tmp.rs
 
+# Transient scratch/review artifacts (e.g. repository-rules-and-readability.tmp).
+*.tmp
+
 # Session-scoped style-gate snapshots (shared by Codex and Claude hooks).
 .codex/.style-gate/
 

@@ -1,5 +1,0 @@
-{
-  "trustedCommands": [
-    "./verus.sh *"
-  ]
-}

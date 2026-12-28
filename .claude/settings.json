@@ -2,57 +2,39 @@
   "permissions": {
     "allow": [
       "Bash(*)",
-      "Bash(git stash *)",
-      "Bash(head *)",
-      "Bash(shasum *)",
-      "Bash(source *)",
-      "Bash(./activate *)",
-      "Bash(sleep *)",
-      "Bash(./verify.sh *)",
-      "Bash(./verify.sh --verify-function lemma_release_with_process_preserves_user_view)",
-      "Bash(./verus/source/target-verus/release/verus --help)",
-      "Bash(awk 'NR>=1525 && NR<=1545' /Volumes/workplace/veriflat/VeriFlat/src/kernel/implementation/syscall_alloc_quota.rs)",
-      "Skill(claude-api)",
-      "Skill(claude-api:*)",
-      "Bash(sed *)",
       "Bash(git *)",
+      "Bash(git stash *)",
+      "Bash(./activate *)",
       "Bash(./verify.sh *)",
-      "Bash(cd *)",
-      "Bash(perl *)",
-      "Bash(awk *)",
-      "Bash(echo *)",
-      "Read(//tmp/**)",
-      "Bash(find *)",
-      "Bash(./verify.sh > /tmp/verify_warns2.log 2>&1; echo \"=== warnings ===\"; grep -c \"automatically chose triggers\" /tmp/verify_warns2.log; echo \"=== result ===\"; tail -n 1 /tmp/verify_warns2.log)",
       "Bash(./verify.sh >*)",
+      "Bash(source *)",
+      "Bash(cd *)",
+      "Bash(head *)",
+      "Bash(tail *)",
+      "Bash(cat *)",
+      "Bash(ls *)",
+      "Bash(find *)",
       "Bash(grep *)",
       "Bash(rg *)",
-      "Bash(ls *)",
-      "Bash(cat *)",
       "Bash(wc *)",
-      "Bash(tail *)",
-      "Bash(source *)"
+      "Bash(echo *)",
+      "Bash(sed *)",
+      "Bash(awk *)",
+      "Bash(perl *)",
+      "Bash(shasum *)",
+      "Bash(sleep *)",
+      "Read(//tmp/**)"
     ]
   },
   "hooks": {
-    "PreToolUse": [
+    "SessionStart": [
       {
-        "matcher": "Write|Edit",
+        "matcher": "startup|resume|clear|compact",
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/style-remind.sh"
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Write|Edit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/style-record.sh"
+            "command": "/usr/bin/python3 \"$CLAUDE_PROJECT_DIR\"/.codex/hooks/style_gate.py session-start",
+            "timeout": 10
           }
         ]
       }
@@ -62,7 +44,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/style-gate.sh"
+            "command": "/usr/bin/python3 \"$CLAUDE_PROJECT_DIR\"/.codex/hooks/style_gate.py stop",
+            "timeout": 15
           }
         ]
       }
