@@ -133,7 +133,7 @@ pub proof fn new_process_invariants_implies_next_pre(u: KernelU, c: CpuId)
     ensures new_process_next_pre(u, c),
 {
     progress_cpu_self_held(u, c);
-    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
+    reveal(kernel_u_cpu_ownership_wf);
     assert(new_process_holds(u, c) && sharer_holds_tables(u, c) && sharer_vas(u, c));
     let tp = u.cpu_arr[c as int].current_thrd->Some_0;
     assert(u.thrd_mp.dom().contains(tp));
@@ -145,7 +145,7 @@ pub proof fn new_process_invariants_implies_next_pre(u: KernelU, c: CpuId)
         reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_pre_at);
         assert(table_mapping(u, c).dom().contains(rec.range.view()[prog->Share4k_shared as int]));
     } else {
-        reveal(new_process_exit_step_pre);
+        reveal(kernel_u_endpoint_ownership_wf); reveal(new_process_exit_step_pre);
         if rec.edp_idx is Some { assert(u.thrd_mp[tp].edp_descriptors[rec.edp_idx->Some_0 as int] is Some); }
     }
 }

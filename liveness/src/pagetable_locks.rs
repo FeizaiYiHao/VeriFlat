@@ -354,7 +354,7 @@ pub open spec fn sharer_vas(u: KernelU, c: CpuId) -> bool {
     let rt = sharer_target_range(u, c);
     let ch = sharer_child(u, c)->Some_0;
     &&& !(table_progress(u, c) is IpcPages) ==> forall|k: int| #![trigger r.view()[k]] sharer_shared(u, c) <= k < r.len ==> table_mapping(u, c).dom().contains(r.view()[k])
-    &&& !(table_progress(u, c) is IpcPages) && sharer_child(u, c) is Some ==> forall|k: int| #![trigger rt.view()[k]] sharer_shared(u, c) <= k < r.len
+    &&& !(table_progress(u, c) is IpcPages) && sharer_child(u, c) is Some ==> forall|k: int| #![trigger rt.view()[k]] #![trigger r.view()[k]] sharer_shared(u, c) <= k < r.len
         ==> !u.prc_mp[ch].pt->Some_0.mapping_4k.dom().contains(rt.view()[k])
 }
 
