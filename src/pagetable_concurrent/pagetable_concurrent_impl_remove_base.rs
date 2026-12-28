@@ -4,6 +4,7 @@ use crate::*;
 use vstd::simple_pptr::*;
 #[cfg(verus_keep_ghost)]
 use super::l2_entry_lock_t::{l2_entry_put_l1_unlocked, l2_entry_take_l1_unlocked};
+use super::l2_page_map::l2_entry_set_published_unlocked;
 
 impl PageTableHigher {
     /// First half of 4K unmap under the window lock: make future page walks miss while retaining the kernel mapping
