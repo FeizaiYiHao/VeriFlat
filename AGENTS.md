@@ -305,7 +305,7 @@ symlinks to the canonical `.agents/skills/`.
   one of two layers, either a generic K-to-U fact in the step-wrapper layer
   (`src/kernel/kernel_step_wrappers.rs`, `src/kernel/kernel_step_wrappers/`) or
   an operation-local bridging lemma in the operation's `*_trace.rs`
-  (`<op>_<step>_pre_from_k`, `<op>_<step>_from_u`, `<op>_result_from_k`, trace
+  (`<op>_<step>_pre_from_k`, `<op>_<step>_pre_from_u`, `<op>_<step>_from_u`, `<op>_result_from_k`, trace
   composition) whose requires are K facts or wrapper ensures verbatim, whose
   ensures are existing U specs of that operation, and which introduces no new
   spec; such a `*_trace.rs` lemma may call `*_wf_at` invariant point lemmas.

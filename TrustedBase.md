@@ -459,6 +459,18 @@ an interrupt taken there ends a `hlt` and its handler returns into the loop; `ra
 deadline), which executes `cli` first and halts when its reset attempts fail; and the loop after the call of `ap_main`
 in `ap_start.asm`, which is not reached (`ap_main` does not return).
 
+The trap layer's return path has one edge case the model does not cover. `restore_frame`
+(`boot/kernel/src/syscalls/mod.rs`) returns with `sysretq` when the saved continuation address is a canonical
+lower-half address and with `iretq` otherwise (it tests bits 63:47 of the saved `rcx`). A user thread that executes
+`syscall` — or `int3`, or takes an interrupt — at the last byte of the lower-half address space (the page at
+`0x7fff_ffff_f000`, which `spec_va_4k_valid` allows to be mapped) saves the non-canonical continuation
+`0x8000_0000_0000`; `iretq` then raises #GP in ring 0 before returning to user space, and the trap layer's
+`fatal_exception` ends the machine (`exit_qemu` below). `user_ip_ok` gates only the entry address of a new thread,
+not this continuation. Confirmed on KVM (branch `repro/a21`): the page-end case halts the machine, a mid-page
+syscall returns normally. This is a robustness gap, not a violation of any proved property (the fatal path is
+outside the model). A future improvement will detect a non-canonical saved continuation in the common return path,
+before `swapgs`, and end only the faulting thread.
+
 Once a cpu has entered `exit_qemu` (a panic, a fatal exception, a machine check, or the debug syscall `NR_DEBUG_EXIT`,
 which every thread may call) or the reset of the `reset_after=` deadline (`check_reset_deadline` in the timer handler,
 which calls `ramlog::reset` directly), the model no longer describes that cpu, and nothing in this document is claimed
