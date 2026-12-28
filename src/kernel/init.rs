@@ -4,6 +4,7 @@ use vstd::simple_pptr::*;
 
 mod boot_eof_pages;
 mod default_pagetable_cell_t;
+mod default_pagetable_new;
 mod init_eof;
 use default_pagetable_cell_t::default_pagetable_cell_init;
 use init_eof::*;
