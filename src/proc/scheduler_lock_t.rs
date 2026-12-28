@@ -44,6 +44,7 @@ pub fn wunlock_shard(pptr: &PPtr<Scheduler>, Tracked(perm): Tracked<&mut PointsT
         old(perm).value().shards.inv(),
         0 <= cpu_id < NUM_CPUS,
         old(perm).value().shards.spec_index(cpu_id).view().wlocked_by(old(lctx)),
+        old(perm).value().shards.spec_index(cpu_id).view().inv(),
         old(perm).value().shards.spec_index(cpu_id).view().being_killed() == false,
         lock_perm.view().state() is WriteLock,
         lock_perm.view().thread_id() == old(lctx).thread_id(),
