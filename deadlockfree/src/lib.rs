@@ -162,8 +162,9 @@
 //!   the holder's recorded owner `h >= r` and returns `DepthConflict` when `h < r` (`dynamic_wlock` in
 //!   `lock_inner_t.rs`): **TCB** (b).
 //! - Marked (killed) objects have id (Min, Min, `KILLED_LOCK_MAJOR`, minor). Killable waiters return as soon as they
-//!   see `WORD_KILLED` or `SLOT_KILLED`, so they add no wait edge: **TCB** (b). `unkill` requires the Release phase and
-//!   the killer unlocks in that same phase, and plain per-cpu reader-lock readers (`rlock`), which do not check the mark,
+//!   see `WORD_KILLED` or `SLOT_KILLED`, so they add no wait edge: **TCB** (b). `unkill` requires the Acquire phase, as the
+//!   first release of its section; the killer enters the Release phase right after it and so acquires nothing before it
+//!   unlocks, and plain per-cpu reader-lock readers (`rlock`), which do not check the mark,
 //!   require `lock_id_acyclic` against the marked (minimal) id: **Verified**. `rlock_unless_killed`
 //!   (`has_kill_state_rlock_unless_killed` in `locked_points_to.rs`; wrapper `rlock_cpu_set_unless_killed`) returns as
 //!   soon as it sees the mark and requires `lock_id_acyclic` only when the object is unmarked, like
