@@ -68,11 +68,13 @@ impl PageMap {
         if value.perm.kernel_present == false {
             self.ar.set(index, 0usize);
             proof { spec_usize2page_entry_zero_is_empty(); self.spec_seq = Ghost(self.spec_seq.view().update(index as int, usize2page_entry(0usize))); }
+            proof { Self::set_unpublished_eof_wf(*old(self), *self, index, usize2page_entry(0usize), 0usize); }
             return;
         } else {
             let u = page_entry2usize(&value);
             self.ar.set(index, u);
             proof { self.spec_seq = Ghost(self.spec_seq.view().update(index as int, value)); }
+            proof { Self::set_unpublished_eof_wf(*old(self), *self, index, value, u); }
             return;
         }
     }
@@ -96,6 +98,7 @@ impl PageMap {
         let u = page_entry2usize(&value);
         self.ar.set(index, u);
         proof { self.spec_seq = Ghost(self.spec_seq.view().update(index as int, value)); }
+        proof { Self::set_internal_eof_wf(*old(self), *self, index, value, u); }
     }
 
     pub fn index(&self, index: usize) -> (ret: PageEntry)
