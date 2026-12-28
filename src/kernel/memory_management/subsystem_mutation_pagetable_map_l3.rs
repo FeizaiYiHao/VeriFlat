@@ -98,7 +98,7 @@ pub fn pagetable_map_unlink_hidden_l3_l1_page(
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
-    let ret = pagetable.higher.unlink_unresolvable_l1_page(Tracked(lower), l4i, l3i, l2i, l2_p, l1_p, Tracked(&mut *lctx));
+    let ret = pagetable.higher.unlink_unresolvable_l1_page(Tracked(lower), Ghost(pagetable_ptr), l4i, l3i, l2i, l2_p, l1_p, Tracked(&mut *lctx), Tracked(pagetable_lock_perm));
     proof {
         pagetable.lower_backup = Ghost(*lower);
         assert(old(pagetable_map).spec_index(pagetable_ptr).locking_thread() is Write) by {

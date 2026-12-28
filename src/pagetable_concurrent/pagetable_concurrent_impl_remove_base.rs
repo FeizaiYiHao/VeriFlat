@@ -2,6 +2,8 @@ use vstd::prelude::*;
 verus! {
 use crate::*;
 use vstd::simple_pptr::*;
+#[cfg(verus_keep_ghost)]
+use super::l2_entry_lock_t::{l2_entry_put_l1_unlocked, l2_entry_take_l1_unlocked};
 
 impl PageTableHigher {
     /// First half of 4K unmap under the window lock: make future page walks miss while retaining the kernel mapping
@@ -456,10 +458,11 @@ impl PageTableHigher {
 
     /// Take the L1 page `target_l1_p` that entry `target_l2i` of the held L2 page `target_l2_p` owns out of a path that no longer
     /// resolves, and return it: publish the entry cleared, then move the page out; it leaves its reverse index and the page closure.
-    /// No thread holds the entry's window lock, so the published word keeps the lock bit clear; the caller holds the table's big lock
-    /// in write mode, and no CPU is still listed as caching the window's entries.
-    pub fn unlink_unresolvable_l1_page(&self, Tracked(lower): Tracked<&mut PageTableLower>, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index,
-        target_l2_p: PageMapPtr, target_l1_p: PageMapPtr, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<PointsTo<PageMap>>)
+    /// No thread holds the entry's window lock, so the published word keeps the lock bit clear; the caller holds the big lock of the
+    /// table, `root`, in write mode, and no CPU is still listed as caching the window's entries.
+    pub fn unlink_unresolvable_l1_page(&self, Tracked(lower): Tracked<&mut PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, target_l4i: L4Index,
+        target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr, target_l1_p: PageMapPtr, Tracked(lctx): Tracked<&mut LocalContext>,
+        Tracked(pagetable_lock_perm): Tracked<&LockPerm>) -> (ret: Tracked<PointsTo<PageMap>>)
         requires
             (WholePageTable { higher: *self, lower: *old(lower) }).wf(),
             self.kernel_l4_end <= target_l4i && pei_valid(target_l4i),
@@ -472,6 +475,9 @@ impl PageTableHigher {
             (WholePageTable { higher: *self, lower: *old(lower) }).spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is None,
             old(lower).l2_locking_thread(target_l2_p, target_l2i) is None,
             !old(lower).window_stale_cpus.dom().contains((target_l2_p, target_l2i)),
+            typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), root, TypedLockMode::Write),
+            pagetable_lock_perm.state() is WriteLock,
+            pagetable_lock_perm.thread_id() == old(lctx).thread_id(),
             old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -532,10 +538,10 @@ impl PageTableHigher {
 
     /// Clear the non-empty 4K leaf `(target_l4i, target_l3i, target_l2i, target_l1i)` under the user L4 entry `target_l4i`, which no longer
     /// resolves: the L1 page that the non-empty L2 entry owns publishes the leaf cleared and stays in place, so no mapping changes. No path to
-    /// the leaf resolves, so the entry's window lock is free; the caller holds the table's big lock in write mode, which every window lock
-    /// follows, and the L1 token moves through the unlocked slot.
-    pub fn clear_nonempty_4k_leaf(&self, Tracked(lower): Tracked<&mut PageTableLower>, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index,
-        target_l1i: L1Index, Tracked(lctx): Tracked<&mut LocalContext>)
+    /// the leaf resolves, so the entry's window lock is free; the caller holds the big lock of the table, `root`, in write mode, which every window
+    /// lock follows, and the L1 token moves through the unlocked slot.
+    pub fn clear_nonempty_4k_leaf(&self, Tracked(lower): Tracked<&mut PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, target_l4i: L4Index, target_l3i: L3Index,
+        target_l2i: L2Index, target_l1i: L1Index, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>)
         requires
             (WholePageTable { higher: *self, lower: *old(lower) }).wf(),
             self.kernel_l4_end <= target_l4i && pei_valid(target_l4i),
@@ -544,6 +550,9 @@ impl PageTableHigher {
             pei_valid(target_l1i),
             self.spec_resolve_mapping_l4(target_l4i) is None,
             (WholePageTable { higher: *self, lower: *old(lower) }).spec_nonempty_4k_l1(target_l4i, target_l3i, target_l2i, target_l1i) is Some,
+            typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), root, TypedLockMode::Write),
+            pagetable_lock_perm.state() is WriteLock,
+            pagetable_lock_perm.thread_id() == old(lctx).thread_id(),
             old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -613,10 +622,10 @@ impl PageTableHigher {
 
     /// Clear the non-empty 2M leaf `(target_l4i, target_l3i, target_l2i)` under the user L4 entry `target_l4i`, which no longer resolves:
     /// the non-empty L2 entry is published cleared and stays in its L2 page, so no mapping changes. No path to the leaf resolves, so the
-    /// entry's window lock is free; the caller holds the table's big lock in write mode, which every window lock follows. A 2M leaf
-    /// owns no L1 page, so no L1 token moves.
-    pub fn clear_nonempty_2m_leaf(&self, Tracked(lower): Tracked<&mut PageTableLower>, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index,
-        Tracked(lctx): Tracked<&mut LocalContext>)
+    /// entry's window lock is free; the caller holds the big lock of the table, `root`, in write mode, which every window lock follows.
+    /// A 2M leaf owns no L1 page, so no L1 token moves.
+    pub fn clear_nonempty_2m_leaf(&self, Tracked(lower): Tracked<&mut PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, target_l4i: L4Index, target_l3i: L3Index,
+        target_l2i: L2Index, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>)
         requires
             (WholePageTable { higher: *self, lower: *old(lower) }).wf(),
             self.kernel_l4_end <= target_l4i && pei_valid(target_l4i),
@@ -624,6 +633,9 @@ impl PageTableHigher {
             pei_valid(target_l2i),
             self.spec_resolve_mapping_l4(target_l4i) is None,
             (WholePageTable { higher: *self, lower: *old(lower) }).spec_nonempty_2m_l2(target_l4i, target_l3i, target_l2i) is Some,
+            typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), root, TypedLockMode::Write),
+            pagetable_lock_perm.state() is WriteLock,
+            pagetable_lock_perm.thread_id() == old(lctx).thread_id(),
             old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),

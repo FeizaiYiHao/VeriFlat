@@ -2147,11 +2147,11 @@ pub fn pagetable_map_unlink_hidden_l1_page(
 /// Unlink the table page that `scan` names from the write-held page table `pagetable_ptr` and return its memory; every mapping stays.
 /// The scan walks the non-empty chain of a table whose user L4 entries no longer resolve, as `remove_structure_page` requires: an L1
 /// page leaves through its unlocked L2 entry, which no CPU lists as stale, and an L2 page hides no L1 page. No page record names the
-/// table, so the page records keep following the non-empty chains. `window_perm` is unused.
+/// table, so the page records keep following the non-empty chains. `_window_perm` is unused.
 pub fn pagetable_map_remove_table_page(
     pagetable_map: &mut PageTableLockedMap, Tracked(pt_lower): Tracked<&mut PageTableLowerMap>, pagetable_ptr: RwLockPageTableRoot, scan: StructureScan,
     page_array: &PageLockedArray, cpu_tlb: &CpuTLB, cpu_arr: &CpuLockedArray, needflush: &PcidNeedFlushArray,
-    Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
+    Tracked(_window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: Tracked<PagePerm4k>)
     requires
         pagetable_objects_wf(*old(pagetable_map)),
@@ -2249,7 +2249,7 @@ pub fn pagetable_map_remove_table_page(
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
-    let ret = pagetable.higher.remove_structure_page(Tracked(lower), scan, cpu_tlb, cpu_arr, needflush, Tracked(window_perm), Tracked(&mut *lctx));
+    let ret = pagetable.higher.remove_structure_page(Tracked(lower), Ghost(pagetable_ptr), scan, cpu_tlb, cpu_arr, needflush, Tracked(&mut *lctx), Tracked(pagetable_lock_perm));
     proof {
         pagetable.lower_backup = Ghost(*lower);
         let post_c = WholePageTable { higher: pagetable.higher, lower: *lower };
@@ -2526,7 +2526,7 @@ pub fn pagetable_map_clear_nonempty_4k_leaf(
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
-    pagetable.higher.clear_nonempty_4k_leaf(Tracked(lower), indices.0, indices.1, indices.2, indices.3, Tracked(&mut *lctx));
+    pagetable.higher.clear_nonempty_4k_leaf(Tracked(lower), Ghost(pagetable_ptr), indices.0, indices.1, indices.2, indices.3, Tracked(&mut *lctx), Tracked(pagetable_lock_perm));
     proof {
         pagetable.lower_backup = Ghost(*lower);
         let post_c = WholePageTable { higher: pagetable.higher, lower: *lower };
@@ -2630,7 +2630,7 @@ pub fn pagetable_map_clear_nonempty_2m_leaf(
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
-    pagetable.higher.clear_nonempty_2m_leaf(Tracked(lower), indices.0, indices.1, indices.2, Tracked(&mut *lctx));
+    pagetable.higher.clear_nonempty_2m_leaf(Tracked(lower), Ghost(pagetable_ptr), indices.0, indices.1, indices.2, Tracked(&mut *lctx), Tracked(pagetable_lock_perm));
     proof {
         pagetable.lower_backup = Ghost(*lower);
         let post_c = WholePageTable { higher: pagetable.higher, lower: *lower };
@@ -2774,7 +2774,7 @@ pub fn pagetable_map_unlink_unresolvable_l1_page(
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
-    let ret = pagetable.higher.unlink_unresolvable_l1_page(Tracked(lower), l4i, l3i, l2i, l2_p, l1_p, Tracked(&mut *lctx));
+    let ret = pagetable.higher.unlink_unresolvable_l1_page(Tracked(lower), Ghost(pagetable_ptr), l4i, l3i, l2i, l2_p, l1_p, Tracked(&mut *lctx), Tracked(pagetable_lock_perm));
     proof {
         pagetable.lower_backup = Ghost(*lower);
         let post_c = WholePageTable { higher: pagetable.higher, lower: *lower };

@@ -150,6 +150,19 @@ waiter eventually takes its step is the fairness hypothesis `weakly_fair_witness
 | `l2_entry_take_l1`, `l2_entry_put_l1`, `l2_entry_take_l1_unlocked`, `l2_entry_put_l1_unlocked` (proof) | same | move the L1 page token out of / into an L2 entry, with the entry's lock held or with the table's big lock write-held; no memory touched |
 | `L2EntryLock::load_acquire` | `src/pagetable_concurrent/l2_page_map.rs` | acquire-load an L2 word; it may differ from the recorded word only in bits that decoding ignores |
 
+"Only while the caller write-holds the table's big lock" is a convention that no tool checks at the primitives for
+`l2_entry_take_l1_unlocked`, `l2_entry_put_l1_unlocked`, and `l2_entry_store_release` on an entry that no thread has
+locked: their `requires` state that the entry is unlocked, not who holds the big lock, since the `PointsTo<L2PageMap>`
+they take does not name its table. What limits the calls today: the three are `pub(super)`. The unlocked take and put
+are called only by `unlink_unresolvable_l1_page` (take) and `clear_nonempty_4k_leaf` (take and put); the unlocked store
+goes through the verified `l2_entry_set_published_unlocked` (`src/pagetable_concurrent/l2_page_map.rs`, `pub`, with no
+lock clause of its own), called only by `unlink_unresolvable_l1_page` and `clear_nonempty_2m_leaf`. These three
+functions (`src/pagetable_concurrent/pagetable_concurrent_impl_remove_base.rs`) require that the typed lock map holds
+the big lock of page table `root` in Write mode and take a write-lock permission of the calling thread. That `root` is
+the table they are called on is still a convention: a `PageTableHigher` does not record its own key, and the callers in
+`src/kernel/memory_management/subsystem_mutation_pagetable_map.rs` and `subsystem_mutation_pagetable_map_l3.rs` pass
+the key under which they borrowed it.
+
 ### 3.4 Memory retype, permission split and raw writes (40 `external_body`, 1 uninterpreted)
 
 These turn owned page permissions into kernel objects and back. The approved list is in
