@@ -155,9 +155,10 @@ impl PageTableHigher {
 
     /// Unlink the table page that `scan` names and return its memory; every mapping stays. The scan runs over a table whose user
     /// L4 entries no longer resolve, so no window exists: an L1 page leaves by clearing its unlocked L2 entry, which no CPU still
-    /// lists as caching the window; an L2 page is freed whole; an L3 page carries no window lock. `window_perm` is unused.
-    pub fn remove_structure_page(&mut self, Tracked(lower): Tracked<&mut PageTableLower>, scan: StructureScan, cpu_tlb: &CpuTLB, cpu_arr: &CpuLockedArray,
-        needflush: &PcidNeedFlushArray, Tracked(_window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<PagePerm4k>)
+    /// lists as caching the window; an L2 page is freed whole; an L3 page carries no window lock. The caller holds the big lock of
+    /// the table, `root`, in write mode.
+    pub fn remove_structure_page(&mut self, Tracked(lower): Tracked<&mut PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, scan: StructureScan, cpu_tlb: &CpuTLB,
+        cpu_arr: &CpuLockedArray, needflush: &PcidNeedFlushArray, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>) -> (ret: Tracked<PagePerm4k>)
         requires
             (WholePageTable { higher: *old(self), lower: *old(lower) }).wf(),
             (WholePageTable { higher: *old(self), lower: *old(lower) }).structure_scan_wf(scan),
@@ -165,6 +166,9 @@ impl PageTableHigher {
             scan is L1 ==> !old(lower).window_stale_cpus.dom().contains((scan->L1_l2_p, scan->L1_l2i)),
             scan is L2 ==> old(lower).hidden_l1_tables_in_locked_windows(),
             table_page_unreferenced_by_structure_caches(*cpu_tlb, *cpu_arr, *needflush, scan.spec_table_page()->Some_0),
+            typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), root, TypedLockMode::Write),
+            pagetable_lock_perm.state() is WriteLock,
+            pagetable_lock_perm.thread_id() == old(lctx).thread_id(),
             old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -212,7 +216,7 @@ impl PageTableHigher {
     {
         match scan {
             StructureScan::L1 { l4i, l3i, l2i, l2_p, l1_p } => {
-                let page_map_perm = self.unlink_unresolvable_l1_page(Tracked(&mut *lower), l4i, l3i, l2i, l2_p, l1_p, Tracked(&mut *lctx));
+                let page_map_perm = self.unlink_unresolvable_l1_page(Tracked(&mut *lower), Ghost(root), l4i, l3i, l2i, l2_p, l1_p, Tracked(&mut *lctx), Tracked(pagetable_lock_perm));
                 page_map_to_page_perm(l1_p, page_map_perm, cpu_tlb, cpu_arr, needflush)
             },
             StructureScan::L2 { l4i, l3i, l3_p, l2_p } => {

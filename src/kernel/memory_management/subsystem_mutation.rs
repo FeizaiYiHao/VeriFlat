@@ -45,7 +45,6 @@ pub fn page_array_retype_owned_4k(
     let page = page_array.borrow_mut_typed(pg_idx, Ghost(page_locks), Tracked(lctx), Tracked(page_lock_perm));
     let ret = retype_owned_4k_to_kernel_object(page, new_state);
     proof {
-        assert(page_array_unchanged_except_page_keeping_addr(*old(page_array), *page_array, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); };
         page_array_unchanged_except_page_keeping_addr_implies_page_array_wf(*old(page_array), *page_array, pg_idx);
     }
     ret
@@ -90,7 +89,6 @@ pub fn page_array_add_4k_mapping(page_array: &mut PageLockedArray, pg_idx: PageI
     let page = page_array.borrow_mut_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(lctx), Tracked(page_lock_perm));
     add_4k_mapping(page, pagetable_ptr, va);
     proof {
-        assert(page_array_unchanged_except_page_keeping_addr(*old(page_array), *page_array, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); };
         page_array_unchanged_except_page_keeping_addr_state_owner_implies_page_array_and_hugepage_wf(*old(page_array), *page_array, pg_idx);
     }
 }
@@ -135,7 +133,6 @@ pub fn page_array_add_4k_iommu_mapping(page_array: &mut PageLockedArray, pg_idx:
     let page = page_array.borrow_mut_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(lctx), Tracked(page_lock_perm));
     add_4k_iommu_mapping(page, iommu_table_ptr, iova);
     proof {
-        assert(page_array_unchanged_except_page_keeping_addr(*old(page_array), *page_array, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); };
         page_array_unchanged_except_page_keeping_addr_state_owner_implies_page_array_and_hugepage_wf(*old(page_array), *page_array, pg_idx);
     }
 }
@@ -178,7 +175,6 @@ pub fn page_array_remove_4k_mapping_without_free(page_array: &mut PageLockedArra
     let page = page_array.borrow_mut_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(lctx), Tracked(page_lock_perm));
     remove_shared_4k_mapping(page, pagetable_ptr, va);
     proof {
-        assert(page_array_unchanged_except_page_keeping_addr(*old(page_array), *page_array, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); };
         page_array_unchanged_except_page_keeping_addr_implies_page_array_wf(*old(page_array), *page_array, pg_idx);
     }
 }
@@ -221,7 +217,6 @@ pub fn page_array_remove_2m_mapping_without_free(page_array: &mut PageLockedArra
     let page = page_array.borrow_mut_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(lctx), Tracked(page_lock_perm));
     remove_shared_2m_mapping(page, pagetable_ptr, va);
     proof {
-        assert(page_array_unchanged_except_page_keeping_addr(*old(page_array), *page_array, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); };
         page_array_unchanged_except_page_keeping_addr_implies_page_array_wf(*old(page_array), *page_array, pg_idx);
     }
 }
@@ -269,7 +264,6 @@ pub fn page_array_remove_last_4k_mapping_to_cache(
     let page = page_array.borrow_mut_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(lctx), Tracked(page_lock_perm));
     let ret = remove_last_4k_mapping_to_cache(page, pagetable_ptr, va, allc_ptr, cpu_id);
     proof {
-        assert(page_array_unchanged_except_page_keeping_addr(*old(page_array), *page_array, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); };
         page_array_unchanged_except_page_keeping_addr_implies_page_array_wf(*old(page_array), *page_array, pg_idx);
     }
     ret
@@ -318,7 +312,6 @@ pub fn page_array_remove_last_2m_mapping_to_cache(
     let page = page_array.borrow_mut_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(lctx), Tracked(page_lock_perm));
     let ret = remove_last_2m_mapping_to_cache(page, pagetable_ptr, va, allc_ptr, cpu_id);
     proof {
-        assert(page_array_unchanged_except_page_keeping_addr(*old(page_array), *page_array, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); };
         page_array_unchanged_except_page_keeping_addr_implies_page_array_wf(*old(page_array), *page_array, pg_idx);
     }
     ret
@@ -363,7 +356,6 @@ pub fn page_array_remove_4k_iommu_mapping_without_free(page_array: &mut PageLock
     let page = page_array.borrow_mut_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(lctx), Tracked(page_lock_perm));
     remove_shared_4k_iommu_mapping(page, iommu_table_ptr, iova);
     proof {
-        assert(page_array_unchanged_except_page_keeping_addr(*old(page_array), *page_array, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); };
         page_array_unchanged_except_page_keeping_addr_implies_page_array_wf(*old(page_array), *page_array, pg_idx);
     }
 }
@@ -412,7 +404,6 @@ pub fn page_array_remove_last_4k_iommu_mapping_to_cache(
     let page = page_array.borrow_mut_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(lctx), Tracked(page_lock_perm));
     let ret = remove_last_4k_iommu_mapping_to_cache(page, iommu_table_ptr, iova, allc_ptr, cpu_id);
     proof {
-        assert(page_array_unchanged_except_page_keeping_addr(*old(page_array), *page_array, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); };
         page_array_unchanged_except_page_keeping_addr_implies_page_array_wf(*old(page_array), *page_array, pg_idx);
     }
     ret
@@ -462,7 +453,6 @@ pub fn page_array_retire_kernel_object_4k_to_cache(
     let page = page_array.borrow_mut_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(lctx), Tracked(page_lock_perm));
     let ret = convert_kernel_object_4k_to_free_cache(page, Tracked(perm), allc_ptr, cpu_id);
     proof {
-        assert(page_array_unchanged_except_page_keeping_addr(*old(page_array), *page_array, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); };
         page_array_unchanged_except_page_keeping_addr_implies_page_array_wf(*old(page_array), *page_array, pg_idx);
     }
     ret
@@ -513,7 +503,6 @@ pub fn page_array_retire_kernel_object_2m_to_global(
     let page = page_array.borrow_mut_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(lctx), Tracked(page_lock_perm));
     let ret = convert_kernel_object_2m_to_free_global(page, Tracked(perm), allc_ptr, owning_container);
     proof {
-        assert(page_array_unchanged_except_page_keeping_addr(*old(page_array), *page_array, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); };
         page_array_unchanged_except_page_keeping_addr_implies_page_array_wf(*old(page_array), *page_array, pg_idx);
     }
     ret
@@ -564,7 +553,6 @@ pub fn page_array_retire_kernel_object_4k_to_global(
     let page = page_array.borrow_mut_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(lctx), Tracked(page_lock_perm));
     let ret = convert_kernel_object_4k_to_free_global(page, Tracked(perm), allc_ptr, owning_container);
     proof {
-        assert(page_array_unchanged_except_page_keeping_addr(*old(page_array), *page_array, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); };
         page_array_unchanged_except_page_keeping_addr_implies_page_array_wf(*old(page_array), *page_array, pg_idx);
     }
     ret
@@ -600,7 +588,6 @@ pub fn page_array_move_free_4k_to_global_list(page_array: &mut PageLockedArray, 
     page.state = PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList };
     proof {
         assert(page_array.spec_index(pg_idx).view().view().inv()) by { reveal(Page::mappings_va_valid); };
-        assert(page_array_unchanged_except_page_keeping_addr(*old(page_array), *page_array, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); };
         page_array_unchanged_except_page_keeping_addr_implies_page_array_wf(*old(page_array), *page_array, pg_idx);
     }
 }
@@ -636,7 +623,6 @@ pub fn page_array_move_free_4k_to_cpu_cache(page_array: &mut PageLockedArray, pg
     page.state = PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
     proof {
         assert(page_array.spec_index(pg_idx).view().view().inv()) by { reveal(Page::mappings_va_valid); };
-        assert(page_array_unchanged_except_page_keeping_addr(*old(page_array), *page_array, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); };
         page_array_unchanged_except_page_keeping_addr_implies_page_array_wf(*old(page_array), *page_array, pg_idx);
     }
 }
@@ -682,7 +668,7 @@ pub fn page_array_retype_owned_4k_for_container(pages: &mut PageLockedArray, chi
     let Tracked(page_perm) = retype_owned_4k_to_kernel_object(page, PageState::Allocated4k { state: page_state });
     page.owning_ctn = child_ctn_ptr;
     proof {
-        assert(page_array_unchanged_except_page_keeping_addr(*old(pages), *pages, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); reveal(Page::mappings_va_valid); };
+        assert(pages.spec_index(pg_idx).view().inv()) by { reveal(Page::mappings_va_valid); };
         page_array_unchanged_except_page_keeping_addr_implies_page_array_wf(*old(pages), *pages, pg_idx);
     }
     Tracked(page_perm)
@@ -732,7 +718,7 @@ pub fn page_array_retype_owned_2m_for_container(pages: &mut PageLockedArray, chi
     page.state = PageState::Allocated2m { state: page_state };
     page.owning_ctn = child_ctn_ptr;
     proof {
-        assert(page_array_unchanged_except_page_keeping_addr(*old(pages), *pages, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); reveal(Page::mappings_va_valid); };
+        assert(pages.spec_index(pg_idx).view().inv()) by { reveal(Page::mappings_va_valid); };
         page_array_unchanged_except_page_keeping_addr_implies_page_array_wf(*old(pages), *pages, pg_idx);
     }
     Tracked(page_perm)

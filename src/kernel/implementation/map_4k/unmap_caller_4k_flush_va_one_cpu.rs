@@ -7,7 +7,7 @@ use super::unmap_caller_4k_spec::*;
 use super::unmap_4k_tlb::*;
 use super::unmap_4k_flush_va_one_cpu::drop_stale_cpu_after_va_flush;
 #[cfg(verus_keep_ghost)]
-use super::unmap_caller_4k_trace::{caller_process_tlb_flush_step_pre_from_k, caller_process_tlb_va_flush_step_from_k};
+use super::unmap_caller_4k_trace::{caller_process_tlb_flush_step_pre_from_u, caller_process_tlb_va_flush_step_from_u};
 
 verus! {
 /// Flushes the `len` pages from `start_va`, 4K or 2M apart by `stride_2m`, under `pcid` on cpu `cpu_id`, drops `cpu_id` from the
@@ -178,9 +178,9 @@ pub(super) fn flush_caller_pagetable_tlb_va_range_on_cpu(krnl: &mut KernelK, pag
             broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
         };
         krnl.kernel_step_boundary_cpu_tlb_va_flushed_cpu_set_rlocked(&mut *lctx, &mut *steps, cpu_id, pcid, start_va, len, stride_2m, hw_cr3_pcid.0 == cr3 && hw_cr3_pcid.1 == pcid, ctn_ptr);
-        caller_process_tlb_flush_step_pre_from_k(&flushed, &entry, &flushed_lctx, &held, local_cpu, thrd_ptr, caller_ptr, pagetable, snap_u, ctn_ptr);
+        caller_process_tlb_flush_step_pre_from_u(&flushed, &entry, &flushed_lctx, &held, local_cpu, thrd_ptr, caller_ptr, pagetable, snap_u, ctn_ptr);
         if before.len() < steps.view().len() {
-            caller_process_tlb_va_flush_step_from_k(&entry, &snap, steps.view()[before.len() as int].old_u, steps.view()[before.len() as int].new_u, local_cpu, cpu_id, thrd_ptr, caller_ptr, ctn_ptr, pcid, start_va, len, stride_2m);
+            caller_process_tlb_va_flush_step_from_u(&entry, &snap, steps.view()[before.len() as int].old_u, steps.view()[before.len() as int].new_u, local_cpu, cpu_id, thrd_ptr, caller_ptr, ctn_ptr, pcid, start_va, len, stride_2m);
         }
     }
     Ghost(if steps.view().len() > before.len() { seq![snap] } else { Seq::empty() })

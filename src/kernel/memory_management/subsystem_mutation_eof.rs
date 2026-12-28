@@ -2273,35 +2273,32 @@ pub(super) proof fn iommu_table_map_set_did_eof(pre: IommuTableLockedMap, post: 
     reveal(iommu_table_objects_wf); reveal(iommu_table_hidden_leaves_only_when_wlocked);
 }
 
-/// S shared by the single-page writers of the page array (`page_array_retype_owned_4k`, `page_array_remove_*`,
-/// `page_array_retire_kernel_object_*`, `page_array_move_free_4k_*`, `page_array_retype_owned_*_for_container`, and
-/// `page_array_add_4k{,_iommu}_mapping`): only page `pg_idx` changes; it stays well formed at its address.
-#[verifier::opaque]
-pub(super) open spec fn page_array_unchanged_except_page_keeping_addr(pre: PageLockedArray, post: PageLockedArray, pg_idx: PageIndex) -> bool {
-    &&& post.inv()
-    &&& post.entries_unchanged_except(&pre, pg_idx)
-    &&& post.spec_index(pg_idx).view().inv()
-    &&& post.spec_index(pg_idx).view().view().addr == pre.spec_index(pg_idx).view().view().addr
-}
-
-/// EOF closure of the single-page writers of the page array: the page array stays well formed when one page changes in place.
+/// The page array stays well formed when only page `pg_idx` changes and that page is well formed at its old address. Called by the
+/// single-page writers of the page array (`page_array_retype_owned_4k`, `page_array_remove_*`, `page_array_retire_kernel_object_*`,
+/// `page_array_move_free_4k_*`, `page_array_retype_owned_*_for_container`).
 pub(super) proof fn page_array_unchanged_except_page_keeping_addr_implies_page_array_wf(pre: PageLockedArray, post: PageLockedArray, pg_idx: PageIndex)
     requires
         page_array_wf(pre),
         index_valid(NUM_PAGES, pg_idx),
-        page_array_unchanged_except_page_keeping_addr(pre, post, pg_idx),
+        post.inv(),
+        post.entries_unchanged_except(&pre, pg_idx),
+        post.spec_index(pg_idx).view().inv(),
+        post.spec_index(pg_idx).view().view().addr == pre.spec_index(pg_idx).view().view().addr,
     ensures page_array_wf(post),
-{ reveal(page_array_unchanged_except_page_keeping_addr); reveal(page_array_wf); }
+{ reveal(page_array_wf); }
 
-/// EOF closure of `page_array_add_4k_mapping` and `page_array_add_4k_iommu_mapping`: the page array and the huge-page invariants
-/// after one page changes in place, keeping its state and owning container.
+/// The page array and the huge-page invariants stay when only page `pg_idx` changes and that page is well formed at its old
+/// address with its old state and owning container. Called by `page_array_add_4k_mapping` and `page_array_add_4k_iommu_mapping`.
 pub(super) proof fn page_array_unchanged_except_page_keeping_addr_state_owner_implies_page_array_and_hugepage_wf(pre: PageLockedArray, post: PageLockedArray, pg_idx: PageIndex)
     requires
         page_array_wf(pre),
         hugepage_2m_wf(pre),
         hugepage_1g_wf(pre),
         index_valid(NUM_PAGES, pg_idx),
-        page_array_unchanged_except_page_keeping_addr(pre, post, pg_idx),
+        post.inv(),
+        post.entries_unchanged_except(&pre, pg_idx),
+        post.spec_index(pg_idx).view().inv(),
+        post.spec_index(pg_idx).view().view().addr == pre.spec_index(pg_idx).view().view().addr,
         post.spec_index(pg_idx).view().view().state == pre.spec_index(pg_idx).view().view().state,
         post.spec_index(pg_idx).view().view().owning_ctn == pre.spec_index(pg_idx).view().view().owning_ctn,
     ensures
@@ -2309,7 +2306,7 @@ pub(super) proof fn page_array_unchanged_except_page_keeping_addr_state_owner_im
         hugepage_2m_wf(post),
         hugepage_1g_wf(post),
 {
-    reveal(page_array_unchanged_except_page_keeping_addr); reveal(page_array_wf);
+    reveal(page_array_wf);
     hugepage_2m_wf_preserved_for_page_state_eq(pre, post); hugepage_1g_wf_preserved_for_page_state_eq(pre, post);
 }
 

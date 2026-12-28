@@ -102,6 +102,14 @@ in the same file: the releases and the first round of `wlock`, `wlock_unless_kil
 `rlock` run at the call site (`#[inline(always)]`), and a failed first round spins in the `#[cold]` `spin_until`; the
 items above and their contracts are unchanged by this.
 
+The spin and compare-and-swap loops of these items (`spin_until` and the loops in `SpinWord::try_wlock_and_mark_kill`,
+`SpinWord::dynamic_wlock`, `wlock_slot`, `wlock_unless_killed_with` and `rlock_unless_killed`), and the one in
+`l2_entry_lock` (§3.3), carry no `decreases` clause, and Verus does not ask an `external_body` function for one. They
+end only when another cpu releases the lock (or marks it, for the operations that refuse a marked lock) and the waiter
+then wins the word, so their termination is a hypothesis about the other cpus: that a waiter spins only while another
+cpu holds the word is TCB (b) of `deadlockfree`, that every holder releases is its Argued (d) (§8.4), and that the
+waiter eventually takes its step is the fairness hypothesis `weakly_fair_witness` of `liveness` (§8.2).
+
 ### 3.2 Lock primitives with contracts (`src/locks/`, 37 `external_body`, 1 `external`, 1 uninterpreted)
 
 | Item | File | Trusted to |
@@ -141,6 +149,19 @@ items above and their contracts are unchanged by this.
 | `l2_entry_store_release` | same | release-store an L2 word whose lock bit matches the recorded holder |
 | `l2_entry_take_l1`, `l2_entry_put_l1`, `l2_entry_take_l1_unlocked`, `l2_entry_put_l1_unlocked` (proof) | same | move the L1 page token out of / into an L2 entry, with the entry's lock held or with the table's big lock write-held; no memory touched |
 | `L2EntryLock::load_acquire` | `src/pagetable_concurrent/l2_page_map.rs` | acquire-load an L2 word; it may differ from the recorded word only in bits that decoding ignores |
+
+"Only while the caller write-holds the table's big lock" is a convention that no tool checks at the primitives for
+`l2_entry_take_l1_unlocked`, `l2_entry_put_l1_unlocked`, and `l2_entry_store_release` on an entry that no thread has
+locked: their `requires` state that the entry is unlocked, not who holds the big lock, since the `PointsTo<L2PageMap>`
+they take does not name its table. What limits the calls today: the three are `pub(super)`. The unlocked take and put
+are called only by `unlink_unresolvable_l1_page` (take) and `clear_nonempty_4k_leaf` (take and put); the unlocked store
+goes through the verified `l2_entry_set_published_unlocked` (`src/pagetable_concurrent/l2_page_map.rs`, also
+`pub(super)`, with no lock clause of its own), called only by `unlink_unresolvable_l1_page` and
+`clear_nonempty_2m_leaf`. These three functions (`src/pagetable_concurrent/pagetable_concurrent_impl_remove_base.rs`)
+require that the typed lock map holds the big lock of page table `root` in Write mode and take a write-lock permission
+of the calling thread. That `root` is the table they are called on is still a convention: a `PageTableHigher` does not
+record its own key, and the callers in `src/kernel/memory_management/subsystem_mutation_pagetable_map.rs` and
+`subsystem_mutation_pagetable_map_l3.rs` pass the key under which they borrowed it.
 
 ### 3.4 Memory retype, permission split and raw writes (40 `external_body`, 1 uninterpreted)
 
@@ -190,6 +211,16 @@ These turn owned page permissions into kernel objects and back. The approved lis
 
 The cells themselves are `static` items with `unsafe impl Sync` outside `verus!` in the same files.
 
+"Init only, once per cell" of `cpu_cell_init`, `irt_cell_init`, `default_pagetable_cell_init` and
+`TrustedAtomicUsize::new` is a convention that no tool checks: no `requires` states it, and a second call for the same
+cell would overwrite a live cell and mint a second token for it (for the default page table, write a cell that is
+already borrowed as `&'static`). What limits the calls today: `cpu_cell_init` and `irt_cell_init` are `pub(crate)` and
+`default_pagetable_cell_init` is `pub(super)`, each with one caller, `Cpu::new_boot_array` (one call per cpu index) for
+the first and `finish_init_from_boot` for the other two; `TrustedAtomicUsize::new` is `pub`, with the one caller
+`AtomicPcidCr3::new`. `Cpu::new_boot_array` and `AtomicPcidCr3::new` are closed to verified code by `requires false`
+(§4), but `finish_init_from_boot` is not: that the glue calls each of the three once (per cpu for the last) is part of
+the boot contract.
+
 ### 3.6 CPU, interrupts and TLBs (20 `external_body`, 1 uninterpreted)
 
 | Item | File | Trusted to |
@@ -207,14 +238,25 @@ The cells themselves are `static` items with `unsafe impl Sync` outside `verus!`
 | `CpuTLB::write_cr3_pcid` | `src/cpu/cpu_tlb_def.rs` | the cr3 write; the walker may refill the new PCID only from present entries of the table `cr3` roots |
 | `flush_remote_pcid`, `flush_remote_va_range` | `src/cpu/cpu_tlb_def/cpu_tlb_flush.rs` | INVPCID single-context / individual-address flushes run by the target cpu in its NMI handler, which drains its store buffer; the target is not halted afterwards (the NMI ends a `hlt`; one taken between the `sti` and the `hlt` of a halt makes its handler skip that `hlt`, §6.7) |
 | `flush_local_va_range`, `flush_all_local_pcids` | same | the local INVPCID flushes of a range, and of every non-default PCID before the cpu goes Off |
-| `TrustedAtomicUsize::load`, `store` | `src/cpu/cpu_hw_cr3_pcid_cells_t.rs` | acquire load and release store of a cpu's published cr3/pcid word, ordered by the needflush entry lock; a store that leaves a PCID for the default one (`block_current`, the running-to-idle IPI in its caller's Acquire phase) can at worst make a flusher send one spurious flush |
+| `TrustedAtomicUsize::load`, `store` | `src/cpu/cpu_hw_cr3_pcid_cells_t.rs` | acquire load and release store of a cpu's published cr3/pcid word, ordered by the needflush entry lock; a store that leaves a PCID for the default one (`block_current`, the running-to-idle IPI in its caller's Acquire phase) is harmless in both directions: a flusher that loads the new word skips a flush the target no longer needs, one that loads the old word sends a spurious one |
 
-Two restrictions of this table are conventions that no tool checks. The six trusted proof functions of `CpuOpArray` are
-`pub(in crate::cpu)`, so Verus rejects a call from outside `src/cpu/`, but verified code inside `src/cpu/` could call
-one outside the trusted primitive it belongs to; today each is called only from its own primitive.
+Three restrictions of this table are conventions that no tool checks. The six trusted proof functions of `CpuOpArray`
+are `pub(in crate::cpu)`, so Verus rejects a call from outside `src/cpu/`, but verified code inside `src/cpu/` could
+call one outside the trusted primitive it belongs to; today each is called only from its own primitive.
 `halt_until_interrupt` is `pub`: a verified caller could meet its `requires` right after a step that decided to halt
 (`release_cpu_and_finish_syscall_for_halt`), but could not prove `KernelK::inv` afterwards, since its `ensures` leave
 the rest of `cpu_op` open, so no verified entry can use it; that only the trap layer calls it is a convention.
+
+The contracts of `write_cr3_pcid` and of the four flushes state what the walker may hold right after the flush in
+terms of a ghost argument `k`, the kernel state of the call. They do not require the fields they read (`pt_mp`,
+`pt_lower`, and for the four flushes `cpu_arr`) to be the caller's; a caller that passed another state could conclude
+that a PCID holds less than the hardware may hold. Every call site passes the current `KernelK`, except
+`block_current`, which names no table (`next_table` is `None`), so that the contract does not read `k`. For `None`,
+`write_cr3_pcid` states that a flushed PCID is empty, but it does not require `cr3` to be the default page table's,
+which maps nothing the TLB model tracks; a caller that passed `None` with the cr3 of a user table could conclude the
+same falsehood. That `None` goes only with the default cr3 is part of this convention: `None` comes only from
+`block_current`, whose callers pass the cr3 of `dflt_pt`. `Cpu::flush_current_tlb` forwards the cpu's `current_pt`,
+but its one kernel caller requires a non-default PCID, with which `cpu_array_wf` gives the cpu a page table.
 
 ### 3.7 Extended registers (4 `external_body`, 3 uninterpreted, one ghost token, two statics)
 
@@ -243,6 +285,11 @@ extended-register line of the step boundary (§3.9), the reset in `ipi_remote_ru
 | `IommuTLB::invalidate_iotlb_domain` | same | empty only the domain's IOTLB and paging-structure caches, draining its pending DMA (`veriflat_iommu_invalidate_iotlb_domain`) |
 | `IommuRootTable::publish_context_entry` | `src/iommu/root_table.rs` | two ordered volatile 64-bit stores, upper word first, P-carrying lower word last, then a write-back to memory |
 | `IommuRootTable::clear_context_entry` | same | the clearing stores in the opposite order, then a write-back to memory |
+
+Both invalidations state what the unit may hold right after them in terms of a ghost argument `k`, and require only that
+`k.iommu_tlb` is the IOTLB they invalidate and that `k.it_mp` is well formed. `iommu_root_table_detach_owned` and
+`iommu_root_table_detach_array` pass the live root table and IOTLB and require `k.it_mp` to be the live IOMMU tables;
+that `k.prc_mp` is the caller's is a convention that no tool checks. Every call site passes the current `KernelK`.
 
 The table-page items are in §3.4. The boot checks the IOMMU model depends on are in §6.5.
 
@@ -294,19 +341,27 @@ The boot glue builds the initial kernel state and hands it to verified code. Not
   The skip has not been run on a real c6320.
 - `Cpu::new_boot_array` requires one kernel-call permission per cpu id.
 - The ghost tokens the glue creates with `Tracked::assume_new()`: `CpuOpArray`, `CpuRegsArray`, `CpuFpArray`, the
-  `KernelCallPerm` map, the page-table, page and object permissions passed to `finish_init_from_boot`, the token
-  cells of the page and needflush arrays, the free-list node permissions (`boot/kernel/src/glue.rs`); and, for each
-  `halt_until_interrupt` call, a second `CpuOpArray`, unrelated to the kernel's own (§6.1).
+  `KernelCallPerm` map, the page-table, page and object permissions passed to `finish_init_from_boot`, the default page
+  table's L4 permission passed to `PageTable::new`, the token cells of the page and needflush arrays, the free-list node
+  permissions, and the three permissions inside every `Page` (`perm_4k`, `perm_2m`, `perm_1g`, set by `new_page`)
+  (`boot/kernel/src/glue.rs`); and, for each `halt_until_interrupt` call, a second `CpuOpArray`, unrelated to the
+  kernel's own (§6.1).
+- The ghost values the glue creates with `Ghost::assume_new()` (same file); no code gives them a value, so each is
+  whatever the `requires` of its consumer says: the two reverse maps of every page (`mappings`, `iommu_mappings`), the
+  allocator pointer of every free page's state (`Free4k`, `Free2m`, `Free1g`), the ghost field of every page and
+  needflush lock cell, the cpu and PCID indices of every `PcidNeedFlush`, the kernel L4 entries passed to
+  `PageTable::new`, and the four ghost arguments of `finish_init_from_boot` (the kernel's L4 entries, dom0's 4K
+  manifest, the page pointers, the boot table reverse maps).
 
 ## 5. Environment events
 
 These spec functions (`src/kernel/kernel_env_step_spec.rs`) are the only changes the model allows outside kernel
 steps, besides other cpus' kernel steps (§3.9). That each event preserves `KernelK::inv` is proved for any cpu (the
-`*_implies_inv_preserved` lemmas in the same file). That it fits the step-boundary framing of a thread between two of
-its sections (the `*_implies_kernel_step_boundary_framing` lemmas) is proved for any cpu for the fill, store and DMA
-events and the five interrupt events, and only for a cpu other than the thread's own (`remote_*`) for the trap entry,
-return and divert and the three register writes. Trusted: that hardware, user code and the trap glue do nothing else,
-and that each event is faithful.
+`*_implies_inv_preserved` lemmas in `src/kernel/kernel_env_step_lemmas.rs`). That it fits the step-boundary framing of a
+thread between two of its sections (the `*_implies_kernel_step_boundary_framing` lemmas, same file) is proved for any
+cpu for the fill, store and DMA events and the five interrupt events, and only for a cpu other than the thread's own
+(`remote_*`) for the trap entry, return and divert and the three register writes. Trusted: that hardware, user code and
+the trap glue do nothing else, and that each event is faithful.
 
 | Event | What happens |
 |---|---|
@@ -328,15 +383,16 @@ and that each event is faithful.
 | `kernel_k_interrupts_enabled` | a cpu outside a kernel step, with its interrupt flag clear and no halt decided, executes `sti`: the boot `sti` of `enter_first_thread` on cpu 0 and of `enter_off_cpu` on an AP |
 
 The IPI effects on a remote cpu (`CpuOpArray::ipi_running_to_idle`, `mark_idle_after_wake`, `ipi_wake_for_work`) are
-trusted proof functions (§3.6); the same file has the framing lemmas of the first two and the invariant lemma of the
-third (`ipi_wake_for_work_implies_inv_preserved`), whose effect lies inside the sender's section. The interrupt flag of
-the model is the cpu's RFLAGS.IF before and after every kernel step and every event (`CpuInterruptState` in
-`src/cpu/cpu_op.rs`). Between those points it changes by the `cli` and `sti` of a step's entry and exit, the boot `sti`
-and the `sti; hlt`; every other stretch with the flag clear lies inside one event that begins and ends with it set (a
-gate or `syscall` up to the trampoline's `sti` in `kernel_k_trap_enter`, a handler run in ring 0 up to its `iretq` in
-`kernel_k_interrupt_delivered`, `restore_frame` from its `cli` in `kernel_k_trap_return` and `kernel_k_trap_divert`), or
-inside an excursion that writes no model state and is no event (a lost round of the own-cpu lock, a ring-3 `int3`, an
-NMI, a machine check, the trap layer's console output). What the five interrupt events rest on is in §6.7.
+trusted proof functions (§3.6); `kernel_env_step_lemmas.rs` has the framing lemmas of the first two and the invariant
+lemma of the third (`ipi_wake_for_work_implies_inv_preserved`), whose effect lies inside the sender's section. The
+interrupt flag of the model is the cpu's RFLAGS.IF before and after every kernel step and every event
+(`CpuInterruptState` in `src/cpu/cpu_op.rs`). Between those points it changes by the `cli` and `sti` of a step's entry
+and exit, the boot `sti` and the `sti; hlt`; every other stretch with the flag clear lies inside one event that begins
+and ends with it set (a gate or `syscall` up to the trampoline's `sti` in `kernel_k_trap_enter`, a handler run in ring 0
+up to its `iretq` in `kernel_k_interrupt_delivered`, `restore_frame` from its `cli` in `kernel_k_trap_return` and
+`kernel_k_trap_divert`), or inside an excursion that writes no model state and is no event (a lost round of the own-cpu
+lock, a ring-3 `int3`, an NMI, a machine check, the trap layer's console output). What the five interrupt events rest on
+is in §6.7.
 
 ## 6. Boot glue, trap layer and hardware assumptions
 
@@ -351,6 +407,15 @@ hooks, and runs the trap and idle paths.
   `LocalContext` and `KernelSteps` created with `Tracked::assume_new()`. `syscall_schedule`, for example, requires a
   context of this cpu holding no lock, in the Acquire phase, `KernelK::inv`, all objects unlocked by this context,
   typed lock maps aligned, and a step snapshot equal to the kernel.
+- While it builds the boot state, `init_kernel` (`boot/kernel/src/glue.rs`) also calls verified constructors and helpers
+  directly, and their `requires` are assumed in the same way: `ExternalNode::new_parked` (an initialized node permission
+  for the address), `ExternalNode::take` (the node is parked), `LinkedList::push_tail` (a well-formed list, an
+  initialized node permission, a value not yet in the list), `LockCell::new_unlocked` (the value's `inv()`),
+  `PageLockedArray::from_token_cells` (`TokenCells::wf`), `PcidNeedFlushArray::from_token_cells` (`perms_wf`),
+  `PcidNeedFlush::new` (valid cpu and PCID indices) and `PageTable::new` (a valid, initialized, well-formed L4 page that
+  holds the kernel entries); the trusted `node_update_value` (§3.4) and the five `requires false` constructors of §4
+  belong here too. `LinkedList::new`, `ReadOnlyNode::new`, `ReadOnlyNode::borrow` and the address functions
+  `page_cells_base`, `pcid_needflush_cells_base` and `irt_cell_base` of §3.5 are called as well but have no `requires`.
 - Every verified entry but `finish_init_from_boot`, which takes no cpu lock, is called with the interrupt flag set.
   Outside a kernel step, and apart from the stretches inside one event and the excursions listed in §5, the flag is
   clear in two stretches only: on each cpu before its boot `sti` (`kernel_k_interrupts_enabled`), which precedes its
@@ -422,6 +487,18 @@ an interrupt taken there ends a `hlt` and its handler returns into the loop; `ra
 (`boot/ns16550a/src/ramlog.rs`, reached from `exit_qemu` with `ramlog=` and from the timer handler at the `reset_after=`
 deadline), which executes `cli` first and halts when its reset attempts fail; and the loop after the call of `ap_main`
 in `ap_start.asm`, which is not reached (`ap_main` does not return).
+
+The trap layer's return path has one edge case the model does not cover. `restore_frame`
+(`boot/kernel/src/syscalls/mod.rs`) returns with `sysretq` when the saved continuation address is a canonical
+lower-half address and with `iretq` otherwise (it tests bits 63:47 of the saved `rcx`). A user thread that executes
+`syscall` — or `int3`, or takes an interrupt — at the last byte of the lower-half address space (the page at
+`0x7fff_ffff_f000`, which `spec_va_4k_valid` allows to be mapped) saves the non-canonical continuation
+`0x8000_0000_0000`; `iretq` then raises #GP in ring 0 before returning to user space, and the trap layer's
+`fatal_exception` ends the machine (`exit_qemu` below). `user_ip_ok` gates only the entry address of a new thread,
+not this continuation. Confirmed on KVM (branch `repro/a21`): the page-end case halts the machine, a mid-page
+syscall returns normally. This is a robustness gap, not a violation of any proved property (the fatal path is
+outside the model). A future improvement will detect a non-canonical saved continuation in the common return path,
+before `swapgs`, and end only the faulting thread.
 
 Once a cpu has entered `exit_qemu` (a panic, a fatal exception, a machine check, or the debug syscall `NR_DEBUG_EXIT`,
 which every thread may call) or the reset of the `reset_after=` deadline (`check_reset_deadline` in the timer handler,
@@ -722,6 +799,12 @@ Top theorems (`liveness/src/`):
 - Not covered: kill_process, kill_container, thread_exit, the dangling reply, IPC endpoint and IPC pages are not
   `WorldCall`s, so the call-bound theorem does not apply to them (kill_process, kill_container and thread_exit have
   the trace-length bounds of `bounds.rs`); the zombie theorem covers non-root processes only.
+- For kill_container the statement with content is `kill_container_syscall_trace_table_clause_implies_len_bounded`: from
+  the trace's table clause it bounds the length by 3 plus terms linear in the processes retired, the containers retired
+  and the threads, with the constants `process_tables_step_bound()`, `NUM_CPUS` and `NUM_PAGES`, plus the number of
+  reclaim steps in the trace. `kill_container_syscall_trace_implies_len_bounded` is not a bound despite its name: its
+  `ensures` is the partition identity that the trace length equals 3 plus the numbers of its table steps, other-object
+  steps, own-page steps and page-move steps.
 
 ### 8.3 usermem
 
@@ -740,7 +823,9 @@ current-PCID TLB, mode or process changes (H2), store buffers are FIFO with forw
 present writable IOTLB entry (H4), the kernel writes user memory only by zeroing mmap leaves (H5), states are well
 formed and buffers start empty (H7). Not proved (`lib.rs`): the TLB and IOTLB facts of the first state, the two
 honest-peer conditions above, and any connection between the crate's store buffers and the kernel's
-`PendingStore` / `PendingDma` sets.
+`PendingStore` / `PendingDma` sets. `equal_mem_views_implies_equal_load_value` does not cover a load through a hidden
+translation, one whose leaf U does not show: it requires the current process's table to hold a leaf at `va`
+(`table_of_size(p.pt->Some_0, size).dom().contains(va)`) and a PCID other than `KERNEL_DEFAULT_PCID`.
 
 ### 8.4 deadlockfree
 
@@ -754,8 +839,27 @@ id, with at least one holder edge), the wanted id at most the object's id, and `
 implement their contracts; the NMI handler serves every flush request without taking a lock; the target of
 `ipi_remote_running_to_idle_raw` takes the IPI and acknowledges; the IOMMU completes every queued invalidation;
 interrupts are delivered; the trap layer's halt (`halt_until_interrupt`, between kernel steps only) returns after the
-event that ends it (§6.7, HW3). Argued in prose, not verified: the spin locks are not
-fair, so no theorem says that a given waiter eventually wins.
+event that ends it (§6.7, HW3).
+
+How each hypothesis is discharged (`deadlockfree/src/lib.rs`, sections 1, 3, 4 and 5). Verified means a contract or a
+lemma of this repository states it, TCB (x) is an item of the list above, and Argued means a prose argument in that file
+that no tool checks:
+
+| Hypothesis | Status |
+|---|---|
+| `krnl.inv()` | Verified: every locker requires it and the step boundary re-establishes it |
+| `typed_lock_maps_aligned(krnl, &cpus[i])` | Verified for each cpu alone; that all cpus align with one `KernelK` at one instant is TCB (a) |
+| the Acquire phase | Verified by the lockers' `requires`; the theorems do not use it (deletion test) |
+| holder edge: the next cpu holds the wanted object | TCB (b): the holder of the physical lock word has the typed entry |
+| same-want edge: a cpu waits behind a per-cpu reader-lock writer that has not taken every slot | TCB (b): the pending bit is not in `KernelK` |
+| wanted id at most `kernel_obj_lock_id(krnl, obj)`, mapped pages | Verified: guard lemmas, with the guard each waiter holds |
+| the same, containers | TCB (b): the owner depth in the dynamic lock word |
+| the same, every other family, pages that are not mapped included | Argued (a): a waiter's id stays the object's id while it spins, by a case analysis of the `update_lock_id` calls that re-key an object. The file says that its list of these calls gives examples of each category and is not complete, so a new re-keying call needs the argument again |
+| `lock_id_acyclic(wants[i])` | Verified at the call sites of the blocking primitives; Argued (b) that no site is missed (`l2_entry_lock` does not require it, its caller `lock_window` does) |
+
+Argued as well: (c) the primitives that never wait (`downgrade`, locks born held, `l2_entry_lock` of an unpublished
+page) add no edge; (d) from no wait cycle to no cpu waiting forever: every holder releases, because every syscall ends
+after finitely many steps. The spin locks are not fair, so no theorem says that a given waiter eventually wins.
 
 ### 8.5 pagesafety
 
@@ -788,10 +892,10 @@ contract requires Acquire and ensures Release.
 | Kill bit of a process, thread, container or cpu set: `LockControl::Killed`, `being_killed`, `cpu_set_killed` | `try_wlock_and_mark_kill` (`locked_points_to.rs:199`): success ends Acquire (`:233`); `try_wlock_dynamic_and_mark_kill` (`:326`): success ends Acquire (`:364`); `mark_kill` (`:243`) on a held object: requires Release (`:252`). Runtime: `SpinWord::try_wlock_and_mark_kill` (`lock_inner_t.rs:144`), `PerCpuReaderSlots::try_wlock_and_mark_kill` (`:378`) | never: the object is retyped while held marked; `wunlock` keeps the bit (`lock_inner_t.rs:125`, `:293`) | the `*_unless_killed` loops and rounds (`lock_inner_t.rs:61`, `:71`, `:147`, `:184`, `:245`, `:323`, `:333`) give ErrorProcessKilled, ErrorThreadKilled, ErrorContainerKilled, ErrorIpcPeerKilled, a skipped queue head, or a stutter for a losing marker; readers act only on presence, and "not killed" is concluded only under the lock | Meets the rule. |
 | Cpu kill mark: `being_killed` of the cpu lock, `CpuU.being_killed` | `mark_kill` (`locked_points_to.rs:243`, requires Release `:252`) via `LockedArray::mark_kill` (`src/locks/lock_array.rs:449`, `:457`), called in `kill_mark_running_victim_cpu` (`src/kernel/implementation/syscall_kill_process/syscall_kill_process_victim.rs:306`) at `:397`, after the killer write-locks the victim's cpu (`:386`) and ends the Acquire phase (`:394`); the section ends there (U step `KillProcessMarkCpu`) | `unkill` (`locked_points_to.rs:748`, requires Acquire `:755`) via `LockedArray::unkill` (`lock_array.rs:477`, requires Acquire `:483`), called at `src/cpu/cpu_def.rs:771` in `CpuLockedArray::ipi_remote_running_to_idle` (`cpu_def.rs:711`, requires Acquire `:724`), a later section that opens with the running-to-idle IPI (`:768`, requires Acquire) and ends Acquire right after the clear (`:772`) (U step `KillProcessCpuToIdle`) | the victim cpu's own entries: `wlock_unless_killed_cli` (`lock_inner_t.rs:69-73`, `:138`) in `wlock_own_cpu_enter_step` (`cpu_def.rs:426`, at `:472`) makes `wlock_cpu_if_running` (`src/kernel/release_and_finish_syscall.rs:37`) return CpuIdle (syscalls, page fault, timer schedule); the two remote `wlock_cpu` callers (`syscall_kill_process_victim.rs:386`, `syscall_kill_container_cpus.rs:661`) prove the cpu unmarked | Meets the rule since c6d56db24: the mark is the commit of one section and the clear the first release of a later one, so a recorded state shows the cpu marked, and every own-cpu entry refused on the mark lies between that state and the clear. |
 | Page-table entries, all levels, cpu and IOMMU tables | `page_map_set_published` (`src/pagetable_seq/pagemap_util_t.rs:106`) and `page_map_set_published_in_map` (`:132`), `l2_entry_set_published_locked` (`src/pagetable_concurrent/l2_page_map.rs:112`) and `_unlocked` (`:156`), `iommu_page_map_set_published` (`src/iommu_table/page_map.rs:81`) and `_in_map` (`:119`): each ends Acquire | the same functions: each ends Acquire | the hardware walkers (the fill events of §5); a translation or a fault reaches U, a fault through the page-fault IPC | Meets the rule in both directions (readers act on presence and on absence). |
-| Hardware cr3/pcid word of each cpu (`CPU_HW_CR3_PCID_CELLS`), not in U | `TrustedAtomicUsize::store` (`src/cpu/cpu_hw_cr3_pcid_cells_t.rs:72`, requires Release `:76`): entering a user PCID in `switch_to_thread` (`cpu_def.rs:916`) | the same `store`, entering the default PCID: `block_current` (`cpu_def.rs:693`), and the running-to-idle primitive (`src/cpu/atomic_pcid_cr3.rs:123`) from its own trusted body, in its caller's Acquire phase | `TrustedAtomicUsize::load` (`cpu_hw_cr3_pcid_cells_t.rs:46`, ends Acquire `:50`, `:55`) by a flusher that holds the `(cpu, pcid)` needflush entry; the load decides whether a remote flush is sent, and the TLB is in U | Rests on an assumption (TCB comments of `load` and `store`): a store that enters a non-default PCID runs inside that `(cpu, pcid)` needflush entry's critical section, so the entry lock orders it against the flusher's load; a store that leaves a PCID enters only the default PCID, for which no flusher loads, needs no particular phase, and can at worst make a flusher send one extra flush, which the flush contract allows. |
+| Hardware cr3/pcid word of each cpu (`CPU_HW_CR3_PCID_CELLS`), not in U | `TrustedAtomicUsize::store` (`src/cpu/cpu_hw_cr3_pcid_cells_t.rs:72`, requires Release `:76`): entering a user PCID in `switch_to_thread` (`cpu_def.rs:916`) | the same `store`, entering the default PCID: `block_current` (`cpu_def.rs:693`), and the running-to-idle primitive (`src/cpu/atomic_pcid_cr3.rs:123`) from its own trusted body, in its caller's Acquire phase | `TrustedAtomicUsize::load` (`cpu_hw_cr3_pcid_cells_t.rs:46`, ends Acquire `:50`, `:55`) by a flusher that holds the `(cpu, pcid)` needflush entry; the load decides whether a remote flush is sent, and the TLB is in U | A store that enters a non-default PCID runs inside that `(cpu, pcid)` needflush entry's critical section, so the entry lock orders it against the flusher's load: a proof obligation of the verified `AtomicPcidCr3::store` (`src/cpu/atomic_pcid_cr3.rs:130`, entry held in Write mode `:137`), the only verified caller of `TrustedAtomicUsize::store`, whose own contract does not state it. The rest is an assumption (TCB comments of `load` and `store`): a store that leaves a PCID enters only the default PCID, for which no flusher loads, needs no particular phase: a flusher that loads the old word sends one extra flush, and one that loads the new word skips a flush the target no longer needs and leaves the mark (`src/cpu/atomic_pcid_cr3.rs:76-79`); both are benign provided no new acquisition sits between the store and the first release (`src/cpu/cpu_def.rs:688-695`, `:768-772`), which the flush contract allows. |
 | Remote-flush and running-to-idle request slots (`FLUSH_REQUESTS`, `RUNNING_TO_IDLE_REQUESTS`, `boot/kernel/src/platform.rs:57`, `:64`), not in U | the sender, inside `flush_remote_pcid` / `flush_remote_va_range` (`src/cpu/cpu_tlb_def/cpu_tlb_flush.rs`, require Release `:31`, `:104`) and `ipi_remote_running_to_idle_raw` (`atomic_pcid_cr3.rs:82`, requires Acquire `:99`) | the target: its NMI handler for a flush, `acknowledge_running_to_idle` (`platform.rs:237`) for the IPI | the sender spins until the target clears its slot; the effects the contracts state fall in the sender's section | Rests on an assumption: the target serves every flush request in its NMI handler and takes and acknowledges the running-to-idle IPI, so the wait ends; the wait is outside the lock order (`deadlockfree/src/lib.rs` items (c) and (d) on `proofs`; Methodology.md, "Open items"). |
 | Pending vectors of a cpu (its local APIC's IRR and the IPIs owed to it or on their way; `CpuInterruptState.pending`), not in U | the sender's ICR write inside `ipi_wake` (`src/cpu/cpu_ipi.rs:18`, requires Release `:24`) and `ipi_wake_for_work` (`:44`, requires Release `:47`); the cpu's own timer (event `kernel_k_timer_raised`) | the cpu's own delivery (event `kernel_k_interrupt_delivered`) | the target processor: a delivery acts on presence; `sti; hlt` may halt with a vector still on its way (`kernel_k_sti_hlt_executed`), so no model transition acts on absence; what depends on the word is whether the cpu halts, which reaches no return value and no U state, only the two halting invariants (§6.2) | Meets the rule: both sends require Release, so the ICR write follows the sender's serialization point and every delivery comes after the sender's step; the timer and the delivery are events of the target. |
-| IOMMU context entries (hardware) | `IommuRootTable::publish_context_entry` (`src/iommu/root_table.rs:324`, ordered volatile stores `:336-338`): no phase clause; reached under the held root-table write lock via `attach` (`:524`) from `iommu_root_table_attach` (`src/kernel/iommu_tlb_management/iommu_subsystem_mutation.rs:267`) and `iommu_root_table_migrate_did` (`:208`) | `IommuRootTable::clear_context_entry` (`:346`, stores `:358-360`): no phase clause; reached via `detach` (`:497`) from `iommu_root_table_detach_owned` (`iommu_subsystem_mutation.rs:103`), `iommu_root_table_migrate_did` (`:206`) and `iommu_root_table_detach_array` (`:330` → `detach_array`, `root_table.rs:620`) | the remapping hardware: the context-cache fill (`kernel_k_iommu_context_cache_filled`, U step the identity, `kernel_env_step_spec.rs:486`) and DMA translation (`kernel_k_dma_issued`/`_completed`, U unchanged, `kernel_step_wrappers/env_steps.rs:191`,`:227`); device state and DMA effects are not in U. The IOTLB fill also reads the entry's DID, but its U gate (`iommu_tlb_subset_of_cacheable_u`, `kernel_env_step_spec.rs:190`) reads the U projection, which changes only at locked step boundaries | Rests on an assumption: the entry's only lock-free readers are the remapping hardware, and no U-visible state depends on the store's commit-point order — the context-cache fill and DMA are U-identity, and the IOTLB fill's U gate reads the locked-boundary U projection while its K-level cacheability (`iommu_tlb_subset_of_cacheable`, `kernel_env_step_spec.rs:32`) is a proved invariant kept by the invalidation discipline: every clear/migration invalidates the DID under the root-table lock, and `iommu_root_table_migrate_did`'s final invalidate (`iommu_subsystem_mutation.rs:213`) drops whatever hardware cached mid-section. All callers hold the root-table write lock; `syscall_pci_attach_dma` (`syscall_pci_attach_dma.rs:137`) and the kill/exit reclaim (`syscall_kill_process_reclaim.rs:440`, `syscall_thread_exit_reclaim_unown.rs:164`) acquire nothing after the store and release nothing before the clear; the IPC handoff (`syscall_ipc_pci_helpers.rs:516`) sets and clears in one section (`migrate_did`) and then write-locks the peer scheduler shard (`:666`), which reads no context entry — harmless under the assumption. |
+| IOMMU context entries (hardware) | `IommuRootTable::publish_context_entry` (`src/iommu/root_table.rs:324`, ordered volatile stores `:336-338`): no phase clause of its own; reached under the held root-table write lock via `attach` (`:524`, no phase clause) from `iommu_root_table_attach` (`src/kernel/iommu_tlb_management/iommu_subsystem_mutation.rs:221`), which ends Acquire (`:243`, `:247`), and from `iommu_root_table_migrate_did` (`:208`), which has no phase clause | `IommuRootTable::clear_context_entry` (`:346`, stores `:358-360`): no phase clause; reached via `detach` (`:497`) from `iommu_root_table_detach_owned` (`iommu_subsystem_mutation.rs:103`), `iommu_root_table_migrate_did` (`:206`) and `iommu_root_table_detach_array` (`:290` → `detach_array`, `root_table.rs:620`) | the remapping hardware: the context-cache fill (`kernel_k_iommu_context_cache_filled`, U step the identity, `kernel_env_step_spec.rs:485`) and DMA translation (`kernel_k_dma_issued`/`_completed`, U unchanged, `kernel_step_wrappers/env_steps.rs:191`,`:227`); device state and DMA effects are not in U. The IOTLB fill also reads the entry's DID, but its U gate (`iommu_tlb_subset_of_cacheable_u`, `kernel_env_step_spec.rs:189`) reads the U projection, which changes only at locked step boundaries | Rests on an assumption: the entry's only lock-free readers are the remapping hardware, and no U-visible state depends on the store's commit-point order — the context-cache fill and DMA are U-identity, and the IOTLB fill's U gate reads the locked-boundary U projection while its K-level cacheability (`iommu_tlb_subset_of_cacheable`, `kernel_env_step_spec.rs:31`) is the fill event's gate and a trusted postcondition of the invalidation primitives (`invalidate_domain`, `invalidate_iotlb_domain`, `src/iommu/iotlb.rs:82`, `:115`; the invariant conjunct is `iommu_tlb_wf`, `src/kernel/iommu_tlb_management/iotlb_wf_spec.rs:19`), kept by the invalidation discipline: every clear/migration invalidates the DID under the root-table lock, and `iommu_root_table_migrate_did`'s final invalidate (`iommu_subsystem_mutation.rs:213`) drops whatever hardware cached mid-section. All callers hold the root-table write lock; `syscall_pci_attach_dma` (`syscall_pci_attach_dma.rs:137`, whose attach ends Acquire by contract) and the kill/exit reclaim (`syscall_kill_process_reclaim.rs:440`, `syscall_thread_exit_reclaim_unown.rs:164`) acquire nothing after the store and release nothing before the clear; the IPC handoff (`syscall_ipc_pci_helpers.rs:516`) sets and clears in one section (`migrate_did`) and then write-locks the peer scheduler shard (`:666`); harmless under the assumption because the early clear only withdraws hardware capability (DMA and fill are may-events, not must-events), the republished entries keep their root (`process_iommu_root_table_wf` names the owner table's cr3, `src/kernel/memory_management/iommu_root_table_spec.rs:28`) and change only the DID label, and any mid-section refill for the new DID is covered by the post-step fill event (`did_bdf` carries `new_did` at the boundary). The invalidate primitives' cacheability postcondition is stronger than hardware guarantees mid-migration (the domain may refill while other functions still carry the old DID); no current proof relies on the mid-section emptiness, and the contract hardening is tracked for the next round. |
 
 Checked and not listed: the own cpu's `state` and current objects, offline request flags, needflush flags, PCID
 counters and allocator, quotas, caches, pools and scheduler shards are read only under their locks; reader slots, write

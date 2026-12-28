@@ -45,6 +45,7 @@ pub fn wunlock_flag(pptr: &PPtr<CpuOfflineFlags>, Tracked(perm): Tracked<&mut Po
         old(perm).value().flags.inv(),
         0 <= cpu_id < NUM_CPUS,
         old(perm).value().flags.spec_index(cpu_id).view().wlocked_by(old(lctx)),
+        old(perm).value().flags.spec_index(cpu_id).view().inv(),
         old(perm).value().flags.spec_index(cpu_id).view().being_killed() == false,
         lock_perm.view().state() is WriteLock,
         lock_perm.view().thread_id() == old(lctx).thread_id(),

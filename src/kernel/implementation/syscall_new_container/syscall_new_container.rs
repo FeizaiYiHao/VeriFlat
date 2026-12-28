@@ -293,7 +293,7 @@ fn new_container_lock_cpu_and_container(
             &&& e.source_range == spec_va_range_4k(va, range)
             &&& e.source_range.wf()
             &&& new_container_first_section_passed(*old(krnl), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, e.parent_ctn_ptr, e.parent_prc_ptr, e.current_thrd_ptr)
-            &&& new_container_second_section_start(*final(krnl), *final(lctx), cpu_id, e.parent_ctn_ptr, e.parent_prc_ptr, e.current_thrd_ptr, e.cpu_lock_perm@, e.ctn_lock_perm@)
+            &&& new_container_second_section_start(*final(krnl), *final(lctx), cpu_id, e.parent_ctn_ptr, e.parent_prc_ptr, e.current_thrd_ptr, e.cpu_lock_perm.view(), e.ctn_lock_perm.view())
         }),
 {
     hide(Set::is_empty);
@@ -412,7 +412,7 @@ fn new_container_lock_owners(
         edp_idx is Some ==> edp_idx_valid(edp_idx->Some_0),
         old(steps).snapshot_k() == *old(krnl),
         new_container_first_section_passed(pre, cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, first.parent_ctn_ptr, first.parent_prc_ptr, first.current_thrd_ptr),
-        new_container_second_section_start(*old(krnl), *old(lctx), cpu_id, first.parent_ctn_ptr, first.parent_prc_ptr, first.current_thrd_ptr, first.cpu_lock_perm@, first.ctn_lock_perm@),
+        new_container_second_section_start(*old(krnl), *old(lctx), cpu_id, first.parent_ctn_ptr, first.parent_prc_ptr, first.current_thrd_ptr, first.cpu_lock_perm.view(), first.ctn_lock_perm.view()),
         first.source_range == spec_va_range_4k(va, range),
         first.source_range.wf(),
     ensures
@@ -572,7 +572,7 @@ fn new_container_lock_entry(
         edp_idx is Some ==> edp_idx_valid(edp_idx->Some_0),
         old(steps).snapshot_k() == *old(krnl),
         new_container_first_section_passed(pre, cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, first.parent_ctn_ptr, first.parent_prc_ptr, first.current_thrd_ptr),
-        new_container_second_section_start(*old(krnl), *old(lctx), cpu_id, first.parent_ctn_ptr, first.parent_prc_ptr, first.current_thrd_ptr, first.cpu_lock_perm@, first.ctn_lock_perm@),
+        new_container_second_section_start(*old(krnl), *old(lctx), cpu_id, first.parent_ctn_ptr, first.parent_prc_ptr, first.current_thrd_ptr, first.cpu_lock_perm.view(), first.ctn_lock_perm.view()),
         first.source_range == spec_va_range_4k(va, range),
         first.source_range.wf(),
     ensures
