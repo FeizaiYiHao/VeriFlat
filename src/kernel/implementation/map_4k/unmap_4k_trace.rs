@@ -109,7 +109,7 @@ pub proof fn unmap_4k_flush_step_pre_from_k(
 /// stale-CPU record (and, while write-held, its lock owner and mappings), the caller's thread, process, and container
 /// `ctn_ptr` project in `snap_u`, which `krnl` extends by a TLB update and a read hold on the cpu set of that container, as
 /// each TLB-flush step of the range requires; a process or container that `held` write-locks keeps its lock.
-pub proof fn current_process_tlb_flush_step_pre_from_k(
+pub proof fn current_process_tlb_flush_step_pre_from_u(
     krnl: &KernelK, entry: &KernelK, lctx: &LocalContext, held: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, pagetable: RwLockPageTableRoot, snap_u: KernelU,
     ctn_ptr: RwLockContainerPtr,
 )
@@ -192,7 +192,7 @@ pub proof fn current_process_tlb_flush_step_pre_from_k(
 /// A step from the projection of `snap`, which no cpu write-holds the cpu set of the container `ctn_ptr` in, that takes or keeps
 /// this cpu's read hold on that cpu set of the thread that `entry` projects at `thrd_ptr`, and clears at most the TLB of `pcid`,
 /// the PCID of that thread's process, is a TLB-flush step.
-pub proof fn current_process_tlb_flush_step_from_k(entry: &KernelK, snap: &KernelK, old_u: KernelU, new_u: KernelU, local_cpu: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pcid: Pcid)
+pub proof fn current_process_tlb_flush_step_from_u(entry: &KernelK, snap: &KernelK, old_u: KernelU, new_u: KernelU, local_cpu: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pcid: Pcid)
     requires
         entry.thrd_mp.dom().contains(thrd_ptr),
         entry.prc_mp.dom().contains(entry.thrd_mp.spec_index(thrd_ptr).view().owning_prc),
@@ -218,7 +218,7 @@ pub proof fn current_process_tlb_flush_step_from_k(entry: &KernelK, snap: &Kerne
 /// A step from the projection of `snap`, which no cpu write-holds the cpu set of the container `ctn_ptr` in, that takes or keeps
 /// this cpu's read hold on that cpu set of the thread that `entry` projects at `thrd_ptr`, and flushes on cpu `cpu_id` the `len`
 /// pages from `start_va`, 4K or 2M apart by `stride_2m`, under the PCID `pcid` of that thread's process, is a per-address TLB-flush step.
-pub proof fn current_process_tlb_va_flush_step_from_k(
+pub proof fn current_process_tlb_va_flush_step_from_u(
     entry: &KernelK, snap: &KernelK, old_u: KernelU, new_u: KernelU, local_cpu: CpuId, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pcid: Pcid, start_va: VAddr, len: usize,
     stride_2m: bool,
 )

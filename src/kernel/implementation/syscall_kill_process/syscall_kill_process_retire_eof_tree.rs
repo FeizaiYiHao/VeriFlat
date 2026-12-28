@@ -107,7 +107,7 @@ proof fn kill_retire_eof_target_descendant_uppers(pre: KernelK, root_process: Rw
 
 /// The process after `target` on the upper-tree path of a process below `target` is in the tree at its path depth, with
 /// that path prefix as its upper tree.
-proof fn kill_retire_eof_target_descendant_successor(pre: KernelK, root_process: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, target: RwLockProcessPtr)
+proof fn kill_retire_eof_target_descendant_implies_successor_in_tree_with_path_prefix(pre: KernelK, root_process: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, target: RwLockProcessPtr)
     requires
         process_tree_fields_wf(pre.prc_mp),
         process_tree_wf(root_process, process_tree_dom, pre.prc_mp),
@@ -149,7 +149,7 @@ proof fn kill_retire_eof_target_descendant_root(pre: KernelK, root_process: RwLo
             },
 {
     kill_retire_eof_target_descendant_uppers(pre, root_process, process_tree_dom, target);
-    kill_retire_eof_target_descendant_successor(pre, root_process, process_tree_dom, target);
+    kill_retire_eof_target_descendant_implies_successor_in_tree_with_path_prefix(pre, root_process, process_tree_dom, target);
     reveal(process_root_wf);
 }
 
@@ -175,7 +175,7 @@ proof fn kill_retire_eof_target_descendant_child(pre: KernelK, root_process: RwL
             },
 {
     kill_retire_eof_target_descendant_uppers(pre, root_process, process_tree_dom, target);
-    kill_retire_eof_target_descendant_successor(pre, root_process, process_tree_dom, target);
+    kill_retire_eof_target_descendant_implies_successor_in_tree_with_path_prefix(pre, root_process, process_tree_dom, target);
     kill_retire_eof_target_descendant_root(pre, root_process, process_tree_dom, target);
     reveal(process_children_parent_wf); reveal(process_root_wf); reveal(process_uppertree_seq_parent_wf);
 }
@@ -194,7 +194,7 @@ proof fn kill_retire_eof_target_no_descendant(pre: KernelK, root_process: RwLock
             process_tree_dom.contains(p_ptr) && p_ptr != target && pre.prc_mp.spec_index(p_ptr).view().uppertree_seq.view().contains(u_ptr) ==> u_ptr != target,
 {
     kill_retire_eof_target_descendant_uppers(pre, root_process, process_tree_dom, target);
-    kill_retire_eof_target_descendant_successor(pre, root_process, process_tree_dom, target);
+    kill_retire_eof_target_descendant_implies_successor_in_tree_with_path_prefix(pre, root_process, process_tree_dom, target);
     kill_retire_eof_target_descendant_root(pre, root_process, process_tree_dom, target);
     kill_retire_eof_target_descendant_child(pre, root_process, process_tree_dom, target);
 }

@@ -175,7 +175,7 @@ pub(super) fn thread_exit_destroy(
             &&& final(krnl).prc_mp.spec_index(prc_ptr).locking_thread() is None
         },
         root ==> {
-            let e = exited@;
+            let e = exited.view();
             let release = final(steps).view().last();
             &&& e.inv()
             &&& kernel_thread_exit_fields(&start, &e, cpu_id, thrd_ptr, old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush, true)
