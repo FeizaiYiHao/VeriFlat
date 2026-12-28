@@ -35,24 +35,14 @@
     ]
   },
   "hooks": {
-    "PreToolUse": [
+    "SessionStart": [
       {
-        "matcher": "Write|Edit",
+        "matcher": "startup|resume|clear|compact",
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/style-remind.sh"
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Write|Edit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/style-record.sh"
+            "command": "/usr/bin/python3 \"$CLAUDE_PROJECT_DIR\"/.codex/hooks/style_gate.py session-start",
+            "timeout": 10
           }
         ]
       }
@@ -62,7 +52,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/style-gate.sh"
+            "command": "/usr/bin/python3 \"$CLAUDE_PROJECT_DIR\"/.codex/hooks/style_gate.py stop",
+            "timeout": 15
           }
         ]
       }

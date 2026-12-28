@@ -39,21 +39,43 @@ they must point to these canonical sources instead of redefining their rules.
   checked it itself against the code, the diffs, and the run records: results,
   numbers, texts put up for approval, and questions for the user alike. The
   main agent does not relay a subagent's report or question unchecked, and it
-  tells the user what it checked and what it did not.
+  tells the user what it checked and what it did not. The independent review
+  panel (see Audited code) is a set of separate top-level agents, possibly on
+  other platforms, which the main agent coordinates; they are not its subagents.
 - Approvals. Where this file asks for the user's approval, the main agent
   gives that approval itself when it has checked the item (the complete text,
   its use sites, and the measurements) and is certain that it is correct and
   conforms to this file. It asks the user only when it is not certain. A
   subagent does not approve its own work. The main agent lists what it
-  approved, with the reason, in its report to the user.
+  approved, with the reason, in its report to the user. Approval is tiered,
+  and these tiers override the general self-approval above. A new framing spec
+  or framing lemma, and a new proof lemma outside the four exempt kinds, are
+  approved by the review panel before introduction (see Audited code); the
+  main agent then decides and does not ask the user. A new invariant, a
+  reusable cross-operation abstraction, or a change of model semantics is
+  first reviewed by the panel and then still put to the user for final
+  approval before introduction. Push, persistent orchestration, additions to
+  the spinoff_prover list, a persistent wall-time regression, and a termination
+  model question always go to the user.
 - Audited code. Audited code is what a person must read to trust the system,
   as the paper counts it: all spec code reachable from the system call
   specifications and from the global invariants, and the contracts and bodies
   of the trusted functions (trusted contracts, trusted code, the machine
   model); the statements and hypotheses of the top-level theorems count too.
-  Every change to audited code is reviewed independently before the main agent
-  decides on it: a subagent on the Fable model that did not write the change
-  reads it against the code, reports what is wrong, and proposes concrete
+  Changes to audited code are reviewed independently before the main agent
+  decides on them. The panel runs in two modes: pre-introduction approval of a
+  new framing spec or framing lemma or a new non-exempt proof lemma (and
+  pre-review, still followed by user approval, of a new invariant, reusable
+  abstraction, or model-semantics change), and a batch, integration, or handoff
+  review of the accumulated audited-code changes. The review panel is two
+  independent top-level agents, not subagents of the main agent: one on the
+  strongest available model and one on the second-strongest, preferably from
+  two different companies. Neither reviewer may be the author of the change;
+  if the author would occupy a seat, fill that seat with a same-tier model from
+  another company. The main agent dispatches the panel across platforms, hands
+  each reviewer the change and its code context, and checks both reports itself
+  against the code before anything reaches the user. Each reviewer reads the
+  change against the code, reports what is wrong, and proposes concrete
   modifications. The main agent then decides under the Approvals rule, and
   records in its report which proposals it took and which it declined, with
   the reason.
@@ -75,7 +97,13 @@ they must point to these canonical sources instead of redefining their rules.
   at the model's default reasoning effort and raise it as needed. This policy
   applies only to Codex.
 - Claude model policy. Claude subagents use Opus 5.5 unless the user requests
-  otherwise; the independent reviewer of a change to audited code uses Fable.
+  otherwise.
+- Review model policy. The two audited-code review seats use the strongest and
+  the second-strongest models available, preferably from two different
+  companies, mapped to whatever each platform can actually run. The author's
+  model never fills a review seat; a seat the author would occupy is filled by
+  a same-tier model from another company. This policy selects reviewers only,
+  not the running main agent.
 - On both platforms, actual model availability, the user's selection, and
   runtime limits take precedence: never silently substitute an unavailable
   model or claim one was used. Neither policy selects or switches the model of
@@ -209,8 +237,9 @@ they must point to these canonical sources instead of redefining their rules.
   self-reveal batch fails, reaches rlimit, or shows abnormal SMT time, bisect
   immediately and resume one-leaf trigger/recommendation diagnosis; do not add
   dependency reveals to make a mixed batch pass.
-- Before introducing a new framing spec or framing lemma, obtain explicit user
-  approval for that specific abstraction. Show its proposed name, complete
+- Before introducing a new framing spec or framing lemma, obtain review-panel
+  approval for that specific abstraction (the panel pre-approves; the user is
+  not asked). Show its proposed name, complete
   definition or lemma statement, objects and fields preserved, intended use
   sites, and why direct proof or existing relations are insufficient. Reuse,
   performance, and ordinary proof isolation do not waive approval. Names must
@@ -249,7 +278,8 @@ they must point to these canonical sources instead of redefining their rules.
   Non-EOF framing names state what is preserved (`held_*_unchanged`,
   `kernel_*_nonlock_fields_unchanged`); rename names that do not
   (`*_framed_fields_equal`, `*_kernel_state_framing`).
-- Every new proof lemma requires explicit user approval except these four kinds:
+- Every new proof lemma requires review-panel approval before introduction
+  (the panel pre-approves; the user is not asked) except these four kinds:
   an EOF/EOL closure function; a `*_wf_at` point lemma, which may instantiate
   several predicates at one index; a fold-related lemma; and a K-to-U lemma in
   one of two layers, either a generic K-to-U fact in the step-wrapper layer
@@ -264,9 +294,11 @@ they must point to these canonical sources instead of redefining their rules.
   operation's own step, step_pre, trace, and result specs and otherwise
   composes wrapper conclusions. Any other proof function needs approval,
   including one placed in the wrapper layer and one with an empty body. List
-  every added lemma in the report. New framing specs or framing lemmas,
-  reusable cross-operation abstractions, new invariants, and any change of
-  model semantics always require approval. Every new lemma name states what
+  every added lemma in the report. New framing specs or framing lemmas are
+  approved by the panel before introduction. Reusable cross-operation
+  abstractions, new invariants, and any change of model semantics are first
+  reviewed by the panel and then require the user's final approval before
+  introduction. Every new lemma name states what
   implies what, `<premise>_implies_<conclusion>` (or
   `<producer>_implies_<fact>` for point/frame facts); names like `lemma_*`,
   `*_helper`, or `*_successor` without the conclusion are not accepted.
