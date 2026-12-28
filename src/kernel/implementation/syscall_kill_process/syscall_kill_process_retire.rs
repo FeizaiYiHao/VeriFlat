@@ -420,7 +420,7 @@ pub(crate) fn kill_retire_end_step(
         old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.view().view() as int == base.allc_4k_mp.spec_index(allc_ptr).quota.view().view() as int
             + if base.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr { 0 } else { kill_retire_pages(base, target).len() },
         old(krnl).pt_mp.dom() == base.pt_mp.dom().remove(base.prc_mp.spec_index(target).view().pt_ptr),
-        forall|t: RwLockPageTableRoot| #![trigger old(krnl).pt_mp.spec_index(t)]
+        forall|t: RwLockPageTableRoot| #![trigger old(krnl).pt_mp.spec_index(t)] #![trigger old(krnl).pt_lower.view().spec_index(t)]
             old(krnl).pt_mp.dom().contains(t) ==> old(krnl).pt_mp.spec_index(t) == base.pt_mp.spec_index(t) && old(krnl).pt_lower.view().spec_index(t) == base.pt_lower.view().spec_index(t),
         old(krnl).it_mp.dom() == match base.prc_mp.spec_index(target).view().it_ptr { Some(it) => base.it_mp.dom().remove(it), None => base.it_mp.dom() },
         forall|t: RwLockPageTableRoot| #![trigger old(krnl).it_mp.spec_index(t)] old(krnl).it_mp.dom().contains(t) ==> old(krnl).it_mp.spec_index(t) == base.it_mp.spec_index(t),
@@ -648,7 +648,7 @@ pub(crate) fn kill_retire_commit(
         final(krnl).allc_4k_mp.spec_index(allc_ptr).quota.view().view() as int == base.allc_4k_mp.spec_index(allc_ptr).quota.view().view() as int
             + if base.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr { 0 } else { kill_retire_pages(base, target).len() },
         final(krnl).pt_mp.dom() == base.pt_mp.dom().remove(pagetable),
-        forall|t: RwLockPageTableRoot| #![trigger final(krnl).pt_mp.spec_index(t)]
+        forall|t: RwLockPageTableRoot| #![trigger final(krnl).pt_mp.spec_index(t)] #![trigger final(krnl).pt_lower.view().spec_index(t)]
             final(krnl).pt_mp.dom().contains(t) ==> final(krnl).pt_mp.spec_index(t) == base.pt_mp.spec_index(t) && final(krnl).pt_lower.view().spec_index(t) == base.pt_lower.view().spec_index(t),
         final(krnl).it_mp.dom() == match iommu_table { Some(it) => base.it_mp.dom().remove(it), None => base.it_mp.dom() },
         forall|t: RwLockPageTableRoot| #![trigger final(krnl).it_mp.spec_index(t)] final(krnl).it_mp.dom().contains(t) ==> final(krnl).it_mp.spec_index(t) == base.it_mp.spec_index(t),
@@ -864,7 +864,7 @@ fn kill_retire_commit_mutation(
         final(krnl).allc_4k_mp.spec_index(allc_ptr).quota.view().view() as int == old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.view().view() as int
             + if old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr { 0 } else { pages.view().len() },
         final(krnl).pt_mp.dom() == old(krnl).pt_mp.dom().remove(pagetable),
-        forall|t: RwLockPageTableRoot| #![trigger final(krnl).pt_mp.spec_index(t)]
+        forall|t: RwLockPageTableRoot| #![trigger final(krnl).pt_mp.spec_index(t)] #![trigger final(krnl).pt_lower.view().spec_index(t)]
             final(krnl).pt_mp.dom().contains(t) ==> final(krnl).pt_mp.spec_index(t) == old(krnl).pt_mp.spec_index(t) && final(krnl).pt_lower.view().spec_index(t) == old(krnl).pt_lower.view().spec_index(t),
         final(krnl).it_mp.dom() == match iommu_table { Some(it) => old(krnl).it_mp.dom().remove(it), None => old(krnl).it_mp.dom() },
         forall|t: RwLockPageTableRoot| #![trigger final(krnl).it_mp.spec_index(t)] final(krnl).it_mp.dom().contains(t) ==> final(krnl).it_mp.spec_index(t) == old(krnl).it_mp.spec_index(t),
