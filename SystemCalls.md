@@ -2402,9 +2402,9 @@ U projection changes:
   above 47 that `spec_v2l4index` masks off.
 
 PCI ownership redesign (phase 2, 2026-11-19; supersedes the reverse set,
-`owner_slots`, `set_owner`, `first_attached_owned`, and the reassign/detach-all
-scans described below; a re-anchoring transfer now picks the next anchor with
-`IommuRootTable::first_attached_in_did` over the sender's array):
+`owner_slots`, and `set_owner` described below; a transfer of a table's
+`did_bdf` picks the next one with `IommuRootTable::first_attached_in_did` over
+the sender's array):
 `IommuRootTable` keeps a real `owned: Array<bool, PCI_BDF_COUNT>` and a ghost
 `owners: Seq<Option<RwLockProcessPtr>>` (`owned[i] == owners[i] is Some`;
 16 metadata pages, static size 1,118,208 bytes); `new_disabled` leaves every
@@ -2479,20 +2479,25 @@ carries any valid DID in its upper word (`IommuRootTable::iommu_dids`,
 `spec_index_iommu_did`, exec `iommu_did`; `attach` takes the DID).
 `process_iommu_root_table_wf`: every present entry carries its owner
 table's root and `Some` DID, so all attached functions of a table share its
-DID and a table without one has no attached function; a table DID `d` is
-anchored at `pci_bdf_of_did(d)`, which the table's process owns, is attached
-to the table, and carries `d`, so distinct tables never share a DID. First
-attach adopts the attaching function's candidate DID (§4d). Detaching a
-non-anchor function in an IPC transfer invalidates the DID; detaching the
-anchor re-anchors deterministically at the lexicographically smallest
-remaining attached B/D/F of the same owner and DID
-(`IommuRootTable::first_attached_owned`), migrating every such entry to its
-candidate DID (`iommu_root_table_migrate_did`), or drops the DID when none
-remains (U: `pci_handoff_new_table_did_valid`, §11). Thread exit
-(`iommu_root_table_detach_all`) and kill (`iommu_root_table_reassign_detach_all`,
-or `iommu_root_table_reassign_owned` for a table-less owner) clear every
-entry the owner owns (`detach_owned_contexts`), invalidate the table's DID
-once, and drop it (§17, §18). Every DID change (`iommu_table_map_set_did`)
+DID and a table without one has no attached function; a table DID `d` names
+the function `did_bdf = pci_bdf_of_did(d)`, which the table's process owns, is
+attached to the table, and carries `d`, so distinct tables never share a DID.
+First attach adopts the attaching function's candidate DID (§4d). An IPC
+transfer detaches through `iommu_root_table_detach_owned`: detaching a
+function other than `did_bdf` invalidates the DID; detaching `did_bdf` picks as
+the new `did_bdf` the lexicographically smallest remaining attached B/D/F of
+the sender's array in the same DID (`IommuRootTable::first_attached_in_did`),
+migrating every such entry to its candidate DID
+(`iommu_root_table_migrate_did`), or drops the DID when none remains (U:
+`pci_handoff_new_table_did_valid`, §11). During the migration each function's
+entry is cleared, invalidated, and republished under the new DID in turn;
+while an entry is cleared that function's DMA may fault, so a driver should
+quiesce its device before the handoff. Thread exit and kill both call
+`iommu_root_table_detach_array`, which clears the entry of every function in
+the owner's array (`IommuRootTable::detach_array`), invalidates the table's
+DID once, and drops it (§17, §18); an owner without an IOMMU table has no
+attached function and only releases its array (`release_pci_functions`).
+Every DID change (`iommu_table_map_set_did`)
 happens in one of these `iommu_subsystem_mutation.rs` helpers, with the
 root-table lock and the table's write lock held. `ProcessRO.it_ptr`
 (K-only) mirrors `Process::it_ptr` (`process_iommu_table_match`), so
@@ -2501,7 +2506,7 @@ IPC locks the sender's table without the sender process.
 by B/D/F; `IommuTLB::inv` requires valid B/D/F keys and valid DIDs.
 `iommu_tlb_wf_spec`: a cached entry equals the current present root and DID;
 a present entry's domain is its owner table's DID domain; a candidate DID
-whose anchor does not carry it is inactive and its domain is empty. Trusted
+whose `did_bdf` does not carry it is inactive and its domain is empty. Trusted
 (external_body): `invalidate_domain(did)` (root-table lock held) now drops
 every cached B/D/F tagged `did`, then empties domain `did`; the new
 `invalidate_iotlb_domain(did)` (an IOMMU-table lock held; FFI
