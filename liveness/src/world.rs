@@ -318,10 +318,20 @@ proof fn tlbs_only_changed_implies_table_invariants_kept(u: KernelU, u2: KernelU
     requires world_base_inv(u), tlbs_only_changed(u, u2),
     ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), new_process_locks_held(u2), new_container_locks_held(u2),
 {
+    tlbs_only_changed_implies_table_locks_held_kept(u, u2);
+    tlbs_only_changed_implies_table_ops_kept(u, u2);
+    tlbs_only_changed_implies_sharers_kept(u, u2);
+    tlbs_only_changed_implies_fill_quotas_kept(u, u2);
+}
+
+/// A step that changes only the TLBs keeps the lock holders of every present pagetable.
+proof fn tlbs_only_changed_implies_table_locks_held_kept(u: KernelU, u2: KernelU)
+    requires pagetable_locks_consistent(u), tlbs_only_changed(u, u2),
+    ensures forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] table_present(u2, p) ==> table_locks_held_by_ops_at(u2, p),
+{
     assert(u2.cpu_arr == u.cpu_arr && u2.thrd_mp == u.thrd_mp && u2.prc_mp == u.prc_mp);
     assert(u2.ctn_mp == u.ctn_mp && u2.edp_mp == u.edp_mp);
     assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] table_present(u2, p) implies table_locks_held_by_ops_at(u2, p) by {
-        assert(pagetable_locks_consistent(u));
         assert(u.prc_mp.dom().contains(p) && u.prc_mp[p].pt is Some);
         assert(table_present(u, p));
         assert(table_locks_held_by_ops_at(u, p));
@@ -329,6 +339,15 @@ proof fn tlbs_only_changed_implies_table_invariants_kept(u: KernelU, u2: KernelU
             assert(table_windows(u, p).dom().contains(w) && window_held_by_op(u, p, w));
         };
     };
+}
+
+/// A step that changes only the TLBs keeps what every table op holds, its shape, and its VA progress.
+proof fn tlbs_only_changed_implies_table_ops_kept(u: KernelU, u2: KernelU)
+    requires pagetable_locks_consistent(u), table_ops_vas(u), tlbs_only_changed(u, u2),
+    ensures forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) ==> table_op_holds_locks(u2, c) && table_op_shape(u2, c) && table_op_vas(u2, c),
+{
+    assert(u2.cpu_arr == u.cpu_arr && u2.thrd_mp == u.thrd_mp && u2.prc_mp == u.prc_mp);
+    assert(u2.ctn_mp == u.ctn_mp && u2.edp_mp == u.edp_mp);
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) implies table_op_holds_locks(u2, c) && table_op_shape(u2, c) && table_op_vas(u2, c) by {
         assert(table_op(u, c));
         assert(table_op_holds_locks(u, c) && table_op_shape(u, c) && table_op_vas(u, c));
@@ -338,13 +357,33 @@ proof fn tlbs_only_changed_implies_table_invariants_kept(u: KernelU, u2: KernelU
         assert(table_op_holds_locks(u2, c));
         assert(table_op_shape(u2, c));
     };
-    assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) && table_filling(u2, c) implies fill_quota_at(u2, c) by { assert(table_op(u, c)); };
+}
+
+/// A step that changes only the TLBs keeps what every sharer holds and its VA progress.
+proof fn tlbs_only_changed_implies_sharers_kept(u: KernelU, u2: KernelU)
+    requires pagetable_locks_consistent(u), table_ops_vas(u), new_process_locks_held(u), new_container_locks_held(u), tlbs_only_changed(u, u2),
+    ensures
+        forall|c: CpuId| #![trigger table_sharer(u2, c)] table_sharer(u2, c)
+            ==> sharer_holds_tables(u2, c) && sharer_vas(u2, c) && new_process_holds(u2, c) && new_container_holds(u2, c),
+{
+    assert(u2.cpu_arr == u.cpu_arr && u2.thrd_mp == u.thrd_mp && u2.prc_mp == u.prc_mp);
+    assert(u2.ctn_mp == u.ctn_mp && u2.edp_mp == u.edp_mp);
     assert forall|c: CpuId| #![trigger table_sharer(u2, c)] table_sharer(u2, c) implies sharer_holds_tables(u2, c) && sharer_vas(u2, c) && new_process_holds(u2, c)
         && new_container_holds(u2, c) by {
         assert(table_sharer(u, c));
         assert(sharer_holds_tables(u, c) && sharer_vas(u, c) && new_process_holds(u, c) && new_container_holds(u, c));
         assert(op_holds_range_windows(u2, c));
     };
+}
+
+/// A step that changes only the TLBs keeps the fill quotas of `mmap_4k` and `mmap_2m`.
+proof fn tlbs_only_changed_implies_fill_quotas_kept(u: KernelU, u2: KernelU)
+    requires fill_quota(u), fill_quota_2m(u), tlbs_only_changed(u, u2),
+    ensures fill_quota(u2), fill_quota_2m(u2),
+{
+    assert(u2.cpu_arr == u.cpu_arr && u2.thrd_mp == u.thrd_mp && u2.prc_mp == u.prc_mp);
+    assert(u2.ctn_mp == u.ctn_mp && u2.edp_mp == u.edp_mp);
+    assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) && table_filling(u2, c) implies fill_quota_at(u2, c) by { assert(table_op(u, c)); };
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) && table_filling(u2, c) implies fill_quota_2m_at(u2, c) by { assert(table_op(u, c)); };
 }
 
