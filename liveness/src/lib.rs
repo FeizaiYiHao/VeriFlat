@@ -279,7 +279,6 @@ pub mod family_share_caller;
 pub mod family_ipc_pages;
 pub mod bounds;
 pub mod world;
-pub mod lock_order;
 pub mod run_queue;
 pub mod run_steps;
 pub mod run_queue_steps;
