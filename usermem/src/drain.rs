@@ -3,7 +3,7 @@
 //! no buffer holding stores of a cpu outside the domain but its own (`remote_cpu_views_within_domain_implies_drains_within_domain`).
 use vstd::prelude::*;
 use crate::*;
-use crate::iotlb_steps::kill_process_waiting_descriptor_step_implies_frame;
+use crate::iotlb_kill_steps::kill_process_waiting_descriptor_step_implies_frame;
 use crate::pcid::*;
 use crate::invariant::*;
 use crate::ni::*;
