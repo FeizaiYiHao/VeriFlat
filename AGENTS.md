@@ -98,10 +98,14 @@ symlinks to the canonical `.agents/skills/`.
   model for routine implementation; and a lighter model only for straightforward,
   bounded auxiliary tasks, never primary kernel proof or model design. Start at
   the model's default reasoning effort and raise it as needed. Per-platform
-  mapping: Codex uses `gpt-6-astra` (hard), `gpt-6.1-sol` (implementation), and
-  `gpt-6-luna` (bounded auxiliary); Claude subagents use Opus 5.5 unless the user
-  requests otherwise; Qoder and Bailian use the best model available (Bailian
-  only its strongest).
+  mapping follows the user's latest routing instruction and actual model
+  availability: Codex CLI currently exposes only `gpt-6-luna` (`gpt-6-astra` and
+  `gpt-6.1-sol` are unavailable); Claude code subagents use Opus 5.6 xhigh and
+  review seats use the user's designated audit panel (currently Fable 5.2 medium
+  + Opus 5.5 xhigh + DeepSeek-V4-Pro), unless the user requests otherwise; Qoder
+  and Bailian use the best model available (Bailian only its strongest). Never
+  hardcode a model name the platform cannot run; the user's selection and runtime
+  limits take precedence.
 - Review model policy. The two audited-code review seats use the strongest and
   the second-strongest models available, preferably from two different
   companies, mapped to whatever each platform can actually run. The author's

@@ -19,7 +19,7 @@ the interrupt state and the halt decisions (§3.6): `CpuLockedArray::wlock_own_c
 boot contract too (§4): every cpu's interrupt flag clear, no cpu halted, no halt decided, and `cpu_present(0)`. The trap
 layer still alone decides to halt, through the trusted `halt_until_interrupt`, and only right after a verified step that
 found no work and decided the halt (§6.2). A changed contract or a new trusted item needs the owner's approval
-([style-and-discipline.md](.codex/skills/veriflat-proof/references/style-and-discipline.md), "Proof discipline").
+([style-and-discipline.md](.agents/skills/veriflat-proof/references/style-and-discipline.md), "Proof discipline").
 
 ## 1. Counts
 
@@ -166,7 +166,7 @@ record its own key, and the callers in `src/kernel/memory_management/subsystem_m
 ### 3.4 Memory retype, permission split and raw writes (40 `external_body`, 1 uninterpreted)
 
 These turn owned page permissions into kernel objects and back. The approved list is in
-[style-and-discipline.md](.codex/skills/veriflat-proof/references/style-and-discipline.md).
+[style-and-discipline.md](.agents/skills/veriflat-proof/references/style-and-discipline.md).
 
 | Item | File | Trusted to |
 |---|---|---|
@@ -879,7 +879,7 @@ state facts of one state between sections; they do not say that a teardown finis
 
 A word that another cpu reads without holding its lock, and acts on in a way that reaches a return value or U-visible
 state, keeps the steps atomic only if each change of it sits at a commit point of its section (rule in
-[lock-model.md](.codex/skills/veriflat-kernel-model/references/lock-model.md), "Lock-free-visible words"; the kill
+[lock-model.md](.agents/skills/veriflat-kernel-model/references/lock-model.md), "Lock-free-visible words"; the kill
 marks, the container owner and the pending vectors are also described in [Methodology.md](Methodology.md), "Words read
 without their lock"). The table lists every such word, and the pending vectors of a cpu, which decide no return value
 but are read by hardware, with the phase clause of the code that changes it; file:line are those of the commit that

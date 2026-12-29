@@ -1,5 +1,5 @@
 {
-    "chat.editing.autoAccept": true,
+    "chat.editing.autoAccept": false,
     "files.autoSave": "afterDelay",
     "files.autoSaveDelay": 1000,
     "task.autoDetect": "on",
