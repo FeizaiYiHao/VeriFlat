@@ -51,7 +51,7 @@ pub open spec fn pci_bdf_of_did(did: VtdDomainId) -> PciBdf {
 }
 
 /// Encoding a valid B/D/F as a flat index and decoding it returns the same B/D/F, and the index is a valid domain ID.
-proof fn pci_bdf_valid_implies_flat_index_round_trip(bus: usize, device: usize, function: usize)
+pub proof fn pci_bdf_valid_implies_flat_index_round_trip(bus: usize, device: usize, function: usize)
     requires pci_bdf_valid(bus, device, function),
     ensures
         pci_bdf_of_did(pci_bdf_flat_index(bus, device, function)) == (bus, device, function),
