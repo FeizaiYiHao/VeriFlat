@@ -378,8 +378,8 @@ impl IommuRootTable {
             pci_bdf_of_did(ret) == (bus, device, function),
     {
         proof {
-            assert(bus * PCI_DEVFN_COUNT + device * PCI_FUNCTION_COUNT + function < PCI_BDF_COUNT
-                && pci_bdf_of_did(pci_bdf_flat_index(bus, device, function)) == (bus, device, function)) by (nonlinear_arith) requires pci_bdf_valid(bus, device, function);
+            assert(PCI_DEVFN_COUNT == 256 && PCI_FUNCTION_COUNT == 8 && PCI_BDF_COUNT == 65536) by (compute);
+            pci_bdf_valid_implies_flat_index_round_trip(bus, device, function);
         }
         bus * PCI_DEVFN_COUNT + device * PCI_FUNCTION_COUNT + function
     }
@@ -393,6 +393,7 @@ impl IommuRootTable {
             pci_bdf_valid(ret.0, ret.1, ret.2),
             pci_bdf_flat_index(ret.0, ret.1, ret.2) == did,
     {
+        proof { assert(PCI_DEVFN_COUNT == 256 && PCI_FUNCTION_COUNT == 8 && VTD_DOMAIN_COUNT == 65536) by (compute); }
         (did / PCI_DEVFN_COUNT, (did % PCI_DEVFN_COUNT) / PCI_FUNCTION_COUNT, did % PCI_FUNCTION_COUNT)
     }
 
