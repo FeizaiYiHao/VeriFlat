@@ -126,6 +126,14 @@ symlinks to the canonical `.agents/skills/`.
   runtime limits take precedence: never silently substitute an unavailable
   model or claim one was used. These policies select subagents and reviewers,
   not the model of the running main agent.
+- Quota. Before dispatching a batch, read the current usage of every account the
+  platform offers and use the account with the lower five-hour use; when they are
+  within five points, the one with the lower seven-day use. An account at 80% of
+  its five-hour window or 90% of a weekly limit gets no new dispatch. When no
+  account has room, wait for the reset or ask the user; never switch to another
+  model or platform silently. Prepaid and metered platforms run only the seats
+  that the user's routing assigns to them. Account names, plans, and prices stay
+  in the dispatch template outside the repository.
 - Coordination. Brief subagents once with complete scope and file paths instead
   of pasted code. Subagents resolve routine issues themselves and report only
   necessary issues and final delivery: changed files, concise results, and
