@@ -56,7 +56,7 @@ proof fn pci_bdf_valid_implies_flat_index_round_trip(bus: usize, device: usize, 
     ensures
         pci_bdf_of_did(pci_bdf_flat_index(bus, device, function)) == (bus, device, function),
         vtd_domain_id_valid(pci_bdf_flat_index(bus, device, function)),
-{ }
+{ assert(PCI_DEVFN_COUNT == 256 && PCI_FUNCTION_COUNT == 8 && VTD_DOMAIN_COUNT == 65536) by (compute); }
 
 /// Lexicographic B/D/F order; on valid B/D/Fs it is the flat slot order of `pci_bdf_flat_index`.
 pub open spec fn pci_bdf_lt(a: PciBdf, b: PciBdf) -> bool { a.0 < b.0 || (a.0 == b.0 && (a.1 < b.1 || (a.1 == b.1 && a.2 < b.2))) }
