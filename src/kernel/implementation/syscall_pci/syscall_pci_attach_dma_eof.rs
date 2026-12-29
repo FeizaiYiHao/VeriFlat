@@ -52,7 +52,7 @@ proof fn pci_attach_dma_eof_process_tables(pre: KernelK, post: KernelK, prc_ptr:
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_iommu_table_wf); };
     assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by {
         reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf);
-        assert(pci_bdf_of_did(pci_bdf_flat_index(bus, device, function)) == (bus, device, function)) by (nonlinear_arith) requires pci_bdf_valid(bus, device, function);
+        assert(pci_bdf_of_did(pci_bdf_flat_index(bus, device, function)) == (bus, device, function)) by { pci_bdf_valid_implies_flat_index_round_trip(bus, device, function); };
     };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
 }
@@ -128,7 +128,7 @@ proof fn pci_attach_dma_eof_structure_cache(pre: KernelK, post: KernelK, prc_ptr
     ensures iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp),
 {
     reveal(pci_attach_dma_eof_transition_framing);
-    assert(pci_bdf_of_did(pci_bdf_flat_index(bus, device, function)) == (bus, device, function)) by (nonlinear_arith) requires pci_bdf_valid(bus, device, function);
+    assert(pci_bdf_of_did(pci_bdf_flat_index(bus, device, function)) == (bus, device, function)) by { pci_bdf_valid_implies_flat_index_round_trip(bus, device, function); };
     assert(iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp)) by { reveal(iommu_structure_cache_wf); pre.irt.view().wf_context_entry_at(bus, device, function); };
 }
 
