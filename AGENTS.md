@@ -49,14 +49,22 @@ symlinks to the canonical `.agents/skills/`.
   its use sites, and the measurements) and is certain that it is correct and
   conforms to this file. It asks the user only when it is not certain. A
   subagent does not approve its own work. The main agent lists what it
-  approved, with the reason, in its report to the user. Approval is tiered,
+  approved, with the reason, in its report to the user. Every commit message
+  records an approval line `Approval: panel=<seat/date or none>, owner=<yes/no/na>`;
+  a commit without a recorded approval is unapproved. Approval is tiered,
   and these tiers override the general self-approval above. A new framing spec
   or framing lemma, and a new proof lemma outside the four exempt kinds, are
   approved by the review panel before introduction (see Audited code); the
   main agent then decides and does not ask the user. A new invariant, a
   reusable cross-operation abstraction, or a change of model semantics is
   first reviewed by the panel and then still put to the user for final
-  approval before introduction. Push, persistent orchestration, additions to
+  approval before introduction. A change to an established trusted or
+  `external_body` contract, a new trusted construction path (`assume_new`, an
+  axiom, or a permission), or a new trusted item always goes to the user
+  personally; the main agent never proxy-approves it (see style-and-discipline.md
+  and TrustedBase.md). Ordinary `requires`/`ensures` edits in the verified layer
+  remain main-agent self-approve, because re-verification guards soundness.
+  Push, persistent orchestration, additions to
   the spinoff_prover list, a persistent wall-time regression, and a termination
   model question always go to the user.
 - Audited code. Audited code is what a person must read to trust the system,
@@ -69,13 +77,14 @@ symlinks to the canonical `.agents/skills/`.
   new framing spec or framing lemma or a new non-exempt proof lemma (and
   pre-review, still followed by user approval, of a new invariant, reusable
   abstraction, or model-semantics change), and a batch, integration, or handoff
-  review of the accumulated audited-code changes. The review panel is two
-  independent top-level agents, not subagents of the main agent: one on the
-  strongest available model and one on the second-strongest, preferably from
-  two different companies. Neither reviewer may be the author of the change;
+  review of the accumulated audited-code changes. The review panel is three
+  independent top-level agents, not subagents of the main agent, mapped to the
+  user's designated audit seats (currently Fable 5.2 medium, Opus 5.5 xhigh, and
+  DeepSeek-V4-Pro), preferably spanning multiple companies. No reviewer may be
+  the author of the change;
   if the author would occupy a seat, fill that seat with a same-tier model from
   another company. The main agent dispatches the panel across platforms, hands
-  each reviewer the change and its code context, and checks both reports itself
+  each reviewer the change and its code context, and checks all reports itself
   against the code before anything reaches the user. Each reviewer reads the
   change against the code, reports what is wrong, and proposes concrete
   modifications. The main agent then decides under the Approvals rule, and
@@ -106,9 +115,10 @@ symlinks to the canonical `.agents/skills/`.
   and Bailian use the best model available (Bailian only its strongest). Never
   hardcode a model name the platform cannot run; the user's selection and runtime
   limits take precedence.
-- Review model policy. The two audited-code review seats use the strongest and
-  the second-strongest models available, preferably from two different
-  companies, mapped to whatever each platform can actually run. The author's
+- Review model policy. The three audited-code review seats use the user's
+  designated audit panel (currently Fable 5.2 medium, Opus 5.5 xhigh, and
+  DeepSeek-V4-Pro), spanning multiple companies, mapped to whatever each
+  platform can actually run. The author's
   model never fills a review seat; a seat the author would occupy is filled by
   a same-tier model from another company. This policy selects reviewers only,
   not the running main agent.
