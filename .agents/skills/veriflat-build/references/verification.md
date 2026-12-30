@@ -140,8 +140,9 @@
 - Preserve the permanent build architecture and do not hand off new warnings.
 - Before handoff run `git diff --check` and a style audit only on files changed
   in this session. Check bare/empty asserts, `assert forall`, loose reveals,
-  assumes, dead ghosts, duplicate reveals, and new wrappers. Exclude pre-existing
-  dirty files. Use the hand-edited `syscall_alloc_quota/` directory as a style
+  assumes, dead ghosts, duplicate reveals, new wrappers, and the readability of
+  changed top-level specs (AGENTS.md, Audited code). Exclude pre-existing dirty
+  files. Use the hand-edited `syscall_alloc_quota/` directory as a style
   reference, not as an immutable or excluded path.
 - The shared style gate (`.codex/hooks/style_gate.py`, wired via `.codex/hooks.json`
   and `.claude/settings.json`) enforces a session-level two-pass reminder/gate for
