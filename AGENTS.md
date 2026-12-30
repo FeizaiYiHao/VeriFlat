@@ -98,14 +98,15 @@ symlinks to the canonical `.agents/skills/`.
   each reviewer the change and its code context, and checks all reports itself
   against the code before anything reaches the user. Each reviewer reads the
   change against the code, reports what is wrong, and proposes concrete
-  modifications. Each reviewer also rates, with a severity, the readability of
-  every top-level spec that the change adds or edits, or states that it touches
-  none. Top-level specs are the `requires` and `ensures` of the system calls and
-  of the kernel's top-level interfaces, the global kernel invariants, and the
-  spec functions these name directly. The question is whether a person can tell
-  what they guarantee without reading a proof: clear names, layers, and
-  comments, no needless nesting or repetition, agreement with TrustedBase.md.
-  Outside the audit scope reviewers only suggest improvements. The main agent
+  modifications. Each reviewer also rates the readability of every top-level
+  spec that the change adds or edits, and gives each problem a severity (see
+  Audit trial), or states that the change touches none. Top-level specs are the
+  `requires` and `ensures` of the system calls and of the kernel's top-level
+  interfaces, the global kernel invariants, and the spec functions these name
+  directly. The question is whether a person can tell what they guarantee
+  without reading a proof: clear names, layers, and comments, no needless
+  nesting or repetition, agreement with TrustedBase.md. On the readability of
+  code outside the change, reviewers only suggest improvements. The main agent
   then decides under the Approvals rule, and records in its report which
   proposals it took and which it declined, with the reason.
 - Audit trial (approved by the user on 2026-12-29, evaluated on 2027-01-13).
