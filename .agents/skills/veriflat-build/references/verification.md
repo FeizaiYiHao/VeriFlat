@@ -95,12 +95,12 @@
   which runs that definition's own queries; whole-module = the module's queries
   run consecutively in one z3). A speedup counts only if both families' medians
   drop >10%. A new order-sensitive function = any family/mode where the baseline
-  has 0 failures but the candidate has a failure. The `global` family's declaration
-  hoisting is a screening artifact: a natural-order outlier comparison alone is
-  not evidence of an optimization. Judge the cost of a module merge in
-  whole-module mode: in the two pilots measured it came close to the monolith's
-  cost, while single-query replay in the `all` family missed most of the cost in
-  one of them.
+  has 0 failures but the candidate has a failure. The `global` family's
+  declaration hoisting is a screening artifact: a natural-order outlier
+  comparison alone is not evidence of an optimization. In the two merge pilots
+  measured, whole-module mode came close to the monolith's measured cost, while
+  single-query replay in the `all` family missed most of the merge cost in one
+  of them.
 - Never let self-made tooling stall a session: wrap temporary scripts and
   multi-file rewrites in `timeout`, dry-run them on the largest target file
   first, prefer line-based edits over multi-line backtracking regexes, launch
