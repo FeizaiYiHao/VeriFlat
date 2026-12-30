@@ -26,9 +26,11 @@
   by the whole post-state proof. A summary covering only one subsystem or one
   failing invariant is a partial experiment, not EOF.
 - S contains only entry facts, exact mutation/framing, and necessary argument
-  identities. It contains no post invariant, invariant group, post `*_wf`,
-  permission-WF, or other derived closure result; inline subordinate relations
-  instead of defining more specs.
+  identities. Apart from the two kinds allowed below (container representation
+  facts, such as `perms_wf`, that an executed callee's `ensures` already
+  guarantees, and the changed object's own lock invariant), it contains no post
+  invariant, invariant group, post `*_wf`, permission-WF, or other derived
+  closure result; inline subordinate relations instead of defining more specs.
 - Prove S at the mutation producer from constructor/update/callee facts. The
   main exec equation may retain intermediate facts required to execute later
   mutations and must retain `typed_lock_maps_aligned`, but it must not close

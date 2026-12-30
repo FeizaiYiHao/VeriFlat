@@ -50,11 +50,16 @@ symlinks to the canonical `.agents/skills/`.
   conforms to this file. It asks the user only when it is not certain. A
   subagent does not approve its own work. The main agent lists what it
   approved, with the reason, in its report to the user. Every commit message
-  records an approval line `Approval: panel=<panel>, owner=<yes/no/na>`, where
-  `<panel>` is `fable+qwen4max+deepseek` or `fable+qwen38max+deepseek` when all
-  three seats audited the change and `none` otherwise;
-  a commit without a recorded approval is unapproved. Approval is tiered,
-  and these tiers override the general self-approval above. A new framing spec
+  records an approval line `Approval: panel=<panel>, owner=<owner>`. `<panel>`
+  is `fable+qwen4max+deepseek` or `fable+qwen38max+deepseek` once all three
+  seats have audited the change, and `pending` until then; seats are never
+  filled in ahead of their audit. `pending`, `none`, and `知会` (notified only)
+  do not count as approved: when the audit is complete, the line is changed to
+  the matching one of the two spellings before the commit merges into `main`.
+  `<owner>` is `yes` when the user approved the change, `na` when no tier below
+  asks for the user, and `pending` or `no` when the user has to approve it and
+  has not. A commit without a recorded approval is unapproved. Approval is
+  tiered, and these tiers override the general self-approval above. A new framing spec
   or framing lemma, and a new proof lemma outside the four exempt kinds, are
   approved by the review panel before introduction (see Audited code); the
   main agent then decides and does not ask the user. A new invariant, a
@@ -120,11 +125,11 @@ symlinks to the canonical `.agents/skills/`.
   bounded auxiliary tasks, never primary kernel proof or model design. Start at
   the model's default reasoning effort and raise it as needed. Per-platform
   mapping follows the user's latest routing instruction and actual model
-  availability: Codex CLI currently exposes only `gpt-6-luna` (`gpt-6-astra` and
-  `gpt-6.1-sol` are unavailable); Claude code subagents use Opus 5.6 xhigh and
-  review seats use the user's designated audit panel (currently Fable 5.2 medium
-  + Qwen4-Max, or Qwen3.8-Max from 06:00 to 16:00 PT, + `deepseek-v4-pro-0813`),
-  unless the user requests otherwise; Qoder
+  availability: Codex CLI currently exposes `gpt-6-luna` and `gpt-5.6-luna`
+  (`gpt-6-astra` and `gpt-6.1-sol` are unavailable); Claude code subagents use
+  Opus 5.6 xhigh and review seats use the user's designated audit panel
+  (currently Fable 5.2 medium + Qwen4-Max, or Qwen3.8-Max from 06:00 to 16:00
+  PT, + `deepseek-v4-pro-0813`), unless the user requests otherwise; Qoder
   and Bailian use the best model available (Bailian only its strongest). Never
   hardcode a model name the platform cannot run; the user's selection and runtime
   limits take precedence.
@@ -142,12 +147,12 @@ symlinks to the canonical `.agents/skills/`.
   not the model of the running main agent.
 - Quota. Before dispatching a batch, read the current usage of every account the
   platform offers and use the account with the lower five-hour use; when they are
-  within five points, the one with the lower seven-day use. An account at 80% of
-  its five-hour window or 90% of a weekly limit gets no new dispatch. When no
-  account has room, wait for the reset or ask the user; never switch to another
-  model or platform silently. Prepaid and metered platforms run only the seats
-  that the user's routing assigns to them. Account names, plans, and prices stay
-  in the dispatch template outside the repository.
+  within five points, the one with the lower seven-day use. An account at or
+  above 80% of its five-hour window or 90% of a weekly limit gets no new
+  dispatch. When no account has room, wait for the reset or ask the user; never
+  switch to another model or platform silently. Prepaid and metered platforms
+  run only the seats that the user's routing assigns to them. Account names,
+  plans, and prices stay in the dispatch template outside the repository.
 - Coordination. Brief subagents once with complete scope and file paths instead
   of pasted code. Subagents resolve routine issues themselves and report only
   necessary issues and final delivery: changed files, concise results, and
