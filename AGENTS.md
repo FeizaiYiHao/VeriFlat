@@ -56,10 +56,11 @@ symlinks to the canonical `.agents/skills/`.
   filled in ahead of their audit. `pending`, `none`, and `知会` (notified only)
   do not count as approved: when the audit is complete, the line is changed to
   the matching one of the two spellings before the commit merges into `main`.
-  `<owner>` is `yes` when the user approved the change, `na` when no tier below
-  asks for the user, and `pending` or `no` when the user has to approve it and
-  has not. A commit without a recorded approval is unapproved. Approval is
-  tiered, and these tiers override the general self-approval above. A new framing spec
+  `<owner>` is `yes` when the user approved the change, `na` when neither this
+  file nor the user asks for the user's approval, and `pending` or `no`, which
+  do not count as approved either, when that approval is needed and missing.
+  A commit without a recorded approval is unapproved. Approval is tiered,
+  and these tiers override the general self-approval above. A new framing spec
   or framing lemma, and a new proof lemma outside the four exempt kinds, are
   approved by the review panel before introduction (see Audited code); the
   main agent then decides and does not ask the user. A new invariant, a
