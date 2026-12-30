@@ -50,7 +50,9 @@ symlinks to the canonical `.agents/skills/`.
   conforms to this file. It asks the user only when it is not certain. A
   subagent does not approve its own work. The main agent lists what it
   approved, with the reason, in its report to the user. Every commit message
-  records an approval line `Approval: panel=<seat/date or none>, owner=<yes/no/na>`;
+  records an approval line `Approval: panel=<panel>, owner=<yes/no/na>`, where
+  `<panel>` is `fable+qwen4max+deepseek` or `fable+qwen38max+deepseek` when all
+  three seats audited the change and `none` otherwise;
   a commit without a recorded approval is unapproved. Approval is tiered,
   and these tiers override the general self-approval above. A new framing spec
   or framing lemma, and a new proof lemma outside the four exempt kinds, are
@@ -79,9 +81,10 @@ symlinks to the canonical `.agents/skills/`.
   abstraction, or model-semantics change), and a batch, integration, or handoff
   review of the accumulated audited-code changes. The review panel is three
   independent top-level agents, not subagents of the main agent, mapped to the
-  user's designated audit seats (currently Fable 5.2 medium, Opus 5.5 xhigh, and
-  DeepSeek-V4-Pro), preferably spanning multiple companies. No reviewer may be
-  the author of the change;
+  user's designated audit seats (currently Fable 5.2 medium; Qwen4-Max, or
+  Qwen3.8-Max when dispatched from 06:00 to 16:00 PT; and
+  `deepseek-v4-pro-0813`), preferably spanning multiple companies. No reviewer
+  may be the author of the change;
   if the author would occupy a seat, fill that seat with a same-tier model from
   another company. The main agent dispatches the panel across platforms, hands
   each reviewer the change and its code context, and checks all reports itself
@@ -90,6 +93,15 @@ symlinks to the canonical `.agents/skills/`.
   modifications. The main agent then decides under the Approvals rule, and
   records in its report which proposals it took and which it declined, with
   the reason.
+- Audit trial (approved by the user on 2026-12-29, evaluated on 2027-01-13).
+  The main agent keeps one findings ledger outside the repository and records
+  every audit finding there: the seat that found it, its severity, the decision,
+  the fix commit, and who re-checked the fix. BLOCK affects soundness or a
+  trusted item; MAJOR breaks the text of a rule or needs the user's decision;
+  MINOR does not hold up a merge. Before the audited change merges into `main`,
+  every BLOCK and MAJOR finding is fixed and the fix is re-checked by someone
+  other than its author, preferably the seat that found it, or the user approves
+  an exception for that finding.
 - Delegation. Delegate routine work within the authorized task automatically,
   without repeated permission. Run work on disjoint files or independent
   diagnoses concurrently within the runtime's available agent slots. Each
@@ -111,13 +123,15 @@ symlinks to the canonical `.agents/skills/`.
   availability: Codex CLI currently exposes only `gpt-6-luna` (`gpt-6-astra` and
   `gpt-6.1-sol` are unavailable); Claude code subagents use Opus 5.6 xhigh and
   review seats use the user's designated audit panel (currently Fable 5.2 medium
-  + Opus 5.5 xhigh + DeepSeek-V4-Pro), unless the user requests otherwise; Qoder
+  + Qwen4-Max, or Qwen3.8-Max from 06:00 to 16:00 PT, + `deepseek-v4-pro-0813`),
+  unless the user requests otherwise; Qoder
   and Bailian use the best model available (Bailian only its strongest). Never
   hardcode a model name the platform cannot run; the user's selection and runtime
   limits take precedence.
 - Review model policy. The three audited-code review seats use the user's
-  designated audit panel (currently Fable 5.2 medium, Opus 5.5 xhigh, and
-  DeepSeek-V4-Pro), spanning multiple companies, mapped to whatever each
+  designated audit panel (currently Fable 5.2 medium; Qwen4-Max, or Qwen3.8-Max
+  from 06:00 to 16:00 PT; and `deepseek-v4-pro-0813`), spanning multiple
+  companies, mapped to whatever each
   platform can actually run. The author's
   model never fills a review seat; a seat the author would occupy is filled by
   a same-tier model from another company. This policy selects reviewers only,
