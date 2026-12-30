@@ -1,12 +1,137 @@
+// Module group: `syscall_new_process_with_iommu_release`, `syscall_new_process_with_iommu_publish`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
+use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_new_process_spec::{new_process_publish_step, new_process_publish_step_pre};
 #[cfg(verus_keep_ghost)]
 use super::syscall_new_process_trace::new_process_publish_step_pre_from_k;
 use super::syscall_new_process_publish_step::end_new_process_publish_step;
-use crate::*;
-use super::syscall_new_process_with_iommu_release::release_staged_process_with_iommu_input_locks;
 
+// ---- syscall_new_process_with_iommu_release.rs ----
+verus! {
+pub(super) fn release_staged_process_with_iommu_input_locks(
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockProcessPtr,
+    child_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr,
+    source_pagetable_ptr: RwLockPageTableRoot, target_pagetable_ptr: RwLockPageTableRoot, iommu_table_ptr: RwLockPageTableRoot,
+    process_pg_ptr: PagePtr, pagetable_pg_ptr: PagePtr, l4_pg_ptr: PagePtr, iommu_table_pg_ptr: PagePtr, iommu_l4_pg_ptr: PagePtr,
+    Tracked(process_page_lock_perm): Tracked<LockPerm>, Tracked(pagetable_page_lock_perm): Tracked<LockPerm>,
+    Tracked(l4_page_lock_perm): Tracked<LockPerm>, Tracked(iommu_table_page_lock_perm): Tracked<LockPerm>,
+    Tracked(iommu_l4_page_lock_perm): Tracked<LockPerm>, Tracked(parent_lock_perm): Tracked<LockPerm>,
+)
+    requires
+        old(krnl).inv(),
+        old(lctx).lock_phase() is Release,
+        typed_lock_maps_aligned(old(krnl), old(lctx)),
+        page_ptr_valid(process_pg_ptr),
+        page_ptr_valid(pagetable_pg_ptr),
+        page_ptr_valid(l4_pg_ptr),
+        page_ptr_valid(iommu_table_pg_ptr),
+        page_ptr_valid(iommu_l4_pg_ptr),
+        process_pg_ptr != pagetable_pg_ptr,
+        process_pg_ptr != l4_pg_ptr,
+        process_pg_ptr != iommu_table_pg_ptr,
+        process_pg_ptr != iommu_l4_pg_ptr,
+        pagetable_pg_ptr != l4_pg_ptr,
+        pagetable_pg_ptr != iommu_table_pg_ptr,
+        pagetable_pg_ptr != iommu_l4_pg_ptr,
+        l4_pg_ptr != iommu_table_pg_ptr,
+        l4_pg_ptr != iommu_l4_pg_ptr,
+        iommu_table_pg_ptr != iommu_l4_pg_ptr,
+        old(lctx).page_lock_map().dom() =~= set![page_ptr2page_index(process_pg_ptr), page_ptr2page_index(pagetable_pg_ptr), page_ptr2page_index(l4_pg_ptr), page_ptr2page_index(iommu_table_pg_ptr), page_ptr2page_index(iommu_l4_pg_ptr)],
+        typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(process_pg_ptr), TypedLockMode::Write),
+        typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(pagetable_pg_ptr), TypedLockMode::Write),
+        typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(l4_pg_ptr), TypedLockMode::Write),
+        typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(iommu_table_pg_ptr), TypedLockMode::Write),
+        typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(iommu_l4_pg_ptr), TypedLockMode::Write),
+        process_page_lock_perm.state() is WriteLock,
+        process_page_lock_perm.thread_id() == old(lctx).thread_id(),
+        process_page_lock_perm.token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().locking_thread()->Write_lock_id,
+        pagetable_page_lock_perm.state() is WriteLock,
+        pagetable_page_lock_perm.thread_id() == old(lctx).thread_id(),
+        pagetable_page_lock_perm.token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().locking_thread()->Write_lock_id,
+        l4_page_lock_perm.state() is WriteLock,
+        l4_page_lock_perm.thread_id() == old(lctx).thread_id(),
+        l4_page_lock_perm.token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().locking_thread()->Write_lock_id,
+        iommu_table_page_lock_perm.state() is WriteLock,
+        iommu_table_page_lock_perm.thread_id() == old(lctx).thread_id(),
+        iommu_table_page_lock_perm.token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().locking_thread()->Write_lock_id,
+        iommu_l4_page_lock_perm.state() is WriteLock,
+        iommu_l4_page_lock_perm.thread_id() == old(lctx).thread_id(),
+        iommu_l4_page_lock_perm.token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().locking_thread()->Write_lock_id,
+        old(krnl).prc_mp.dom().contains(parent_ptr),
+        old(krnl).prc_mp.dom().contains(child_ptr),
+        parent_ptr != child_ptr,
+        old(krnl).prc_mp.spec_index(child_ptr).view().it_ptr == Some(iommu_table_ptr),
+        old(krnl).prc_mp.spec_index(parent_ptr).view().state.view() is Running || old(krnl).prc_mp.spec_index(parent_ptr).view().state.view() is Zombie,
+        !old(krnl).prc_mp.spec_index(parent_ptr).being_killed(),
+        !old(krnl).prc_mp.spec_index(child_ptr).being_killed(),
+        typed_lock_map_contains_mode(old(lctx).process_lock_map(), parent_ptr, TypedLockMode::Write),
+        parent_lock_perm.state() is WriteLock,
+        parent_lock_perm.thread_id() == old(lctx).thread_id(),
+        parent_lock_perm.token() == old(krnl).prc_mp.spec_index(parent_ptr).locking_thread()->Write_lock_id,
+        old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
+        old(lctx).container_lock_map().dom().is_empty(),
+        old(lctx).process_lock_map().dom() =~= set![parent_ptr, child_ptr],
+        old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr],
+        old(lctx).scheduler_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).cpu_set_lock_map().dom().is_empty(),
+        old(lctx).pagetable_lock_map().dom() =~= set![source_pagetable_ptr, target_pagetable_ptr],
+        old(lctx).iommu_table_lock_map().dom() =~= set![iommu_table_ptr],
+        old(lctx).iommu_root_table_lock_map().dom().is_empty(),
+        old(lctx).holds_no_allocator_locks(PageSize::SZ4k),
+        old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
+        old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
+        old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
+    ensures
+        final(krnl).prc_mp.unchanged_except(&old(krnl).prc_mp, parent_ptr),
+        final(krnl).prc_mp.spec_index(parent_ptr).view_rodata() == old(krnl).prc_mp.spec_index(parent_ptr).view_rodata(),
+        final(krnl).prc_mp.spec_index(parent_ptr).view_ghost() == old(krnl).prc_mp.spec_index(parent_ptr).view_ghost(),
+        final(krnl).prc_mp.spec_index(parent_ptr).being_killed() == old(krnl).prc_mp.spec_index(parent_ptr).being_killed(),
+        final(krnl).prc_mp.spec_index(parent_ptr).locking_thread() is None,
+        final(krnl).inv(),
+        final(lctx).lock_phase() is Release,
+        final(lctx).cpu_id() == old(lctx).cpu_id(),
+        final(lctx).thread_id() == old(lctx).thread_id(),
+        typed_lock_maps_aligned(final(krnl), final(lctx)),
+        final(lctx).page_lock_map() == old(lctx).page_lock_map().remove(page_ptr2page_index(iommu_l4_pg_ptr)).remove(page_ptr2page_index(iommu_table_pg_ptr))
+            .remove(page_ptr2page_index(l4_pg_ptr)).remove(page_ptr2page_index(pagetable_pg_ptr)).remove(page_ptr2page_index(process_pg_ptr)),
+        final(lctx).page_lock_map().dom().is_empty(),
+        final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
+        final(lctx).container_lock_map() == old(lctx).container_lock_map(),
+        final(lctx).process_lock_map() == old(lctx).process_lock_map().remove(parent_ptr),
+        final(lctx).process_lock_map().dom() =~= set![child_ptr],
+        final(lctx).thread_lock_map() == old(lctx).thread_lock_map(),
+        final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
+        final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
+        final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
+        final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
+        final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
+        final(lctx).pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map(),
+        final(lctx).iommu_table_lock_map() == old(lctx).iommu_table_lock_map(),
+        final(lctx).iommu_root_table_lock_map() == old(lctx).iommu_root_table_lock_map(),
+        final(lctx).allocator_4k_lock_maps() == old(lctx).allocator_4k_lock_maps(),
+        final(lctx).allocator_2m_lock_maps() == old(lctx).allocator_2m_lock_maps(),
+        final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
+        final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
+        final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
+        *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, prc_mp: final(krnl).prc_mp, ..*old(krnl) }),
+        final(krnl).prc_mp.spec_index(parent_ptr).view() == old(krnl).prc_mp.spec_index(parent_ptr).view(),
+{
+    proof { assert(old(krnl).prc_mp.spec_index(parent_ptr).view().it_ptr != Some(iommu_table_ptr)) by { process_iommu_table_wf_process_at(old(krnl).prc_mp, old(krnl).it_mp, parent_ptr); process_iommu_table_wf_process_at(old(krnl).prc_mp, old(krnl).it_mp, child_ptr); }; }
+    krnl.wunlock_page(page_ptr2page_index(iommu_l4_pg_ptr), Tracked(&mut *lctx), Tracked(iommu_l4_page_lock_perm));
+    krnl.wunlock_page(page_ptr2page_index(iommu_table_pg_ptr), Tracked(&mut *lctx), Tracked(iommu_table_page_lock_perm));
+    krnl.wunlock_page(page_ptr2page_index(l4_pg_ptr), Tracked(&mut *lctx), Tracked(l4_page_lock_perm));
+    krnl.wunlock_page(page_ptr2page_index(pagetable_pg_ptr), Tracked(&mut *lctx), Tracked(pagetable_page_lock_perm));
+    krnl.wunlock_page(page_ptr2page_index(process_pg_ptr), Tracked(&mut *lctx), Tracked(process_page_lock_perm));
+    krnl.wunlock_process(parent_ptr, Tracked(&mut *lctx), Tracked(parent_lock_perm));
+}
+}
+
+// ---- syscall_new_process_with_iommu_publish.rs ----
 verus! {
 pub(super) fn publish_staged_process_with_iommu(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
