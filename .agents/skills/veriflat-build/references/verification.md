@@ -89,18 +89,18 @@
   and repeat as needed before treating a slowdown or speedup as reproducible.
 - Shuffle-order fragility screening and merge acceptance must use BOTH families
   (`global` = all declarations hoisted to the front, sorts and datatypes in
-  their own order, then the function declarations shuffled, then all assertions
-  shuffled into one order; `all` = declaration positions kept, only assertion
-  segments shuffled) AND BOTH modes (single-query = a fresh z3 per definition,
-  which runs that definition's own queries; whole-module = the module's queries
-  run consecutively in one z3). A speedup counts only if both families' medians
-  drop >10%. A new order-sensitive function = any family/mode where the baseline
-  has 0 failures but the candidate has a failure. The `global` family's
-  declaration hoisting is a screening artifact: a natural-order outlier
-  comparison alone is not evidence of an optimization. In the two merge pilots
-  measured, whole-module mode came close to the monolith's measured cost, while
-  single-query replay in the `all` family missed most of the merge cost in one
-  of them.
+  their original order, then the function and constant declarations shuffled,
+  then all assertions shuffled into one order; `all` = declaration positions
+  kept, only assertion segments shuffled) AND BOTH modes (single-query = a fresh
+  z3 per definition, which runs that definition's own queries; whole-module =
+  the module's queries run consecutively in one z3). A speedup counts only if
+  both families' medians drop >10%. A new order-sensitive function = any
+  family/mode where the baseline has 0 failures but the candidate has a failure.
+  The `global` family's declaration hoisting is a screening artifact: a
+  natural-order outlier comparison alone is not evidence of an optimization. In
+  the two merge pilots measured, whole-module replay in the `all` family came
+  close to the monolith's measured cost, while single-query replay in that
+  family missed most of the merge cost in one of them.
 - Never let self-made tooling stall a session: wrap temporary scripts and
   multi-file rewrites in `timeout`, dry-run them on the largest target file
   first, prefer line-based edits over multi-line backtracking regexes, launch
@@ -122,10 +122,11 @@
   ceiling before the child finishes, orphaning the work).
 - Every commit message records an approval line
   `Approval: panel=<panel>, owner=<owner>`; AGENTS.md (Approvals) defines the
-  values. Write `panel=pending` until all three seats have audited the change,
-  then one of the two panel spellings. `pending`, `none`, and `知会` do not count
-  as approved, and a commit without a recorded approval is unapproved. Handoff
-  reports list the approval tier and the panel/owner record for each change.
+  values. Write `panel=pending` as long as the three seats have not audited the
+  change, and one of the two panel spellings once they have. `pending`, `none`,
+  and `知会` do not count as approved, and a commit without a recorded approval is
+  unapproved. Handoff reports list the approval tier and the panel/owner record
+  for each change.
 - Label function-body SMT, independently verified callees, package wall, and
   whole-workspace/monolith wall separately. A call-chain cost must include its
   constituent obligations, with shared callees counted once. Sum all independent
