@@ -1,4 +1,3 @@
-// Module group: `syscall_new_thread_helpers`, `syscall_new_thread_enter`, `syscall_new_thread_finish`, `syscall_new_thread_finish_release`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_new_thread_spec::*;
@@ -10,7 +9,6 @@ pub use crate::kernel::implementation::create_thread_from_staged_page::create_th
 #[cfg(all(not(feature = "split-crates"), verus_keep_ghost))]
 pub use crate::kernel::kernel_step_spec::kernel_u_new_thread_changed;
 
-// ---- syscall_new_thread_helpers.rs ----
 verus! {
         /// Commit path: allocate 4k page, create thread, release all locks.
         pub(super) fn add_new_thread_to_proc_container_and_scheduler(
@@ -113,7 +111,6 @@ verus! {
         }
 }
 
-// ---- syscall_new_thread_enter.rs ----
 verus! {
 /// Records the new-thread progress on the caller thread and ends the enter step.
 pub(super) fn enter_new_thread_commit(
@@ -220,7 +217,6 @@ pub(super) fn enter_new_thread_commit(
 }
 } // verus!
 
-// ---- syscall_new_thread_finish.rs ----
 verus! {
 /// Creates the scheduled thread on the staged page, releases every held lock, and ends the exit step of the trace that
 /// starts at `start` on `pre`.
@@ -337,7 +333,6 @@ pub(super) fn finish_new_thread_commit(
 }
 } // verus!
 
-// ---- syscall_new_thread_finish_release.rs ----
 verus! {
 /// Release phase of the thread creation: unlocks the scheduled new thread, its page, and the scheduler shard, clears the
 /// staging thread's progress, and unlocks the staging thread, the process, and the cpu, leaving no lock held. The whole

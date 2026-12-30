@@ -1,4 +1,3 @@
-// Module group: `syscall_kill_process_retire_table_page_lock`, `syscall_kill_process_retire_roots`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_kill_process_retire_pages::kill_retire_lock_cache;
@@ -9,7 +8,6 @@ use super::syscall_kill_process_retire_pages_lock::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_process_retire_spec::*;
 
-// ---- syscall_kill_process_retire_table_page_lock.rs ----
 verus! {
 /// Write-lock what retiring the table page `pg_ptr` that `scan` names from the write-held table `table` of the zombie
 /// `target` (its write-held IOMMU table when `iommu`) takes: the page and, after a step boundary the projection does not
@@ -130,7 +128,6 @@ pub(crate) fn kill_retire_lock_table_page(
 }
 } // verus!
 
-// ---- syscall_kill_process_retire_roots.rs ----
 verus! {
 /// With the pages and tables that `kill_retire_hold_tables` returned write-held, write-hold the root table pages `cr3` of
 /// the empty zombie target's page table `pagetable` and `iommu_cr3` of its IOMMU table `iommu_table`, sorted by index, and

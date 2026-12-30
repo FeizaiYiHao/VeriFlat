@@ -1,10 +1,8 @@
-// Module group: `locker_unlocker_allocator_global_pool_1g`, `locker_unlocker_quota_ordered`, `locker_unlocker_page`, `locker_unlocker_page_eof`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 #[cfg(verus_keep_ghost)]
 use super::locker_unlocker_allocator_eof::{allocator_acquire_conditions_implies_lock_id_acyclic, allocator_1g_lock_op_eof, allocator_4k_lock_op_eof, allocator_2m_lock_op_eof};
 use vstd::prelude::*;
 use crate::*;
 
-// ---- locker_unlocker_allocator_global_pool_1g.rs ----
 verus! {
 /// What `KernelK::wlock_allocator_global_pool_1g_ordered` needs before it takes the lock, in its own query: the allocator map
 /// is well formed, the pool's lock id is acyclic for this thread, and the thread does not hold the pool yet.
@@ -140,7 +138,6 @@ impl KernelK {
 }
 } // verus!
 
-// ---- locker_unlocker_quota_ordered.rs ----
 verus! {
 impl KernelK {
     /// Like `wlock_allocator_quota_4k`, but other 4K quotas may be held: same-size quotas are ordered by their owning container (the quota minor).
@@ -340,7 +337,6 @@ proof fn wlock_allocator_quota_4k_ordered_eof(pre: KernelK, post: KernelK, alloc
 }
 } // verus!
 
-// ---- locker_unlocker_page.rs ----
 verus! {
 impl KernelK {
     pub fn wlock_page(&mut self, pg_idx: PageIndex, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)
@@ -485,7 +481,6 @@ impl KernelK {
 }
 } // verus!
 
-// ---- locker_unlocker_page_eof.rs ----
 verus! {
 /// Closes `inv()` after a page write lock or unlock: only the target slot's lock state moved.
 pub(super) proof fn page_lock_op_eof(pre: KernelK, post: KernelK, pg_idx: PageIndex)

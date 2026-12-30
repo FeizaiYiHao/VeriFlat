@@ -1,9 +1,7 @@
-// Module group: `kernel_inv_thread_lock_op`, `kernel_inv_allocator_lock_op`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use crate::kernel::*;
 
-// ---- kernel_inv_thread_lock_op.rs ----
 verus! {
 /// Kernel invariants read thread payloads, not the current thread lock owner.
 pub open spec fn thread_invariant_fields_unchanged(pre: ThreadLockedMap, post: ThreadLockedMap) -> bool {
@@ -161,7 +159,6 @@ pub proof fn container_allocator_quota_sum_1g_wf_preserved_for_thread_1g_fields(
 { reveal(container_allocator_quota_sum_1g_wf); reveal(container_thread_wf); unchanged_members_implies_thread_effective_quota_1g_fold_sum_eq_forall(); unchanged_thread_pending_1g_implies_per_container_pending_1g_fold_sums_eq_forall(container_map, pre_thread_map, post_thread_map); }
 }
 
-// ---- kernel_inv_allocator_lock_op.rs ----
 verus! {
 /// Semantic allocator fields read by kernel invariants.  Internal quota,
 /// cache, and global-pool lock owners are deliberately excluded.

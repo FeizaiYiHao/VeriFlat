@@ -1,4 +1,3 @@
-// Module group: `allocate_free_2m_page_pop_postconditions`, `kill_container_move_free_page_2m`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -8,7 +7,6 @@ use super::super::free_4k_page::kill_container_quota_fold::{container_without_pr
 #[cfg(verus_keep_ghost)]
 use super::kill_container_move_free_page_2m_eof::{kill_container_move_free_page_2m_eof, kill_container_move_free_page_2m_eof_transition_framing};
 
-// ---- allocate_free_2m_page_pop_postconditions.rs ----
 verus! {
 pub(super) proof fn pop_stage_2m_page_eof_postconditions(pre: KernelK, post: KernelK, pre_lctx: LocalContext, allocator: RwLockPageAllocatorPtr, thread: RwLockThreadPtr, container: RwLockContainerPtr, page: PagePtr, node: usize, source: Option<CpuId>)
     requires
@@ -53,7 +51,6 @@ pub(super) proof fn pop_stage_2m_page_eof_postconditions(pre: KernelK, post: Ker
 }
 }
 
-// ---- kill_container_move_free_page_2m.rs ----
 verus! {
 /// Moves the head 2M page `pg_ptr` of `src`'s 2M global pool (`src` owns no process or thread) to the head of `dst`'s, with one page of 2M quota and the region's 512 owned page pointers; tails keep their records and every lock the caller holds stays held.
 pub fn kill_container_move_free_page_2m(

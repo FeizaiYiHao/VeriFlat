@@ -1,4 +1,3 @@
-// Module group: `syscall_ipc_endpoint_helpers`, `syscall_ipc_endpoint_lock_copy`, `syscall_ipc_endpoint_release`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_ipc_wake::ipc_wake_peer_cpu;
@@ -8,7 +7,6 @@ use super::syscall_ipc_spec::*;
 use super::syscall_ipc_endpoint_spec::ipc_finish_transit_eof_transition_framing;
 use super::syscall_ipc_trace::*;
 
-// ---- syscall_ipc_endpoint_helpers.rs ----
 verus! {
 /// Locked phase of `ipc_rendezvous_endpoint` after the transit step: write-locks the payload endpoint, copies the reference when
 /// the receiver may hold it, write-locks the peer's scheduler shard, and finishes the transit step with the owner-check result.
@@ -144,7 +142,6 @@ pub(super) fn ipc_endpoint_copy_and_finish_transit(
 }
 }
 
-// ---- syscall_ipc_endpoint_lock_copy.rs ----
 verus! {
 /// Write-locks the payload endpoint and copies the reference into the receiver's slot when the receiver's container may hold it;
 /// returns the owner-check result with the endpoint lock.
@@ -314,7 +311,6 @@ pub(super) fn ipc_endpoint_lock_and_copy(
 }
 }
 
-// ---- syscall_ipc_endpoint_release.rs ----
 verus! {
 /// Releases the caller, the scheduled transit peer, the peer's scheduler shard, the payload endpoint, and the cpu after the
 /// transition `transit_k` → `*old(krnl)` summarized by `ipc_finish_transit_eof_transition_framing`, and records the exit step.

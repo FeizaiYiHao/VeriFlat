@@ -1,9 +1,7 @@
-// Module group: `cpu_set_read_lock`, `cpu_tlb_va_flushed`, `container_quota_2m`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_sets_equal, assert_seqs_equal};
 use crate::*;
 
-// ---- cpu_set_read_lock.rs ----
 verus! {
 /// Changing only the lock mode of the cpu set of the container `ctn_ptr`, with its mark kept, changes only that
 /// container's cpu-set lock mode in the projection.
@@ -263,7 +261,6 @@ impl KernelK {
 }
 }
 
-// ---- cpu_tlb_va_flushed.rs ----
 verus! {
 /// Under the kernel invariant, what CPU `cpu_id` may hold under `pcid` in K right after a per-address flush it may also
 /// hold in the user projection.
@@ -443,7 +440,6 @@ impl KernelK {
 }
 }
 
-// ---- container_quota_2m.rs ----
 verus! {
 /// Changing only the 2M allocator quota of `container`, by `delta`, changes only that container's `quota_2m` in the projection.
 pub proof fn kernel_container_quota_2m_changed_implies_u_step(pre: &KernelK, post: &KernelK, container: RwLockContainerPtr, delta: int)

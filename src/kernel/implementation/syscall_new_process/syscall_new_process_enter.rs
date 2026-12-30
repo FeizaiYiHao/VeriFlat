@@ -1,10 +1,8 @@
-// Module group: `syscall_new_process_publish_create`, `syscall_new_process_enter`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_new_process_spec::*;
 use super::syscall_new_process_trace::*;
 
-// ---- syscall_new_process_publish_create.rs ----
 verus! {
 /// Creates `process_pg_ptr` as a child of `parent_ptr` in `ctn_ptr` with the page table staged on `pagetable_pg_ptr` and
 /// `l4_pg_ptr` and the PCID `current_thrd_ptr` reserved, then releases the staged pages and the parent; the child and its page table
@@ -219,7 +217,6 @@ pub(super) fn create_and_release_staged_process(
 }
 } // verus!
 
-// ---- syscall_new_process_enter.rs ----
 verus! {
 /// Records the new-process progress with the claimed `pcid` on the caller thread, releases the PCID allocator, and ends the
 /// enter step.

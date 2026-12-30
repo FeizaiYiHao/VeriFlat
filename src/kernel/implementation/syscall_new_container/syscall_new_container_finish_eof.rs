@@ -1,9 +1,7 @@
-// Module group: `syscall_new_container_allocation_eof`, `syscall_new_container_finish_eof`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use vstd::assert_sets_equal;
 use crate::*;
 
-// ---- syscall_new_container_allocation_eof.rs ----
 verus! {
 /// Result facts of the new-container page allocation from the invariants after it: the staged 2M pages are 2M heads,
 /// the staged 4K pages belong to the parent's owned pages, and the thread page is not yet a thread.
@@ -56,7 +54,6 @@ pub(super) proof fn allocate_new_container_pages_eof(
 }
 } // verus!
 
-// ---- syscall_new_container_finish_eof.rs ----
 verus! {
 /// Releasing the staged backing-page locks: only page lock states change.
 #[verifier::opaque]

@@ -1,2 +1,1 @@
-// `syscall_kill_container_retire_objects` was merged into `syscall_kill_container_retire_record`; this file keeps the module path `syscall_kill_container_retire_objects::*` resolving.
 pub(crate) use super::syscall_kill_container_retire_record::{kill_container_retire_scheduler_object, kill_container_retire_cpu_set_object, kill_container_retire_pcid_allocator_object, kill_container_retire_allocator_4k_object, kill_container_retire_allocator_2m_object, kill_container_retire_allocator_1g_object, kill_container_retire_container_object};

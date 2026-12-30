@@ -1,4 +1,3 @@
-// Module group: `syscall_kill_container_retire_objects`, `syscall_kill_container_retire_record`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use vstd::simple_pptr::PointsTo;
 use crate::*;
@@ -13,7 +12,6 @@ use super::syscall_kill_container_retire_trace::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_retire_spec::*;
 
-// ---- syscall_kill_container_retire_objects.rs ----
 verus! {
 /// In a released view, retire the scheduler `sched_ptr`, whose run queues are empty and whose every shard the caller
 /// write-holds through `shard_perms`: it leaves its map and its shard locks leave `lctx`.
@@ -471,7 +469,6 @@ pub(crate) fn kill_container_retire_container_object(
 }
 } // verus!
 
-// ---- syscall_kill_container_retire_record.rs ----
 verus! {
 /// With every lock `kill_container_retire_held_locks` names write-held for the marked childless container
 /// `ctn_ptr`, a child of the write-held `parent_ptr`, retire it into the killer's container `owner_ptr`, release

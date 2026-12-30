@@ -1,4 +1,3 @@
-// Module group: `merge_2m_commit_scanner_eof`, `merge_2m_commit_eof_complete_heads`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
@@ -17,7 +16,6 @@ use super::merge_2m_set_folds::*;
 #[cfg(verus_keep_ghost)]
 use super::merge_2m_scan::*;
 
-// ---- merge_2m_commit_scanner_eof.rs ----
 verus! {
 pub broadcast proof fn merge_2m_commit_eof_implies_cursor_wf_and_suffix_unchanged(pre: KernelK, post: KernelK, thread: RwLockThreadPtr,
     allocator_4k: RwLockPageAllocatorPtr, allocator_2m: RwLockPageAllocatorPtr, scanner: Merge2mScanner, i: int)
@@ -227,7 +225,6 @@ pub proof fn merge_2m_commit_eof_implies_scanner_wf(pre: KernelK, post: KernelK,
 }
 }
 
-// ---- merge_2m_commit_eof_complete_heads.rs ----
 verus! {
 pub broadcast proof fn merge_2m_commit_eof_implies_region_page_left_source(pre: KernelK, post: KernelK, thread: RwLockThreadPtr,
     allocator_4k: RwLockPageAllocatorPtr, allocator_2m: RwLockPageAllocatorPtr, candidate: Merge2mCandidate, source: usize, pointer: PagePtr)

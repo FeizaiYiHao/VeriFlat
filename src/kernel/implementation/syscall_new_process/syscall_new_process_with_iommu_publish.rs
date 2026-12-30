@@ -1,4 +1,3 @@
-// Module group: `syscall_new_process_with_iommu_release`, `syscall_new_process_with_iommu_publish`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -7,7 +6,6 @@ use super::syscall_new_process_spec::{new_process_publish_step, new_process_publ
 use super::syscall_new_process_trace::new_process_publish_step_pre_from_k;
 use super::syscall_new_process_publish_step::end_new_process_publish_step;
 
-// ---- syscall_new_process_with_iommu_release.rs ----
 verus! {
 pub(super) fn release_staged_process_with_iommu_input_locks(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockProcessPtr,
@@ -131,7 +129,6 @@ pub(super) fn release_staged_process_with_iommu_input_locks(
 }
 }
 
-// ---- syscall_new_process_with_iommu_publish.rs ----
 verus! {
 pub(super) fn publish_staged_process_with_iommu(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,

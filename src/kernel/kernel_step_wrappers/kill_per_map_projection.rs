@@ -1,9 +1,7 @@
-// Module group: `kill_per_map_projection`, `owner_and_tables_per_map_projection`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal, assert_sets_equal};
 use crate::*;
 
-// ---- kill_per_map_projection.rs ----
 verus! {
 /// An unchanged cpu array and running state project to an unchanged cpu array.
 pub proof fn kernel_cpu_array_unchanged_implies_u_cpu_array(pre: &KernelK, post: &KernelK)
@@ -278,7 +276,6 @@ pub proof fn kernel_process_zombified_implies_u_process_map(pre: &KernelK, post:
 }
 } // verus!
 
-// ---- owner_and_tables_per_map_projection.rs ----
 verus! {
 /// Cpu `cpu` unlocked and moved to container `target`, every other cpu unchanged, projects to that cpu-array update.
 pub proof fn kernel_cpu_owner_changed_implies_u_cpu_array(before: &KernelK, after: &KernelK, cpu: CpuId, target: RwLockContainerPtr)

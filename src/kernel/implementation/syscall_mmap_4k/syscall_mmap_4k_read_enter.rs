@@ -1,4 +1,3 @@
-// Module group: `syscall_mmap_4k_read_enter`, `syscall_mmap_4k_read_windows`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_sets_equal};
 use crate::*;
@@ -8,7 +7,6 @@ use super::syscall_mmap_4k_trace::*;
 use super::syscall_mmap_4k_map_range::mmap_4k_map_leaves_and_finish;
 use super::syscall_mmap_4k_precheck::{mmap_4k_precheck, Mmap4kPrecheck};
 
-// ---- syscall_mmap_4k_read_enter.rs ----
 verus! {
 /// With `cpu_id` and its current `thrd_ptr` write-held since the entry snapshot `entry_lctx` was aligned with and the
 /// thread's quota sufficient: read-locks the process pagetable and, if every 2M window of `va_range` exists, holds them all
@@ -176,7 +174,6 @@ pub(super) fn mmap_4k_try_read_enter(
 }
 } // verus!
 
-// ---- syscall_mmap_4k_read_windows.rs ----
 verus! {
 /// With `pagetable_ptr` just read-locked through `pagetable_lock_perm` from `pre_k` and `pre_lctx`, which met the entry
 /// conditions of the read section, `va_range` above the kernel L4 entries and every 2M window of it present: holds those

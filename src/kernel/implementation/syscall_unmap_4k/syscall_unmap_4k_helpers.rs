@@ -1,10 +1,8 @@
-// Module group: `syscall_unmap_4k_helpers`, `syscall_unmap_4k_exit`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_unmap_4k_spec::*;
 use super::syscall_unmap_4k_trace::*;
 
-// ---- syscall_unmap_4k_helpers.rs ----
 verus! {
 /// With cpu `cpu_id` and its running thread write-held and the pagetable `pagetable` of the thread's process read-held since
 /// the entry snapshot `entry_lctx` was aligned with, the 2M windows of `va_range` whose L3 entry links an L2 page held
@@ -199,7 +197,6 @@ pub(super) fn unmap_4k_unmap_and_finish(
 }
 } // verus!
 
-// ---- syscall_unmap_4k_exit.rs ----
 verus! {
 /// After the range of a successful unmap is cleared and flushed, with cpu `cpu_id` and its running thread write-held, the
 /// pagetable `pagetable` of the thread's process read-held, and the 2M windows of `va_range` whose L3 entry links an L2 page held

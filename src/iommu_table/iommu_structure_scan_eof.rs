@@ -1,10 +1,8 @@
-// Module group: `iommu_structure_scan_eof`, `iommu_read_eof`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::entry::*;
 use super::page_map::*;
 
-// ---- iommu_structure_scan_eof.rs ----
 verus! {
 
 impl IommuTable {
@@ -24,7 +22,6 @@ impl IommuTable {
 }
 } // verus!
 
-// ---- iommu_read_eof.rs ----
 verus! {
 impl IommuTable {
     pub(super) proof fn get_entry_l4_eof_implies_result_contract(&self, target_l4i: L4Index, ret: Option<PageEntry>)

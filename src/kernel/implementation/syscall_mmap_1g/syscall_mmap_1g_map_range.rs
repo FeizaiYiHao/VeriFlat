@@ -1,4 +1,3 @@
-// Module group: `syscall_mmap_1g_map_one_leaf`, `syscall_mmap_1g_map_range`, `syscall_mmap_1g_precheck`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -17,7 +16,6 @@ use veriflat_map_4k::map_4k::mmap_1g_install_directory::install_one_mmap_1g_dire
 #[cfg(not(feature = "split-crates"))]
 use crate::kernel::implementation::map_4k::mmap_1g_install_directory::install_one_mmap_1g_directory_page;
 
-// ---- syscall_mmap_1g_map_one_leaf.rs ----
 verus! {
 /// Map `va`, page `mapped` of `range`, under the big write lock of `pagetable`, whose L3 entry for `va` links no L2 page and holds no leaf below a present L4 entry: allocate a 1G page and publish its present, writable, executable leaf as one leaf step. Only the 1G leaf of `va` changes
 /// in the table.
@@ -168,7 +166,6 @@ pub(super) fn mmap_1g_map_one_leaf(
 }
 } // verus!
 
-// ---- syscall_mmap_1g_map_range.rs ----
 verus! {
 /// Map every page of `range`, whose 1G slots no 1G leaf maps and whose L3 entries link no L2 page, under the big write lock of `pagetable`, in order: install the L3 directory page under a missing L4 entry as one directory step, then publish the page's present, writable, executable 1G
 /// leaf as one leaf step. Only the range's 1G leaves and the installed L4 entries change in the table.
@@ -457,7 +454,6 @@ pub(super) fn mmap_1g_map_range(
 }
 } // verus!
 
-// ---- syscall_mmap_1g_precheck.rs ----
 verus! {
 /// Whether no 1G, 2M, or 4K leaf of the pagetable `pagetable_ptr` maps inside a 1G slot of `range`, read under this thread's write lock on it. When one does, `ret.1` is the first such page, with the 2M leaf `ret.2` or the 4K leaf `ret.3` of its slot as the witness, or its 1G leaf when
 /// both are None. No krnl or LocalContext state changes.

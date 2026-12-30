@@ -1,4 +1,3 @@
-// Module group: `syscall_unmap_1g_helpers`, `syscall_unmap_1g_leaf`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_unmap_1g_spec::*;
@@ -9,7 +8,6 @@ use super::syscall_unmap_1g_range::unmap_1g_range;
 #[cfg(verus_keep_ghost)]
 use super::syscall_unmap_1g_leaf_eof::*;
 
-// ---- syscall_unmap_1g_helpers.rs ----
 verus! {
 /// With cpu `cpu_id`, its running thread, and the pagetable `pagetable` of the thread's process write-held since the entry snapshot `entry_lctx` was aligned with, and every page of `va_range` a present 1G leaf: records the progress, enters the kernel step, unmaps the range, clears the
 /// progress, releases every lock, and records the exiting step.
@@ -156,7 +154,6 @@ pub(super) fn unmap_1g_unmap_and_finish(
 }
 } // verus!
 
-// ---- syscall_unmap_1g_leaf.rs ----
 verus! {
 /// List every CPU stale for the write-held `pagetable`, clear the present bit of its 1G leaf `va`, and advance the unmap progress of the write-held thread `thrd_ptr` by one page. The leaf leaves the process's 1G user mapping, so the step is recorded against the returned state and local
 /// context of the step's end.

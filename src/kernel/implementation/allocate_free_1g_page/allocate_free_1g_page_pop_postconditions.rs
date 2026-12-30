@@ -1,4 +1,3 @@
-// Module group: `allocate_free_1g_page_pop_postconditions`, `kill_container_move_free_page_1g`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -10,7 +9,6 @@ use super::allocate_free_1g_page_lemmas::{allocator_1g_free_lists_wf_at, kernel_
 #[cfg(verus_keep_ghost)]
 use super::kill_container_move_free_page_1g_eof::{kill_container_move_free_page_1g_eof, kill_container_move_free_page_1g_eof_transition_framing};
 
-// ---- allocate_free_1g_page_pop_postconditions.rs ----
 verus! {
 pub(super) proof fn pop_stage_1g_page_eof_postconditions(pre: KernelK, post: KernelK, pre_lctx: LocalContext, allocator: RwLockPageAllocatorPtr, thread: RwLockThreadPtr, container: RwLockContainerPtr, page: PagePtr, node: usize)
     requires
@@ -55,7 +53,6 @@ pub(super) proof fn pop_stage_1g_page_eof_postconditions(pre: KernelK, post: Ker
 }
 }
 
-// ---- kill_container_move_free_page_1g.rs ----
 verus! {
 /// Moves the head 1G page `pg_ptr` of `src`'s 1G global pool (`src` owns no process or thread) to the head of `dst`'s, with one page of 1G quota and the region's 262144 owned page pointers;
 /// tails keep their records and every lock the caller holds stays held.

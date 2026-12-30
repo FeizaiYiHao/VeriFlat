@@ -1,9 +1,7 @@
-// Module group: `split_2m_locking`, `split_2m_sources`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 use crate::*;
 
-// ---- split_2m_locking.rs ----
 verus! {
 pub tracked struct SplitSourceLocks {
     pub cache: Map<CpuId, LockPerm>,
@@ -288,7 +286,6 @@ pub fn thaw_split_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAllocat
 }
 }
 
-// ---- split_2m_sources.rs ----
 verus! {
 pub fn split_2m_borrow_source<'a>(krnl: &'a KernelK, allocator: RwLockPageAllocatorPtr, source: usize,
     Tracked(lctx): Tracked<&LocalContext>, Tracked(cache_perms): Tracked<&'a Map<CpuId, LockPerm>>,

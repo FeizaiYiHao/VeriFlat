@@ -1,4 +1,3 @@
-// Module group: `finish_helpers`, `finish_release`, `commit`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 #[cfg(feature = "split-crates")]
@@ -14,7 +13,6 @@ use super::super::syscall_new_process_spec::*;
 use super::super::syscall_new_process_trace::*;
 use super::*;
 
-// ---- finish_helpers.rs ----
 verus! {
 /// Releases the child's IOMMU table when the process has one; a single call keeps the caller's later proof on one path.
 pub(super) fn wunlock_new_process_iommu_table(krnl: &mut KernelK, iommu_table: Option<RwLockPageTableRoot>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(lock_perm): Tracked<Option<LockPerm>>)
@@ -304,7 +302,6 @@ pub(super) fn release_new_process_locks_and_attach_endpoint(
 }
 }
 
-// ---- finish_release.rs ----
 verus! {
 /// First release phase of new-process finish: unlocks the child's IOMMU table, the child, both page tables, the new
 /// thread's page, and the scheduler shard, leaving only the cpu, thread, and endpoint locks held.
@@ -623,7 +620,6 @@ pub(super) fn release_new_process_thread_locks_and_attach_endpoint(
 }
 }
 
-// ---- commit.rs ----
 verus! {
 pub(in super::super) fn commit_new_process(
     krnl: &mut KernelK, source_range: &VaRange4k, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,

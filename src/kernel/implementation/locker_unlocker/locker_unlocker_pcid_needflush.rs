@@ -1,11 +1,9 @@
-// Module group: `locker_unlocker_cpu_set_eof`, `locker_unlocker_pcid_needflush`, `locker_unlocker_cpu_offline_flag`, `locker_unlocker_cpu_offline_flag_eof`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::locker_unlocker_pcid_eof::{wlock_pcid_needflush_eof, wunlock_pcid_needflush_eof, mark_pcid_needflush_eof};
 use vstd::assert_seqs_equal;
 
-// ---- locker_unlocker_cpu_set_eof.rs ----
 verus! {
 /// Closes `inv()` after a cpu-set write lock or unlock: only the target entry's lock state moved.
 pub(super) proof fn cpu_set_lock_op_eof(pre: KernelK, post: KernelK, cpu_set_ptr: RwLockCpuSetPtr)
@@ -83,7 +81,6 @@ pub proof fn container_nonlock_fields_and_quotas_unchanged_for_cpu_set_relock(pr
 { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); reveal(container_cpu_set_wf); }
 } // verus!
 
-// ---- locker_unlocker_pcid_needflush.rs ----
 verus! {
 impl KernelK {
     pub fn wlock_pcid_needflush(&mut self, cpu_id: CpuId, pcid: Pcid, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)
@@ -246,7 +243,6 @@ impl KernelK {
 }
 }
 
-// ---- locker_unlocker_cpu_offline_flag.rs ----
 verus! {
 
 impl KernelK {
@@ -400,7 +396,6 @@ impl KernelK {
 }
 }
 
-// ---- locker_unlocker_cpu_offline_flag_eof.rs ----
 verus! {
 /// Closes `inv()` after a cpu-offline-flag write lock or unlock: only the flag's lock state moved.
 pub(super) proof fn cpu_offline_flag_lock_op_eof(pre: KernelK, post: KernelK, flags_ptr: RwLockCpuOfflineFlagsPtr, cpu_id: CpuId)

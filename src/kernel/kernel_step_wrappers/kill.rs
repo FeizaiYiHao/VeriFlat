@@ -1,9 +1,7 @@
-// Module group: `kill`, `kill_victim_caller_cut`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal};
 use crate::*;
 
-// ---- kill.rs ----
 verus! {
 /// Write-locking and marking the unmarked process `prc_ptr` changes only its lock mode, kill mark, and K-only state.
 pub proof fn kernel_process_locked_and_marked_implies_u_step(before: &KernelK, after: &KernelK, prc_ptr: RwLockProcessPtr, cpu_id: CpuId)
@@ -553,7 +551,6 @@ pub proof fn kernel_zombie_thread_killed_implies_u_step(before: &KernelK, after:
 }
 } // verus!
 
-// ---- kill_victim_caller_cut.rs ----
 verus! {
 /// The thread `thrd_ptr`, waiting for a reply, leaving the process `prc_ptr`, which absorbs its quota, as a dangling thread without a
 /// caller while its live caller `caller_ptr` is scheduled on shard `cpu_id` of its container with `callee_exited_result` changes only

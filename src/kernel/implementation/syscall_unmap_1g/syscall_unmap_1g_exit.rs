@@ -1,4 +1,3 @@
-// Module group: `syscall_unmap_1g_exit`, `syscall_unmap_1g_refund_to_thread`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_unmap_1g_spec::*;
@@ -11,7 +10,6 @@ use crate::kernel::implementation::map_4k::unmap_4k_spec::THREAD_QUOTA_1G_REFUND
 #[cfg(verus_keep_ghost)]
 use super::syscall_unmap_1g_refund_to_thread_eof::{refund_unmap_1g_quota_to_thread_eof, refund_unmap_1g_quota_to_thread_eof_transition_framing};
 
-// ---- syscall_unmap_1g_exit.rs ----
 verus! {
 /// After the range of a successful unmap is cleared, flushed, and reclaimed, with cpu `cpu_id`, its running thread, and the pagetable `pagetable` of the thread's process write-held: clears the progress, releases every lock, and records the exiting step. The 1G mapping does not change.
 pub(super) fn unmap_1g_release_and_exit(
@@ -113,7 +111,6 @@ pub(super) fn unmap_1g_release_and_exit(
 }
 } // verus!
 
-// ---- syscall_unmap_1g_refund_to_thread.rs ----
 verus! {
 /// When the direct pending 1G quota `direct` of the write-held thread `thrd_ptr` is non-zero and the thread's 1G quota stays at
 /// most `THREAD_QUOTA_1G_REFUND_CAP` after adding it, moves it into that quota and returns true; otherwise changes nothing and

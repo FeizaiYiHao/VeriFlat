@@ -1,4 +1,3 @@
-// Module group: `syscall_pci_bar_map_4k_exit`, `syscall_pci_bar_map_4k_directory`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_pci_bar_spec::*;
@@ -21,7 +20,6 @@ use veriflat_map_4k::map_4k::mmap_4k_build_structure_spec::{map_4k_directory_ran
 #[cfg(all(not(feature = "split-crates"), verus_keep_ghost))]
 use crate::kernel::implementation::map_4k::mmap_4k_build_structure_spec::{map_4k_directory_rank, map_4k_installed_directory};
 
-// ---- syscall_pci_bar_map_4k_exit.rs ----
 verus! {
 /// With the directories of `va` installed, its 2M window held through `window_perm`, and cpu `cpu_id`, its running thread, and the
 /// pagetable `pagetable` of the thread's process write-held: installs the IO leaf mapping the slot's page `addr` for the function of
@@ -192,7 +190,6 @@ pub(super) fn map_pci_bar_4k_install_and_exit(
 }
 } // verus!
 
-// ---- syscall_pci_bar_map_4k_directory.rs ----
 verus! {
 /// With cpu `cpu_id`, its running thread, and the pagetable `pagetable` of the thread's process write-held while the thread maps
 /// `va`: unless the entry of `level` on the walk of `va` is `present`, installs it with one directory step funded by the thread.

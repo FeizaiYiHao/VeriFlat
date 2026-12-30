@@ -1,8 +1,6 @@
-// Module group: `locker_unlocker_iommu_table`, `locker_unlocker_iommu_root_table`, `locker_unlocker_iommu_eof`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 
-// ---- locker_unlocker_iommu_table.rs ----
 verus! {
 impl KernelK {
     /// Write-locks one IOMMU table. The write lock is the IOTLB dirty marker: while it is held the table may hide leaves
@@ -115,7 +113,6 @@ impl KernelK {
 }
 } // verus!
 
-// ---- locker_unlocker_iommu_root_table.rs ----
 verus! {
 impl KernelK {
     pub fn wlock_iommu_root_table(&mut self, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)
@@ -199,7 +196,6 @@ impl KernelK {
 }
 }
 
-// ---- locker_unlocker_iommu_eof.rs ----
 verus! {
 /// Closes `inv()` after `wlock_iommu_table`: only the table's lock state moved, and the IOTLB present-leaf clause does
 /// not constrain a write-locked table.

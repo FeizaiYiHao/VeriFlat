@@ -1,4 +1,3 @@
-// Module group: `syscall_kill_container_pages_finish`, `syscall_kill_container_retire`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::super::syscall_kill_process::syscall_kill_process_spec::{KillCall, *};
@@ -24,7 +23,6 @@ use super::syscall_kill_container_retire_record::kill_container_retire_commit_an
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_container_retire_eof_entry::kill_container_retire_eof_object_pages;
 
-// ---- syscall_kill_container_pages_finish.rs ----
 verus! {
 /// With the 4K and 2M caches and the 4K, 2M, and 1G global pools of the marked container `ctn_ptr` drained, mark it ready to retire,
 /// record the step that starts retiring it, and release the allocator locks `kill_container_pages_allocator_locks` names.
@@ -150,7 +148,6 @@ pub(crate) fn kill_container_pages_retire_and_unlock(
 }
 } // verus!
 
-// ---- syscall_kill_container_retire.rs ----
 verus! {
 /// Retire the empty marked child `ctn_ptr` of `parent_ptr` into `owner_ptr`: lock its objects and `owner_ptr`'s pools and quotas, then its PCID counters and allocator. Remove the child, give its pages to `owner_ptr`, release its locks and cpu set `cpu_set_ptr`, and walk the parent again.
 pub(crate) fn kill_container_retire(

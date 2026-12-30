@@ -1,4 +1,3 @@
-// Module group: `reclaim_dangling_thread_helpers`, `wake_waiting_reply_caller`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -11,7 +10,6 @@ use super::wake_waiting_reply_caller_spec::wake_waiting_reply_caller_eof_transit
 #[cfg(verus_keep_ghost)]
 use super::wake_waiting_reply_caller_eof::wake_waiting_reply_caller_eof;
 
-// ---- reclaim_dangling_thread_helpers.rs ----
 verus! {
 /// With the killed dangling thread `dangling_ptr`, its page `pg_idx`, and the cache on `cpu_id` and quota of the 4K
 /// allocator `allc_ptr` of the page's owner `owner` write-held, and that cache not full: removes the dangling thread from
@@ -270,7 +268,6 @@ pub(super) fn reclaim_dangling_thread_drain_full_cache(
 }
 } // verus!
 
-// ---- wake_waiting_reply_caller.rs ----
 verus! {
 /// Schedule the waiting caller that the replying, exiting or killed thread `thrd_ptr` serves on shard `cpu_id` of its
 /// container's scheduler with `result`, drop the callee's caller link, call depth and callers record, and release the caller.

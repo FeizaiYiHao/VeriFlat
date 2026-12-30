@@ -1,8 +1,6 @@
-// Module group: `container_without_processes`, `cached_translation_target`, `pending_writes_target`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 
-// ---- container_without_processes.rs ----
 verus! {
 /// A live thread `t_ptr`, or one a killer holds, lies in a process its container owns.
 proof fn container_thread_own_process_at(k: KernelK, t_ptr: RwLockThreadPtr)
@@ -115,7 +113,6 @@ pub proof fn container_without_children_and_processes_owns_no_threads(k: KernelK
 }
 } // verus!
 
-// ---- cached_translation_target.rs ----
 verus! {
 /// A 4K translation that cpu `cpu_id` caches under a user PCID that is current or not marked for flush is a non-empty leaf of the cpu's
 /// dirty table for that PCID. A RAM leaf names the head of a `Mapped4k` page that records the leaf; an I/O leaf names a BAR page, which
@@ -281,7 +278,6 @@ pub proof fn kernel_inv_implies_iotlb_translation_names_mapped_4k_page_at(k: Ker
 }
 }
 
-// ---- pending_writes_target.rs ----
 verus! {
 /// The pending user store `s` of cpu `c` writes the page that its cpu's dirty table maps at the store's size, or a page of a
 /// PCI BAR (a store through an IO leaf): a cpu with a pending store is outside a kernel step, so it runs its recorded PCID,

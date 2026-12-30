@@ -1,10 +1,8 @@
-// Module group: `locker_unlocker_container`, `locker_unlocker_container_eof`, `locker_unlocker_quota_4k`, `locker_unlocker_quota_2m`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::locker_unlocker_allocator_eof::{allocator_acquire_conditions_implies_lock_id_acyclic, allocator_4k_lock_op_eof, allocator_2m_lock_op_eof};
 
-// ---- locker_unlocker_container.rs ----
 verus! {
 impl KernelK {
     /// Dynamically write-lock the running context's container for the concrete process owner `write_owner`, which ends the
@@ -262,7 +260,6 @@ impl KernelK {
 }
 } // verus!
 
-// ---- locker_unlocker_container_eof.rs ----
 verus! {
 /// Closes `inv()` after `wlock_container_unless_killed`: only the target entry's lock state moved.
 pub(super) proof fn wlock_container_eof(pre: KernelK, post: KernelK, ctn_ptr: RwLockContainerPtr, requested: LockOwnerId, acquired: bool)
@@ -409,7 +406,6 @@ pub(super) proof fn wunlock_container_eof(pre: KernelK, post: KernelK, pre_lctx:
 }
 } // verus!
 
-// ---- locker_unlocker_quota_4k.rs ----
 verus! {
 impl KernelK {
     pub fn wlock_allocator_quota_4k(&mut self, alloc_ptr_4k: RwLockPageAllocatorPtr, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)
@@ -514,7 +510,6 @@ impl KernelK {
 }
 } // verus!
 
-// ---- locker_unlocker_quota_2m.rs ----
 verus! {
 impl KernelK {
     pub fn wlock_allocator_quota_2m(&mut self, alloc_ptr_2m: RwLockPageAllocatorPtr, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)

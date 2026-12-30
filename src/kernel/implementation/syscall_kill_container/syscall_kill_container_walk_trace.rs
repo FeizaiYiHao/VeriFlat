@@ -1,3 +1,2 @@
-// `syscall_kill_container_walk_trace` was merged into `syscall_kill_container_trace`; this file keeps the module path `syscall_kill_container_walk_trace::*` resolving.
 #[cfg(verus_keep_ghost)]
 pub(crate) use super::syscall_kill_container_trace::{kill_container_idle_pre_from_k, kill_container_result_pre_from_k, kill_container_enter_pre_from_k, kill_container_enter_step_from_u, kill_container_trace_enter_step, kill_container_trace_release, kill_container_trace_from_entered, kill_container_mark_child_pre_from_k, kill_container_mark_root_pre_from_k, kill_container_mark_child_step_from_u, kill_container_mark_root_step_from_u, kill_container_finish_pre_from_k, kill_container_exit_step_from_u, kill_container_trace_exit_step, kill_container_trace_stutter};

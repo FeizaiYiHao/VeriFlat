@@ -1,10 +1,8 @@
-// Module group: `merge_2m_entry_folds`, `merge_2m_sequence_folds`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
 use vstd::{assert_sets_equal, assert_sets_equal_internal, assert_multisets_equal, assert_multisets_equal_internal};
 
-// ---- merge_2m_entry_folds.rs ----
 verus! {
 pub proof fn container_thread_and_perms_wf_implies_4k_fold_sum_ge_thread_quota(
     containers: ContainerLockedMap, processes: ProcessLockedMap, threads: ThreadLockedMap,
@@ -81,7 +79,6 @@ pub proof fn container_thread_and_perms_wf_implies_2m_fold_sum_ge_thread_quota(
 }
 }
 
-// ---- merge_2m_sequence_folds.rs ----
 verus! {
 pub open spec fn sequence_sum_step<A>(value: spec_fn(A) -> int) -> spec_fn(int, A) -> int {
     |sum: int, entry: A| sum + value(entry)

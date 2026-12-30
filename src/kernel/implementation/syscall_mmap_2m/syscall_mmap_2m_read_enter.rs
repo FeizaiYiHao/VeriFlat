@@ -1,4 +1,3 @@
-// Module group: `syscall_mmap_2m_read_enter`, `syscall_mmap_2m_lock_helpers`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_sets_equal, assert_sets_equal_internal};
 use crate::*;
@@ -7,7 +6,6 @@ use super::syscall_mmap_2m_read_windows::mmap_2m_read_lock_windows_and_map;
 use super::syscall_mmap_2m_spec::*;
 use super::syscall_mmap_2m_trace::*;
 
-// ---- syscall_mmap_2m_read_enter.rs ----
 verus! {
 /// With `cpu_id` and its current `thrd_ptr` write-held since the entry snapshot `entry_lctx` was aligned with and the
 /// thread's quota sufficient: read-locks the process pagetable and, if every 2M window of `va_range` exists, holds them all
@@ -173,7 +171,6 @@ pub(super) fn mmap_2m_try_read_enter(
 }
 } // verus!
 
-// ---- syscall_mmap_2m_lock_helpers.rs ----
 verus! {
 /// Write-locks `cpu_id` while it runs a live thread, then that thread, and with enough quota maps `va_range` through
 /// `mmap_2m_try_read_enter`, which keeps both locks to fill when reading finds a 2M window of the range missing. Returns the

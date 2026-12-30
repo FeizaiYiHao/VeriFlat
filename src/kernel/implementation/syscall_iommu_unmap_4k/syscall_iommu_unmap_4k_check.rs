@@ -1,10 +1,8 @@
-// Module group: `syscall_iommu_unmap_4k_check`, `syscall_iommu_unmap_4k_exit`, `syscall_iommu_unmap_4k_range`, `syscall_iommu_unmap_4k_reject`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_iommu_unmap_4k_spec::*;
 use super::syscall_iommu_unmap_4k_trace::*;
 
-// ---- syscall_iommu_unmap_4k_check.rs ----
 verus! {
 /// Validates the arguments, write-locks cpu `cpu_id` and its running thread's container and records the container lock step,
 /// then write-locks the process, the thread, and the process's IOMMU table, and checks that every iova of the range is a present
@@ -207,7 +205,6 @@ pub(super) fn iommu_unmap_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): T
 }
 } // verus!
 
-// ---- syscall_iommu_unmap_4k_exit.rs ----
 verus! {
 /// After the range is hidden, flushed and refunded: clear the progress, release the container first, then the IOMMU table, the
 /// thread, the process, and the cpu, and record the exit step that completes the syscall trace.
@@ -308,7 +305,6 @@ pub(super) fn iommu_unmap_4k_unlock_and_exit(
 }
 } // verus!
 
-// ---- syscall_iommu_unmap_4k_range.rs ----
 verus! {
 /// Hides every iova of `iova_range` in the write-held IOMMU table of the running thread's process, recording one leaf step
 /// per iova and advancing the thread's progress to the whole range.
@@ -675,7 +671,6 @@ pub(super) fn iommu_unmap_4k_reclaim_range(
 }
 } // verus!
 
-// ---- syscall_iommu_unmap_4k_reject.rs ----
 verus! {
 /// With cpu `cpu_id` and its running thread's container held since the snapshot, the second section's start, and the process
 /// and thread write-locked since, and nothing else held: releases the container first, then the thread, the process, and the

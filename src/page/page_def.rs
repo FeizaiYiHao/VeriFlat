@@ -1,4 +1,3 @@
-// Module group: `page_def`, `page_remove_4k`, `page_remove_2m`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use vstd::simple_pptr::*;
 use crate::define::*;
@@ -9,7 +8,6 @@ use crate::{iova_4k_valid, iova_2m_valid, iova_1g_valid};
 use crate::locks::*;
 use crate::linkedlist::*;
 
-// ---- page_def.rs ----
 verus! {
 pub struct Page {
     pub addr: PagePtr,
@@ -454,7 +452,6 @@ pub fn add_4k_iommu_mapping(page: &mut Page, iommu_table_ptr: RwLockPageTableRoo
 }
 }
 
-// ---- page_remove_4k.rs ----
 verus! {
 pub fn remove_shared_4k_mapping(page: &mut Page, pagetable_ptr: RwLockPageTableRoot, va: VAddr)
     requires
@@ -552,7 +549,6 @@ pub fn remove_last_4k_iommu_mapping_to_cache(page: &mut Page, iommu_table_ptr: R
 }
 }
 
-// ---- page_remove_2m.rs ----
 verus! {
 pub fn remove_shared_2m_mapping(page: &mut Page, pagetable_ptr: RwLockPageTableRoot, va: VAddr)
     requires

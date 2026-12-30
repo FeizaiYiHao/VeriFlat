@@ -1,9 +1,7 @@
-// Module group: `container_lock_step`, `container_lock_new_endpoint`, `container_lock_thread_exit`, `container_lock_kill_container`, `container_lock_new_container`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal, assert_seqs_equal_internal};
 use crate::*;
 
-// ---- container_lock_step.rs ----
 verus! {
 /// Changing only the lock modes of cpu `cpu_id` and of container `ctn_ptr`, to `mode`, the cpu's running state, and the
 /// container's recorded owner projects to those two entries' updates.
@@ -286,7 +284,6 @@ impl KernelSteps {
 }
 } // verus!
 
-// ---- container_lock_new_endpoint.rs ----
 verus! {
 /// A cpu that write-holds itself and the container it runs in, the container for the depth of the process it runs, projects
 /// to `cpu_and_container_held`.
@@ -380,7 +377,6 @@ pub proof fn kernel_new_endpoint_fields_and_process_thread_unlocks_implies_u_ste
 }
 } // verus!
 
-// ---- container_lock_thread_exit.rs ----
 verus! {
 /// A thread exit that keeps the exiting cpu write-held in its step projects that cpu, once released with its container
 /// (`cpu_and_container_unlocked`), unlocked and idle.
@@ -515,7 +511,6 @@ pub proof fn kernel_thread_exit_fields_and_process_unlock_implies_u_step(
 }
 } // verus!
 
-// ---- container_lock_kill_container.rs ----
 verus! {
 impl KernelSteps {
     /// `end_kernel_step_container_released` with the premises of `end_kernel_step_restored_locks`: the section released cpu
@@ -620,7 +615,6 @@ impl KernelSteps {
 }
 } // verus!
 
-// ---- container_lock_new_container.rs ----
 verus! {
 /// Releasing container `ctn_ptr` and changing nothing else projects to that container unlocked with no write owner.
 pub proof fn kernel_container_write_released_implies_u_step(pre: &KernelK, post: &KernelK, ctn_ptr: RwLockContainerPtr)

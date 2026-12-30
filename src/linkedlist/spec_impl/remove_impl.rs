@@ -1,10 +1,8 @@
-// Module group: `remove_impl`, `unlink_interior_node_eof`, `push_pop_eof`, `cursor`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use super::*;
 use vstd::prelude::*;
 use vstd::simple_pptr::*;
 use crate::*;
 
-// ---- remove_impl.rs ----
 verus! {
 impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
     pub fn unlink_interior_node(&mut self, addr: usize) -> (ret: (usize, Tracked<PointsTo<Node<T>>>))
@@ -166,7 +164,6 @@ impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
 }
 } // verus!
 
-// ---- unlink_interior_node_eof.rs ----
 verus! {
 impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
     /// EOF closure of `unlink_interior_node`: membership, list, endpoint, map, and uniqueness leaves.
@@ -278,7 +275,6 @@ impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
 }
 } // verus!
 
-// ---- push_pop_eof.rs ----
 verus! {
 impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
     /// EOF closure of `push_head` on a non-empty list: the permission, list, head, tail and map leaves.
@@ -419,7 +415,6 @@ impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
 }
 } // verus!
 
-// ---- cursor.rs ----
 verus! {
 impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
     pub fn cursor_head(&self) -> (ret: Option<usize>)

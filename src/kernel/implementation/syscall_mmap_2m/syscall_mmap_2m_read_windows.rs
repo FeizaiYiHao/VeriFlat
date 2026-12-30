@@ -1,4 +1,3 @@
-// Module group: `syscall_mmap_2m_finish`, `syscall_mmap_2m_read_windows`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_mmap_2m_spec::*;
@@ -7,7 +6,6 @@ use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use super::syscall_mmap_2m_map_range::mmap_2m_map_leaves_and_finish;
 use super::syscall_mmap_2m_precheck::{mmap_2m_precheck, Mmap2mPrecheck};
 
-// ---- syscall_mmap_2m_finish.rs ----
 verus! {
 /// With every page of `va_range` mapped by a present, writable, executable 2M leaf of the read-held pagetable, while holding
 /// `cpu_id`, its current `thrd_ptr` and the 2M windows of the range: clears the thread's progress, releases the windows, the
@@ -148,7 +146,6 @@ pub(super) fn mmap_2m_unlock_range_and_finish(
 }
 } // verus!
 
-// ---- syscall_mmap_2m_read_windows.rs ----
 verus! {
 /// With `pagetable_ptr` just read-locked through `pagetable_lock_perm` from `pre_k` and `pre_lctx`, which met the entry
 /// conditions of the read section, `va_range` above the kernel L4 entries and every 2M window of it present: holds those

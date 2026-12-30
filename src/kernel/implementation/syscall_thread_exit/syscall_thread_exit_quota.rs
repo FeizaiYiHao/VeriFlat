@@ -1,4 +1,3 @@
-// Module group: `syscall_thread_exit_quota`, `syscall_thread_exit_quota_helpers`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -6,7 +5,6 @@ use super::syscall_thread_exit_quota_spec::thread_exit_quota_eof_transition_fram
 #[cfg(verus_keep_ghost)]
 use super::syscall_thread_exit_quota_eof::thread_exit_quota_eof;
 
-// ---- syscall_thread_exit_quota.rs ----
 verus! {
 /// Return the whole `size` quota of the running last thread `thrd_ptr` and of its process `prc_ptr` to the `size`
 /// allocator of their container `ctn_ptr` under that allocator's quota lock, and record the return as the
@@ -90,7 +88,6 @@ pub(super) fn thread_exit_return_quota(
 }
 } // verus!
 
-// ---- syscall_thread_exit_quota_helpers.rs ----
 verus! {
 /// Return the whole 4K quota of the running last thread `thrd_ptr` and of its process `prc_ptr` to the 4K
 /// allocator of their container `ctn_ptr` under that allocator's quota lock, and record the return as the

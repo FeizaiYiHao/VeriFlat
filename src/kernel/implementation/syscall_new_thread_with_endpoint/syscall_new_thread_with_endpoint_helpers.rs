@@ -1,4 +1,3 @@
-// Module group: `syscall_new_thread_with_endpoint_helpers`, `syscall_new_thread_with_endpoint_release_helpers`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::super::syscall_new_thread::syscall_new_thread_helpers::create_thread_from_staged_page_merged;
@@ -12,7 +11,6 @@ use veriflat_kernel_core::attach_endpoint_reference_and_unlock;
 #[cfg(not(feature = "split-crates"))]
 use crate::kernel::implementation::attach_endpoint_reference_and_unlock::attach_endpoint_reference_and_unlock;
 
-// ---- syscall_new_thread_with_endpoint_helpers.rs ----
 verus! {
         pub(super) fn add_new_thread_with_endpoint(
             krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
@@ -164,7 +162,6 @@ verus! {
         }
 }
 
-// ---- syscall_new_thread_with_endpoint_release_helpers.rs ----
 verus! {
 /// Release phase of the endpoint-sharing thread creation: binds descriptor 0 of the scheduled new thread to the endpoint, unlocks the
 /// new thread's page and the scheduler shard, clears the staging thread's progress, and unlocks the staging thread, the process, and the

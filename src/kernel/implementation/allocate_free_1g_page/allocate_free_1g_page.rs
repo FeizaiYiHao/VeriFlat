@@ -1,4 +1,3 @@
-// Module group: `allocate_free_1g_page`, `allocate_free_1g_page_lemmas`, `allocate_free_1g_page_pop`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -6,7 +5,6 @@ use super::allocate_free_1g_page_pop_eof::{pop_stage_1g_page_eof_transition_fram
 #[cfg(verus_keep_ghost)]
 use super::allocate_free_1g_page_pop_postconditions::pop_stage_1g_page_eof_postconditions;
 
-// ---- allocate_free_1g_page.rs ----
 verus! {
     /// Allocate a single 1G page from the global pool of the container's 1G allocator (1G pages never enter a CPU cache). Caller holds the allocating thread's write-lock.
     pub fn allocate_free_1g_page(
@@ -132,7 +130,6 @@ verus! {
     }
 } // verus!
 
-// ---- allocate_free_1g_page_lemmas.rs ----
 verus! {
 /// A thread of container `ctn_ptr` with 1G quota left proves the global pool of the container's 1G allocator non-empty:
 /// the allocator's free pages are its pool pages (its CPU caches are empty) and cover every member of the 1G quota conservation sum.
@@ -229,7 +226,6 @@ pub proof fn kernel_inv_implies_container_allocator_1g_quota_bounded(krnl: &Kern
 }
 }
 
-// ---- allocate_free_1g_page_pop.rs ----
 verus! {
     /// Pops the head 1G page of the write-held global pool of `alloc_ptr_1g` and stages it on `thrd_ptr`.
     pub(super) fn pop_stage_1g_page(

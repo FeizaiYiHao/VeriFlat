@@ -283,6 +283,30 @@ pub(super) open spec fn share_mapping_4k_build_and_share_eol_loop_framing(
     }
 }
 
+proof fn share_mapping_4k_build_and_share_eol_held_objects_unchanged(
+    pre: KernelK, mid: KernelK, post: KernelK, pre_lctx: &LocalContext, mid_lctx: &LocalContext, pre_steps: &KernelSteps, mid_steps: &KernelSteps, i: nat, source_range: &VaRange4k, target_range: &VaRange4k,
+    source_thread: RwLockThreadPtr, quota_thread: RwLockThreadPtr, progress_thread: RwLockThreadPtr, target_process: RwLockProcessPtr, target_container: RwLockContainerPtr, cpu_id: CpuId,
+    source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, source_write_held: bool, target_write_held: bool,
+)
+    requires
+        share_mapping_4k_build_and_share_eol_loop_framing(pre, mid, pre_lctx, pre_steps, mid_steps, i, source_range, target_range, source_thread, quota_thread,
+            progress_thread, target_process, target_container, cpu_id, source_pagetable, target_pagetable, source_write_held, target_write_held),
+        typed_lock_maps_unchanged(pre_lctx, mid_lctx),
+        held_containers_unchanged(mid.ctn_mp, post.ctn_mp, mid_lctx),
+        held_processes_unchanged(mid.prc_mp, post.prc_mp, mid_lctx),
+        held_endpoints_unchanged(mid.edp_mp, post.edp_mp, mid_lctx),
+        held_iommu_tables_unchanged(mid.it_mp, post.it_mp, mid_lctx),
+        held_cpus_unchanged(mid.cpu_arr, post.cpu_arr, mid_lctx),
+        held_pages_unchanged(mid.pg_arr, post.pg_arr, mid_lctx),
+    ensures
+        held_containers_unchanged(pre.ctn_mp, post.ctn_mp, pre_lctx),
+        held_processes_unchanged(pre.prc_mp, post.prc_mp, pre_lctx),
+        held_endpoints_unchanged(pre.edp_mp, post.edp_mp, pre_lctx),
+        held_iommu_tables_unchanged(pre.it_mp, post.it_mp, pre_lctx),
+        held_cpus_unchanged(pre.cpu_arr, post.cpu_arr, pre_lctx),
+        held_pages_unchanged(pre.pg_arr, post.pg_arr, pre_lctx),
+{ reveal(share_mapping_4k_build_and_share_eol_loop_framing); }
+
 /// Loop state after leaf `i + 1` of `share_mapping_4k_build_and_share`, from the state after leaf `i` and the effect of
 /// `share_one_mapping_4k` on source leaf `source_va` and target slot `target_va`.
 pub(super) proof fn share_mapping_4k_build_and_share_eol_step(
@@ -387,6 +411,8 @@ pub(super) proof fn share_mapping_4k_build_and_share_eol_step(
         share_mapping_4k_build_and_share_eol_loop_framing(pre, post, pre_lctx, pre_steps, post_steps, (i + 1) as nat, source_range, target_range, source_thread, quota_thread,
             progress_thread, target_process, target_container, cpu_id, source_pagetable, target_pagetable, source_write_held, target_write_held),
 {
+    share_mapping_4k_build_and_share_eol_held_objects_unchanged(pre, mid, post, pre_lctx, mid_lctx, pre_steps, mid_steps, i as nat, source_range, target_range, source_thread, quota_thread,
+        progress_thread, target_process, target_container, cpu_id, source_pagetable, target_pagetable, source_write_held, target_write_held);
     reveal(share_mapping_4k_build_and_share_eol_loop_framing);
     share_4k_middle_steps_from_leaf(post_steps, mid_steps.view(), pre_steps.view().len() as int, cpu_id);
     target_slot_shared_implies_target_map_matches_next_shared_prefix(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k(), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).mapping_4k(),

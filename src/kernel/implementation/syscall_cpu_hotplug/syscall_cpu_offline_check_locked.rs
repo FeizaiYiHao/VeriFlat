@@ -1,4 +1,3 @@
-// Module group: `syscall_cpu_online_resume`, `syscall_cpu_halt_check`, `syscall_cpu_offline_check_locked`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_cpu_offline_check_spec::*;
@@ -6,7 +5,6 @@ use super::syscall_cpu_offline_check_trace::*;
 use super::syscall_cpu_offline_check::OfflineCheckResult;
 use super::syscall_cpu_offline_check_locked_helpers::cpu_offline_check_recheck;
 
-// ---- syscall_cpu_online_resume.rs ----
 verus! {
 pub enum OnlineResumeResult {
     StillOff,
@@ -78,7 +76,6 @@ pub fn cpu_online_resume(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCo
 }
 }
 
-// ---- syscall_cpu_halt_check.rs ----
 verus! {
 pub enum HaltCheckResult {
     /// The Idle cpu found its own shard empty and no offline request, and left its kernel step with its interrupt flag
@@ -189,7 +186,6 @@ pub fn cpu_halt_check(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalConte
 }
 }
 
-// ---- syscall_cpu_offline_check_locked.rs ----
 verus! {
 /// With `cpu_id` write-held and not Off, owned by `ctn_ptr` and running `current_thread` of `current_process`, if
 /// any: reads the container's request bit for the cpu under its flag lock. A clear bit releases the cpu and continues

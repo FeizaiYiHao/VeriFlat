@@ -1,4 +1,3 @@
-// Module group: `syscall_thread_exit_reclaim_quota_helpers`, `syscall_thread_exit_zombie`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_thread_exit_spec::*;
@@ -13,7 +12,6 @@ use super::syscall_thread_exit_zombie_spec::thread_exit_running_to_zombie_eof_tr
 #[cfg(verus_keep_ghost)]
 use super::syscall_thread_exit_zombie_eof::{thread_exit_running_to_zombie_eof, thread_exit_running_to_zombie_eof_fields};
 
-// ---- syscall_thread_exit_reclaim_quota_helpers.rs ----
 verus! {
 /// Return the `size` quota of the exiting last thread and of its process to their container as one recorded step,
 /// while the reclaimed page table and IOMMU table stay write-held.
@@ -301,7 +299,6 @@ pub(super) fn thread_exit_reclaim_release_tables(
 }
 } // verus!
 
-// ---- syscall_thread_exit_zombie.rs ----
 verus! {
 /// A refused exit of the running thread `thrd_ptr` of `prc_ptr` in `ctn_ptr` on the write-held cpu `cpu_id`: a killer marked the container
 /// of a root process (`root`) or the process otherwise. A thread its killer has already marked stays on its cpu and the call returns

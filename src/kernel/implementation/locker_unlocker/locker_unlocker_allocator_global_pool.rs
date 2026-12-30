@@ -1,10 +1,8 @@
-// Module group: `locker_unlocker_allocator_global_pool`, `locker_unlocker_allocator_global_pool_2m`, `locker_unlocker_allocator_global_pool_ordered`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 #[cfg(verus_keep_ghost)]
 use super::locker_unlocker_allocator_eof::{allocator_acquire_conditions_implies_lock_id_acyclic, allocator_4k_lock_op_eof, allocator_2m_lock_op_eof};
 use vstd::prelude::*;
 use crate::*;
 
-// ---- locker_unlocker_allocator_global_pool.rs ----
 verus! {
 impl KernelK {
     pub fn wlock_allocator_global_pool_4k(&mut self, alloc_ptr_4k: RwLockPageAllocatorPtr, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)
@@ -112,7 +110,6 @@ impl KernelK {
 }
 } // verus!
 
-// ---- locker_unlocker_allocator_global_pool_2m.rs ----
 verus! {
 impl KernelK {
     pub fn wlock_allocator_global_pool_2m(&mut self, alloc_ptr_2m: RwLockPageAllocatorPtr, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)
@@ -220,7 +217,6 @@ impl KernelK {
 }
 } // verus!
 
-// ---- locker_unlocker_allocator_global_pool_ordered.rs ----
 verus! {
 impl KernelK {
     /// Like `wlock_allocator_global_pool_4k`, but other 4K global pools may be held: same-size pools are ordered by their owning container (the pool minor).

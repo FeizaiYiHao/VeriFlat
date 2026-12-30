@@ -1,4 +1,3 @@
-// Module group: `allocate_free_4k_pages`, `allocate_free_4k_page_pop_impl`, `allocate_free_4k_page_sources`, `allocate_free_4k_page_pool_branch`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use vstd::assert_sets_equal;
 use crate::*;
@@ -12,7 +11,6 @@ use vstd::simple_pptr::*;
 use super::super::allocator_cache_spec::*;
 use super::refill_4k_cache_batch::refill_4k_cache_batch;
 
-// ---- allocate_free_4k_pages.rs ----
 verus! {
 pub open spec fn page_ptrs_to_indices(pages: Seq<PagePtr>) -> Set<PageIndex> {
     pages.map_values(|pg_ptr: PagePtr| page_ptr2page_index(pg_ptr)).to_set()
@@ -276,7 +274,6 @@ pub fn allocate_free_4k_pages<const N: usize>(
 }
 }
 
-// ---- allocate_free_4k_page_pop_impl.rs ----
 verus! {
     /// Pops the head 4k page of the CPU cache (`source` is `Some`) or the global pool (`None`) and stages it on `thrd_ptr`.
     #[inline(always)]
@@ -445,7 +442,6 @@ verus! {
     }
 } // verus!
 
-// ---- allocate_free_4k_page_sources.rs ----
 verus! {
     /// Pops the head 4k page of the write-locked CPU cache, releases the cache, and crosses the step boundary.
     pub(super) fn allocate_free_4k_page_from_cache(
@@ -722,7 +718,6 @@ verus! {
     }
 }
 
-// ---- allocate_free_4k_page_pool_branch.rs ----
 verus! {
     /// The global pool is non-empty with both the CPU cache and the pool write-held: refills the cache from the pool, pops its head page,
     /// releases the pool and the cache, and crosses the step boundary.

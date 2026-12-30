@@ -1,4 +1,3 @@
-// Module group: `allocation`, `commit`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use vstd::assert_sets_equal;
 use crate::*;
@@ -13,7 +12,6 @@ use super::*;
 use super::super::syscall_new_process_enter::enter_new_process_commit;
 use super::super::syscall_new_process_share_finish::share_and_finish_new_process;
 
-// ---- allocation.rs ----
 verus! {
 pub(super) fn allocate_new_process_with_iommu_pages(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
@@ -154,7 +152,6 @@ pub(super) fn allocate_new_process_with_iommu_pages(
 }
 }
 
-// ---- commit.rs ----
 verus! {
 pub(in super::super) fn commit_new_process_with_iommu_and_endpoint(
     krnl: &mut KernelK, source_range: &VaRange4k, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,

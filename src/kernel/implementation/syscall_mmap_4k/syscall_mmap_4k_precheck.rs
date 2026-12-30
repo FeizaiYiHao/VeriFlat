@@ -1,4 +1,3 @@
-// Module group: `syscall_mmap_4k_precheck`, `syscall_mmap_4k_map_owned`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -6,7 +5,6 @@ use super::syscall_mmap_4k_spec::mmap_4k_progress_after_leaf;
 #[cfg(verus_keep_ghost)]
 use super::syscall_mmap_4k_map_owned_eof::{map_owned_4k_page_eof, map_owned_4k_page_eof_transition_framing};
 
-// ---- syscall_mmap_4k_precheck.rs ----
 verus! {
 /// Result of the PageTable checks that precede construction for mmap(4K).
 pub(super) enum Mmap4kPrecheck {
@@ -98,7 +96,6 @@ pub(super) enum Mmap4kPrecheck {
     }
 }
 
-// ---- syscall_mmap_4k_map_owned.rs ----
 verus! {
 
     /// Publish one staged 4K page at a fresh virtual address whose L1 table

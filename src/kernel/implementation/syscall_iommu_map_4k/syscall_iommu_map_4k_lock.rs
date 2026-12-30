@@ -1,4 +1,3 @@
-// Module group: `syscall_iommu_map_4k_leaf_step`, `syscall_iommu_map_4k_exit`, `syscall_iommu_map_4k_range`, `syscall_iommu_map_4k_lock`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_iommu_map_4k_spec::*;
@@ -6,7 +5,6 @@ use super::syscall_iommu_map_4k_directory_step::iommu_map_4k_ensure_l1;
 #[cfg(verus_keep_ghost)]
 use super::syscall_iommu_map_4k_trace::*;
 
-// ---- syscall_iommu_map_4k_leaf_step.rs ----
 verus! {
 /// Map page `i` of `va_range` at page `i` of `iova_range`, installing each missing IOMMU directory level first; `k0` and `lctx0`
 /// are the state and lock context at the start of the range. Records one directory step per installed level and one leaf step.
@@ -170,7 +168,6 @@ pub(super) fn iommu_map_4k_map_one_page(
 }
 } // verus!
 
-// ---- syscall_iommu_map_4k_exit.rs ----
 verus! {
 /// After the whole range is mapped, clear progress, release the windows and every IOMMU-map lock, and record the exit step;
 /// `k0` and `lctx0` are the state and lock context at the start of the range.
@@ -315,7 +312,6 @@ pub(super) fn iommu_map_4k_exit(
 }
 } // verus!
 
-// ---- syscall_iommu_map_4k_range.rs ----
 verus! {
 /// Map page `i` of `va_range` at page `i` of `iova_range` for every `i`, installing each missing IOMMU directory level first,
 /// then clear progress, release the windows and every IOMMU-map lock, and record the exit step.
@@ -500,7 +496,6 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
 }
 } // verus!
 
-// ---- syscall_iommu_map_4k_lock.rs ----
 verus! {
 pub(super) struct IommuMap4kThreadLocked {
     pub ctn_ptr: RwLockContainerPtr, pub prc_ptr: RwLockProcessPtr, pub thrd_ptr: RwLockThreadPtr,

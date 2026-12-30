@@ -1,10 +1,8 @@
-// Module group: `locker_unlocker_scheduler_eof`, `locker_unlocker_pcid_allocator`, `locker_unlocker_pcid_counter`, `locker_unlocker_pcid_eof`, `locker_unlocker_endpoint`, `locker_unlocker_endpoint_eof`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::locker_unlocker_pcid_counter_eof::pcid_counter_lock_op_eof;
 
-// ---- locker_unlocker_scheduler_eof.rs ----
 verus! {
 /// Closes `inv()` after a scheduler-shard write lock or unlock: only the shard's lock state moved.
 pub(super) proof fn scheduler_shard_lock_op_eof(pre: KernelK, post: KernelK, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId)
@@ -37,7 +35,6 @@ pub(super) proof fn scheduler_shard_lock_op_eof(pre: KernelK, post: KernelK, sch
 }
 } // verus!
 
-// ---- locker_unlocker_pcid_allocator.rs ----
 verus! {
 impl KernelK {
     pub fn wlock_pcid_allocator(&mut self, allc_ptr: RwLockPcidAllocatorPtr, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)
@@ -132,7 +129,6 @@ impl KernelK {
 }
 } // verus!
 
-// ---- locker_unlocker_pcid_counter.rs ----
 verus! {
 impl KernelK {
     pub fn wlock_pcid_counter(&mut self, pcid_counters_table_ptr: RwLockPcidCountersPtr, pcid: Pcid, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)
@@ -225,7 +221,6 @@ impl KernelK {
 }
 }
 
-// ---- locker_unlocker_pcid_eof.rs ----
 verus! {
 /// A PCID-allocator lock or unlock keeps every allocator's reservations.
 proof fn pcid_allocator_lock_op_eof_reservations_kept(pre: KernelK, post: KernelK, allc_ptr: RwLockPcidAllocatorPtr)
@@ -347,7 +342,6 @@ pub(super) proof fn mark_pcid_needflush_eof(pre: KernelK, post: KernelK, lctx: L
 }
 } // verus!
 
-// ---- locker_unlocker_endpoint.rs ----
 verus! {
 impl KernelK {
     pub fn wlock_endpoint(&mut self, edp_ptr: RwLockEndpointPtr, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)
@@ -549,7 +543,6 @@ impl KernelK {
 }
 } // verus!
 
-// ---- locker_unlocker_endpoint_eof.rs ----
 verus! {
 /// Closes `inv()` after an endpoint write lock or unlock: only the target entry's lock state moved.
 pub(super) proof fn endpoint_lock_op_eof(pre: KernelK, post: KernelK, edp_ptr: RwLockEndpointPtr)

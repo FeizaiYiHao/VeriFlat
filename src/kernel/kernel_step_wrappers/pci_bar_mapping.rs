@@ -1,11 +1,9 @@
-// Module group: `pagetable_l3_hidden`, `killed_owner_sets_empty`, `thread_quota_exchange`, `pci_bar_mapping`, `current_translation_frame`, `thread_pagetable_lock_modes`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal};
 #[cfg(verus_keep_ghost)]
 use vstd::{assert_seqs_equal, assert_seqs_equal_internal};
 
-// ---- pagetable_l3_hidden.rs ----
 verus! {
 /// Hiding the resolving L3 entry `(l4i, l3i)` of the page table of a live process drops the windows under it from the table's window locks. The L2 page that entry links has the window `(l4i, l3i, 0)`, so the owning process's projected window locks lose it and the user projection changes.
 pub proof fn kernel_pagetable_l3_windows_removed_implies_u_neq(pre: &KernelK, post: &KernelK, pagetable: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index)
@@ -43,7 +41,6 @@ pub proof fn kernel_pagetable_l3_windows_removed_implies_u_neq(pre: &KernelK, po
 }
 } // verus!
 
-// ---- killed_owner_sets_empty.rs ----
 verus! {
 /// A container whose root process is removed owns no process: every owned process names it as its owning container, and a process in the map keeps that container's root process.
 pub proof fn container_root_removed_implies_no_owned_processes(k: KernelK, c: RwLockContainerPtr)
@@ -57,7 +54,6 @@ pub proof fn container_root_removed_implies_no_owned_processes(k: KernelK, c: Rw
 }
 } // verus!
 
-// ---- thread_quota_exchange.rs ----
 verus! {
 /// A transition that changes only page, allocator, and lock state besides one thread's 4K and 2M quotas projects to the U state with that thread's quotas set and the cpu's and thread's lock state and the cpu's op taken from `post`.
 pub proof fn kernel_thread_quotas_exchanged_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, thread: RwLockThreadPtr, quota_4k: usize, quota_2m: usize)
@@ -125,7 +121,6 @@ pub proof fn kernel_thread_quotas_exchanged_implies_u_step(pre: &KernelK, post: 
 }
 }
 
-// ---- pci_bar_mapping.rs ----
 verus! {
 /// In the projection, the 2M window `w` of the unlocked page table of the live process `prc_ptr` is unlocked when the table lists it: a
 /// thread that holds a window holds the table too.
@@ -294,7 +289,6 @@ pub proof fn kernel_pci_bar_unmapped_implies_u_step(pre: &KernelK, post: &Kernel
 
 }
 
-// ---- current_translation_frame.rs ----
 verus! {
 /// The `size` frame at `frame`, whose head page is `Owned4k`, `Owned2m` or `Owned1g` as `size` says, is named by no translation
 /// a cpu may still use and by no IOTLB translation in the projection of `k`.
@@ -454,7 +448,6 @@ broadcast proof fn kernel_owned_page_implies_u_iotlb_4k_entry_outside_frame_at(k
 }
 }
 
-// ---- thread_pagetable_lock_modes.rs ----
 verus! {
 /// Changing the lock mode of the thread `locked`, the lock mode and 2M window locks of the page table `table` of the live process
 /// `prc_ptr` with its mappings kept, and the progress of another thread `thread` changes in the complete projection only that thread's

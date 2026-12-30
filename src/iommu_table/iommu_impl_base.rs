@@ -1,11 +1,9 @@
-// Module group: `iommu_impl_base`, `iommu_impl_remove_base`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::entry::*;
 use super::page_map::*;
 use vstd::simple_pptr::*;
 
-// ---- iommu_impl_base.rs ----
 verus! {
 
 // exec
@@ -361,7 +359,6 @@ impl IommuTable {
 }
 } // verus!
 
-// ---- iommu_impl_remove_base.rs ----
 verus! {
 
 impl IommuTable {

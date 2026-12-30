@@ -1,4 +1,3 @@
-// Module group: `syscall_new_container_enter`, `syscall_new_container_commit_share`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::*;
@@ -6,7 +5,6 @@ use super::syscall_new_container_spec::*;
 use super::syscall_new_container_trace::*;
 use super::syscall_new_container_share::{create_new_container_root_thread_and_finish, share_new_container_range};
 
-// ---- syscall_new_container_enter.rs ----
 verus! {
 /// Records the new-container progress on the caller thread and ends the enter step, after the container lock step recorded at
 /// `start` from `pre`.
@@ -218,7 +216,6 @@ pub(super) fn enter_new_container_commit(
 }
 } // verus!
 
-// ---- syscall_new_container_commit_share.rs ----
 verus! {
 /// Shares the parent's range into the published child and finishes the call: the share steps, the finish step, the child
 /// release step, and the container release step after the partial trace that starts at `start`.

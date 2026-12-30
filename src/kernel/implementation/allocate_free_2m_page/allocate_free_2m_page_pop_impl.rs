@@ -1,4 +1,3 @@
-// Module group: `allocate_free_2m_page_pop_impl`, `allocate_free_2m_page_sources`, `allocate_free_2m_page_pool_branch`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 #[cfg(verus_keep_ghost)]
 use super::allocate_free_2m_page_pop_eof::{pop_stage_2m_page_eof_transition_framing, pop_stage_2m_page_eof};
 #[cfg(verus_keep_ghost)]
@@ -10,7 +9,6 @@ use crate::*;
 use super::super::allocator_cache_spec::*;
 use super::allocate_free_2m_impl_base::alloc_2m_scan_all_caches_and_pool;
 
-// ---- allocate_free_2m_page_pop_impl.rs ----
 verus! {
     /// Pops the head 2m page of the CPU cache (`source` is `Some`) or the global pool (`None`) and stages it on `thrd_ptr`.
     pub(super) fn pop_stage_2m_page(
@@ -175,7 +173,6 @@ verus! {
     }
 } // verus!
 
-// ---- allocate_free_2m_page_sources.rs ----
 verus! {
     /// Pops the head 2m page of the write-locked CPU cache, releases the cache, and crosses the step boundary.
     pub(super) fn allocate_free_2m_page_from_cache(
@@ -444,7 +441,6 @@ verus! {
     }
 }
 
-// ---- allocate_free_2m_page_pool_branch.rs ----
 verus! {
     /// The global pool is non-empty with both the CPU cache and the pool write-held: pops the head page of the pool, releases the pool
     /// and the cache, and crosses the step boundary.

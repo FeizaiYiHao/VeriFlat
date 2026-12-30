@@ -1,4 +1,3 @@
-// Module group: `syscall_schedule_helpers`, `syscall_schedule_lock_helpers`, `syscall_schedule_switch_unlock`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_schedule_spec::*;
@@ -8,7 +7,6 @@ use super::syscall_schedule_eof::scheduler_context_switch_eof;
 #[cfg(verus_keep_ghost)]
 use super::syscall_schedule::schedule_current_cpu_references_wf;
 
-// ---- syscall_schedule_helpers.rs ----
 verus! {
 /// Finish of the switch to the shard head `next_thread` on `cpu_id` once the cpu, shard, and threads are committed from
 /// `switch_k`, which is `entry_k` with the `(cpu_id, pcid)` needflush cell write-locked unless `same`: close the kernel invariant,
@@ -260,7 +258,6 @@ pub(super) fn schedule_switch_unlock_and_record(
 }
 } // verus!
 
-// ---- syscall_schedule_lock_helpers.rs ----
 verus! {
 /// With `cpu_id`, its shard of `sched_ptr`, and the live `current_process` and `current_thread`, if any, write-held since
 /// the entry snapshot: releases them all and finishes the call without recording a step.
@@ -725,7 +722,6 @@ pub(super) fn schedule_lock_queue_head(
 }
 } // verus!
 
-// ---- syscall_schedule_switch_unlock.rs ----
 verus! {
 /// With the `(cpu_id, pcid)` needflush cell unless `same`, `next_thread`, shard `cpu_id` of `sched_ptr`, the live `current_thread` and
 /// `current_process`, if any, and `cpu_id` write-held after the context switch: releases them all in that order.

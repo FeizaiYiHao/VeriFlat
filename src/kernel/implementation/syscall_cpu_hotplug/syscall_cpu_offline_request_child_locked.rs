@@ -1,4 +1,3 @@
-// Module group: `syscall_cpu_offline_request_child_locked`, `syscall_cpu_online_child_locked`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_cpu_hotplug_spec::*;
@@ -8,7 +7,6 @@ use super::syscall_cpu_offline_request_eof::{cpu_offline_request_eof, cpu_offlin
 #[cfg(verus_keep_ghost)]
 use super::syscall_cpu_online_child_eof::{cpu_online_child_eof, cpu_online_child_eof_transition_framing};
 
-// ---- syscall_cpu_offline_request_child_locked.rs ----
 verus! {
 /// With `cpu_id` and the caller's live, non-zombie container `caller_ptr` write-held since the container lock step, at the start
 /// of the call's second section, asks `target_cpu_id`, a cpu of the `child_idx`-th child, to go Off under the child's request cell
@@ -208,7 +206,6 @@ pub(super) fn cpu_offline_request_child_locked(
 }
 }
 
-// ---- syscall_cpu_online_child_locked.rs ----
 verus! {
 /// With `cpu_id` and the caller's live, non-zombie container `caller_ptr` write-held since the container lock step, at the start
 /// of the call's second section, brings `target_cpu_id`, an Off cpu of the `child_idx`-th child, back to Idle under the child's

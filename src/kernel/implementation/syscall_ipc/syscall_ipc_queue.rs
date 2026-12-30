@@ -1,9 +1,7 @@
-// Module group: `syscall_ipc_queue`, `syscall_ipc_queue_eof`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use vstd::simple_pptr::*;
 use crate::*;
 
-// ---- syscall_ipc_queue.rs ----
 verus! {
 pub(super) fn ipc_block_thread_on_endpoint(
     thread_map: &mut ThreadLockedMap, Tracked(lctx): Tracked<&LocalContext>, thrd_ptr: RwLockThreadPtr,
@@ -378,7 +376,6 @@ pub(super) fn ipc_dequeue_endpoint_waiter(endpoint_map: &mut EndpointLockedMap, 
 }
 } // verus!
 
-// ---- syscall_ipc_queue_eof.rs ----
 verus! {
 /// Closes `thread_objects_wf` after `ipc_block_thread_on_endpoint`: only the write-held thread entry changed, and with no recorded
 /// progress it is no transit thread's partner.

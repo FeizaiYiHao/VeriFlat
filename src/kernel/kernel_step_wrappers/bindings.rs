@@ -1,9 +1,7 @@
-// Module group: `kill_retire`, `kill_container`, `kill_container_retire`, `kill_container_pages`, `kill_container_cpus`, `kill_container_walk`, `bindings`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal};
 
-// ---- kill_retire.rs ----
 verus! {
 /// Retiring the zombie process `prc_ptr`, whose parent is `parent_ptr`, drops it from the process projection, from
 /// its parent's children, and from its ancestors' subtrees, drops it from the processes of its container `ctn_ptr`,
@@ -95,7 +93,6 @@ pub proof fn kernel_zombie_process_retired_implies_u_step(
 }
 } // verus!
 
-// ---- kill_container.rs ----
 verus! {
 /// Freeing a page of the container `owner`, `origin` or one of its ancestors, to the 4K allocator `allc_ptr` of
 /// `owner` while crediting that allocator's quota by one grows only the 4K quota of `owner` in the complete projection,
@@ -234,7 +231,6 @@ pub proof fn kernel_zombie_root_process_retired_implies_u_step(
 }
 }
 
-// ---- kill_container_retire.rs ----
 verus! {
 /// Retiring the container `ctn_ptr` with parent `parent_ptr` drops it with its scheduler, cpu set, offline
 /// request table, PCID allocator, and allocators from the projection, drops it from its parent's children and from the
@@ -355,7 +351,6 @@ pub proof fn kernel_container_retired_implies_u_step(pre: &KernelK, post: &Kerne
 }
 }
 
-// ---- kill_container_pages.rs ----
 verus! {
 /// Moving a free 4K page, which spans the pages `moved` of the container `src`, from `src` to the container `dst`
 /// while one page of 4K quota moves from the 4K allocator of `src` to that of `dst` changes only those two containers'
@@ -601,7 +596,6 @@ pub proof fn container_allocators_hold_no_quota_implies_projected_container_quot
 }
 } // verus!
 
-// ---- kill_container_cpus.rs ----
 verus! {
 /// Write-locking and marking the cpu set of the container `ctn_ptr` changes only that container's cpu-set lock
 /// mode and mark in the projection.
@@ -726,7 +720,6 @@ pub proof fn kernel_container_without_cpus_implies_u(krnl: &KernelK, ctn_ptr: Rw
 { kernel_container_without_cpus_below_implies_u_cpus_below_not_owned(krnl, ctn_ptr, NUM_CPUS); }
 }
 
-// ---- kill_container_walk.rs ----
 verus! {
 /// Write-locking and marking the unmarked container `ctn_ptr` changes only its lock mode and kill mark in the
 /// projection.
@@ -762,7 +755,6 @@ pub proof fn kernel_container_locked_and_marked_implies_u_step(before: &KernelK,
 }
 }
 
-// ---- bindings.rs ----
 verus! {
 /// Every cpu slot of the user projection, without unfolding the other projected maps.
 pub proof fn kernel_k_to_kernel_u_implies_cpu_array_from_cpu_arr(krnl: &KernelK)

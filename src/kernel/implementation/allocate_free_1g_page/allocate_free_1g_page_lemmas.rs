@@ -1,4 +1,3 @@
-// `allocate_free_1g_page_lemmas` was merged into `allocate_free_1g_page`; this file keeps the module path `allocate_free_1g_page_lemmas::*` resolving.
 #[cfg(verus_keep_ghost)]
 pub use super::allocate_free_1g_page::kernel_inv_implies_container_allocator_1g_quota_bounded;
 #[cfg(verus_keep_ghost)]

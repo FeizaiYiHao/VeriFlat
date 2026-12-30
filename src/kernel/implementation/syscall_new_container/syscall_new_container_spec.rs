@@ -1,4 +1,3 @@
-// Module group: `syscall_new_container_spec`, `syscall_new_container_cpu_spec`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 #[cfg(feature = "split-crates")]
@@ -6,7 +5,6 @@ use veriflat_kernel_core::kernel_u_new_thread_changed;
 #[cfg(all(not(feature = "split-crates"), verus_keep_ghost))]
 use crate::kernel::kernel_step_spec::kernel_u_new_thread_changed;
 
-// ---- syscall_new_container_spec.rs ----
 verus! {
 /// The result of `syscall_new_container`, in the implementation's check order: from the state at entry `pre`, malformed
 /// arguments or funding, a cpu no longer Running or marked by a killer, a killed parent container, and a parent write-held
@@ -364,7 +362,6 @@ pub open spec fn new_container_syscall_spec(
 }
 }
 
-// ---- syscall_new_container_cpu_spec.rs ----
 verus! {
 /// Moves one Off CPU owned by the parent container into the new child container's
 /// CPU set. Every other kernel object is unchanged.

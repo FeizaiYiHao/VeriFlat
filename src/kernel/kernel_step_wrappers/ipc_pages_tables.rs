@@ -1,9 +1,7 @@
-// Module group: `new_thread_finish_maps`, `ipc_pages_tables`, `iommu_table_steps`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal, assert_sets_equal};
 use crate::*;
 
-// ---- new_thread_finish_maps.rs ----
 // Per-key and per-map K->U lemmas of the new-thread exit steps.
 
 verus! {
@@ -94,7 +92,6 @@ pub proof fn kernel_new_thread_fields_and_parent_unlocks_source_runlocked_implie
 
 } // verus!
 
-// ---- ipc_pages_tables.rs ----
 verus! {
 /// Read-locking `source_table` and read-locking `target_table` (write-locking it when `write_target`) on cpu `cpu_id`, holding their 2M
 /// windows, and replacing `thread`'s progress adds `cpu_id` as a reader of the source table and as a reader or the writer of the target
@@ -390,7 +387,6 @@ proof fn kernel_pagetable_pair_lock_modes_changed_implies_u_process_map(
 }
 }
 
-// ---- iommu_table_steps.rs ----
 verus! {
 /// Invalidating the valid IOTLB domain `did`, with the K-only context cache free to change and no other kernel field
 /// changed, changes only that domain of the IOTLB projection, to its new K contents, and keeps every other domain; the

@@ -1,4 +1,3 @@
-// Module group: `syscall_new_container_share_helpers`, `syscall_new_container_child_table_release`, `syscall_new_container_cpu`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 #[cfg(not(feature = "split-crates"))]
@@ -8,7 +7,6 @@ use super::syscall_new_container_cpu_spec::new_container_cpu_transfer_eof_transi
 #[cfg(verus_keep_ghost)]
 use super::syscall_new_container_cpu_eof::new_container_cpu_transfer_eof;
 
-// ---- syscall_new_container_share_helpers.rs ----
 verus! {
 /// Release phase of the child's root-thread creation: unlocks the child's and the parent's held windows of the range, the child
 /// process, both page tables, the new thread's page, and the scheduler shard, clears the staging thread's progress, attaches the
@@ -614,7 +612,6 @@ fn release_new_container_caller_side_locks(
 }
 }
 
-// ---- syscall_new_container_child_table_release.rs ----
 verus! {
 /// First release phase of the child's root-thread creation: unlocks the child's and the parent's held windows of the range, the
 /// child process, both page tables, the new thread's page, and the scheduler shard, leaving the thread and endpoint locks held.
@@ -785,7 +782,6 @@ pub(super) fn release_new_container_child_table_locks(
 }
 }
 
-// ---- syscall_new_container_cpu.rs ----
 verus! {
 /// Moves the write-held Off CPU from the parent CPU set into the child CPU set,
 /// then releases that CPU and both CPU sets.

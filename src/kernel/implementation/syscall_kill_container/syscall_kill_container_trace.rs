@@ -1,4 +1,3 @@
-// Module group: `syscall_kill_container_trace`, `syscall_kill_container_cpus_trace`, `syscall_kill_container_pages_trace`, `syscall_kill_container_retire_trace`, `syscall_kill_container_walk_trace`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use vstd::{assert_seqs_equal, assert_seqs_equal_internal, assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
@@ -9,7 +8,6 @@ use super::super::syscall_kill_process::syscall_kill_process_spec::{*, kill_kill
 #[cfg(verus_keep_ghost)]
 use super::super::syscall_kill_process::syscall_kill_process_walk_spec::{KillScope, kill_scope_progress};
 
-// ---- syscall_kill_container_trace.rs ----
 verus! {
 /// The killer's cpu, its process `prc_ptr`, itself `thrd_ptr`, its cpu's container, and the marked container `ctn_ptr`
 /// below that container, all write-held on `krnl`, are write-locked by `cpu_id` on the projection, and the empty zombie
@@ -121,7 +119,6 @@ pub(crate) proof fn kill_container_trace_push(steps: &KernelSteps, before: Seq<K
 }
 } // verus!
 
-// ---- syscall_kill_container_cpus_trace.rs ----
 verus! {
 /// The killer on `cpu_id` write-holding its cpu, its cpu's container, its process `prc_ptr`, itself `thrd_ptr`,
 /// and the marked container `ctn_ptr` below its cpu's container satisfies the container kill's step precondition
@@ -265,7 +262,6 @@ pub(crate) proof fn kill_container_start_pages_step_from_u(pre: KernelU, post: K
 { reveal(kill_container_start_pages_step); }
 } // verus!
 
-// ---- syscall_kill_container_pages_trace.rs ----
 verus! {
 /// The killer on `cpu_id` write-holding its cpu, its cpu's container, its process `prc_ptr`, itself `thrd_ptr`,
 /// and the marked container `ctn_ptr` below its cpu's container whose free pages it moves satisfies the container
@@ -368,7 +364,6 @@ pub(crate) proof fn kill_container_start_retire_step_from_u(pre: KernelU, post: 
 { reveal(kill_container_start_retire_step); }
 } // verus!
 
-// ---- syscall_kill_container_retire_trace.rs ----
 verus! {
 /// The killer on `cpu_id` write-holding its cpu, its cpu's container, its process `prc_ptr`, itself `thrd_ptr`,
 /// and the marked container `ctn_ptr` below its cpu's container it retires, which has a parent and owns no child
@@ -475,7 +470,6 @@ pub(crate) proof fn kill_container_retire_step_from_u(
 }
 } // verus!
 
-// ---- syscall_kill_container_walk_trace.rs ----
 verus! {
 /// A cpu that is not running or is marked by a killer makes the container kill return CpuIdle.
 pub(crate) proof fn kill_container_idle_pre_from_k(krnl: &KernelK, cpu_id: CpuId, child_idx: usize)

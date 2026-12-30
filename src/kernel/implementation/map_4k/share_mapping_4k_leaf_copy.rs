@@ -1,4 +1,3 @@
-// Module group: `share_mapping_4k_leaf_copy`, `share_mapping_4k_precheck_helpers`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
@@ -7,7 +6,6 @@ use super::share_mapping_4k::share_mapping_4k_leaf_ready;
 use super::share_mapping_4k_eof::*;
 use super::share_mapping_4k::*;
 
-// ---- share_mapping_4k_leaf_copy.rs ----
 verus! {
 /// Copies the ready source 4K leaf `source_va` into `target_pagetable` at `target_va` and records the new mapping on the shared page under that page's own lock.
 /// Both tables are held in either mode, `target_write_held` names the target's mode, and this thread already holds the target's 2M window around `target_va`.
@@ -194,7 +192,6 @@ pub(super) fn share_one_mapping_4k_copy_leaf(
 }
 }
 
-// ---- share_mapping_4k_precheck_helpers.rs ----
 verus! {
 /// Reads the runtime owner of the page behind source leaf `i` under a transient page write lock and checks it against `target_container`.
 /// The source table is held in either mode; only this thread's held 2M windows keep their leaves across the closing step boundary.

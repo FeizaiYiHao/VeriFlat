@@ -1,8 +1,6 @@
-// Module group: `page_2m_region`, `page_1g_region`. Neighbours in declaration order, merged so that Verus verifies them in one bucket.
 use vstd::prelude::*;
 use crate::*;
 
-// ---- page_2m_region.rs ----
 verus! {
 pub open spec fn page_2m_tail_indices(head: PageIndex) -> Set<PageIndex> {
     Set::range((head + 1) as usize, (head + 512) as usize)
@@ -189,7 +187,6 @@ pub proof fn page_ptr_2m_valid_implies_page_index_2m_valid(pg_ptr: PagePtr)
 }
 }
 
-// ---- page_1g_region.rs ----
 verus! {
 /// The page pointers of the first `count` pages of the 1G region at `head`.
 pub open spec fn page_1g_ptr_prefix(head: PageIndex, count: nat) -> Set<PagePtr>
