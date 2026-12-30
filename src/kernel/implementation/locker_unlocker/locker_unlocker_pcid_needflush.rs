@@ -1,7 +1,85 @@
-#[cfg(verus_keep_ghost)]
-use super::locker_unlocker_pcid_eof::{wlock_pcid_needflush_eof, wunlock_pcid_needflush_eof, mark_pcid_needflush_eof};
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use super::locker_unlocker_pcid_eof::{wlock_pcid_needflush_eof, wunlock_pcid_needflush_eof, mark_pcid_needflush_eof};
+use vstd::assert_seqs_equal;
+
+verus! {
+/// Closes `inv()` after a cpu-set write lock or unlock: only the target entry's lock state moved.
+pub(super) proof fn cpu_set_lock_op_eof(pre: KernelK, post: KernelK, cpu_set_ptr: RwLockCpuSetPtr)
+    requires
+        pre.inv(),
+        pre.cpu_set_mp.dom().contains(cpu_set_ptr),
+        post == (KernelK { cpu_set_mp: post.cpu_set_mp, ..pre }),
+        post.cpu_set_mp.perms_wf(),
+        post.cpu_set_mp.unchanged_except(&pre.cpu_set_mp, cpu_set_ptr),
+        post.cpu_set_mp.spec_index(cpu_set_ptr).inv(),
+        post.cpu_set_mp.spec_index(cpu_set_ptr).view() == pre.cpu_set_mp.spec_index(cpu_set_ptr).view(),
+        post.cpu_set_mp.spec_index(cpu_set_ptr).view_rodata() == pre.cpu_set_mp.spec_index(cpu_set_ptr).view_rodata(),
+        post.cpu_set_mp.spec_index(cpu_set_ptr).view_ghost() == pre.cpu_set_mp.spec_index(cpu_set_ptr).view_ghost(),
+        post.cpu_set_mp.spec_index(cpu_set_ptr).being_killed() == pre.cpu_set_mp.spec_index(cpu_set_ptr).being_killed(),
+        !pre.cpu_set_mp.spec_index(cpu_set_ptr).being_killed() || post.cpu_set_mp.spec_index(cpu_set_ptr) == pre.cpu_set_mp.spec_index(cpu_set_ptr),
+    ensures
+        post.inv(),
+        forall|c: RwLockContainerPtr| #![trigger post.cpu_set_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().cpu_set)]
+            pre.ctn_mp.dom().contains(c) && pre.ctn_mp.spec_index(c).view_rodata().view().cpu_set != cpu_set_ptr
+                ==> post.cpu_set_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().cpu_set) == pre.cpu_set_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().cpu_set),
+{
+    assert(cpu_set_objects_wf(post.cpu_set_mp)) by { reveal(cpu_set_objects_wf); };
+    assert(post.memory_management_inv()) by { cpu_set_pages_wf_preserved_for_page_state_eq(pre.cpu_set_mp, post.cpu_set_mp, pre.pg_arr, post.pg_arr); };
+    assert(cpu_set_invariant_fields_unchanged(pre.cpu_set_mp, post.cpu_set_mp)) by { cpu_set_lock_op_implies_cpu_set_invariant_fields_unchanged(pre.cpu_set_mp, post.cpu_set_mp, cpu_set_ptr); };
+    assert(cpu_set_kill_mark_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp)) by { reveal(cpu_set_kill_mark_wf); };
+    assert(post.process_management_inv()) by { reveal(container_cpu_wf); reveal(container_cpu_set_wf); };
+    assert(post.inv()) by { reveal(cpu_dirty_map_process_in_cpu_container); };
+    reveal(container_cpu_set_wf);
+}
+
+/// Closes `inv()` after `wlock_cpu_set_and_mark_kill`: the cpu set of the marked container `ctn_ptr`, which owns no
+/// process or thread, is write-locked by the thread that write-holds the killer's process and marked for that killer.
+pub(super) proof fn mark_kill_cpu_set_eof(pre: KernelK, post: KernelK, pre_lctx: LocalContext, ctn_ptr: RwLockContainerPtr, cpu_set_ptr: RwLockCpuSetPtr, killer_info: KillerInfo)
+    requires
+        pre.inv(),
+        pre.ctn_mp.dom().contains(ctn_ptr),
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set == cpu_set_ptr,
+        pre.ctn_mp.spec_index(ctn_ptr).killer_info() == Some(killer_info),
+        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
+        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_thrds.view().is_empty(),
+        typed_lock_map_contains_mode(pre_lctx.process_lock_map(), killer_info.prc_ptr, TypedLockMode::Write),
+        typed_lock_maps_aligned(&pre, &pre_lctx),
+        post == (KernelK { cpu_set_mp: post.cpu_set_mp, ..pre }),
+        post.cpu_set_mp.perms_wf(),
+        post.cpu_set_mp.unchanged_except(&pre.cpu_set_mp, cpu_set_ptr),
+        post.cpu_set_mp.spec_index(cpu_set_ptr).inv(),
+        post.cpu_set_mp.spec_index(cpu_set_ptr).view() == pre.cpu_set_mp.spec_index(cpu_set_ptr).view(),
+        post.cpu_set_mp.spec_index(cpu_set_ptr).view_rodata() == pre.cpu_set_mp.spec_index(cpu_set_ptr).view_rodata(),
+        post.cpu_set_mp.spec_index(cpu_set_ptr).view_ghost() == pre.cpu_set_mp.spec_index(cpu_set_ptr).view_ghost(),
+        post.cpu_set_mp.spec_index(cpu_set_ptr).killer_info() == Some(killer_info),
+        post.cpu_set_mp.spec_index(cpu_set_ptr).wlocked_by_thread(pre_lctx.thread_id()),
+    ensures
+        post.inv(),
+{
+    assert(cpu_set_objects_wf(post.cpu_set_mp)) by { reveal(cpu_set_objects_wf); };
+    assert(post.memory_management_inv()) by { cpu_set_pages_wf_preserved_for_page_state_eq(pre.cpu_set_mp, post.cpu_set_mp, pre.pg_arr, post.pg_arr); };
+    assert(cpu_set_invariant_fields_unchanged(pre.cpu_set_mp, post.cpu_set_mp)) by { cpu_set_lock_op_implies_cpu_set_invariant_fields_unchanged(pre.cpu_set_mp, post.cpu_set_mp, cpu_set_ptr); };
+    assert(cpu_set_kill_mark_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp)) by {
+        container_cpu_set_wf_container_at(pre.ctn_mp, pre.cpu_set_mp, ctn_ptr); pre.prc_mp.typed_lock_map_aligned_write_at(pre_lctx.process_lock_map(), pre_lctx.thread_id(), killer_info.prc_ptr);
+        reveal(cpu_set_kill_mark_wf);
+    };
+    assert(post.process_management_inv()) by { reveal(container_cpu_wf); reveal(container_cpu_set_wf); };
+    assert(post.inv()) by { reveal(cpu_dirty_map_process_in_cpu_container); };
+}
+
+/// Relocking one cpu set back to its original lock mode keeps every container field, quota, and cpu-set lock mode.
+pub proof fn container_nonlock_fields_and_quotas_unchanged_for_cpu_set_relock(pre: &KernelK, post: &KernelK, cpu_set_ptr: RwLockCpuSetPtr)
+    requires
+        container_cpu_set_wf(pre.ctn_mp, pre.cpu_set_mp),
+        *post == (KernelK { cpu_set_mp: post.cpu_set_mp, ..*pre }),
+        post.cpu_set_mp.unchanged_except(&pre.cpu_set_mp, cpu_set_ptr),
+        post.cpu_set_mp.spec_index(cpu_set_ptr).lock_state_u() == pre.cpu_set_mp.spec_index(cpu_set_ptr).lock_state_u(),
+        post.cpu_set_mp.spec_index(cpu_set_ptr).being_killed() == pre.cpu_set_mp.spec_index(cpu_set_ptr).being_killed(),
+    ensures kernel_container_nonlock_fields_and_quotas_unchanged(pre, post),
+{ reveal(kernel_container_nonlock_fields_and_quotas_unchanged); reveal(container_cpu_set_wf); }
+} // verus!
 
 verus! {
 impl KernelK {
@@ -164,3 +242,188 @@ impl KernelK {
     }
 }
 }
+
+verus! {
+
+impl KernelK {
+    pub fn wlock_cpu_offline_flag(&mut self, flags_ptr: RwLockCpuOfflineFlagsPtr, cpu_id: CpuId, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)
+        requires
+            old(self).inv(),
+            old(self).cpu_offline_mp.dom().contains(flags_ptr),
+            index_valid(NUM_CPUS, cpu_id),
+            old(lctx).lock_phase() is Acquire,
+            typed_lock_maps_aligned(old(self), old(lctx)),
+            // An ordinary caller holds only non-Off cpus and containers no deeper than the table and, when the table is its own
+            // running cpu's, that cpu's process and thread. A killer of a deeper table holds its own cpu, Idle cpus no deeper
+            // than the table, its process, thread, and container, objects it marked, and flags below this one.
+            ({
+                let depth = old(self).cpu_offline_mp.spec_index(flags_ptr).ctn_depth.view();
+                let cpu_i = old(lctx).cpu_id();
+                let cpu = old(self).cpu_arr.spec_index(cpu_i).view().view().view();
+                ||| {
+                    &&& old(lctx).cpu_offline_flag_lock_map().dom().is_empty()
+                    &&& forall|i: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(i)] old(lctx).cpu_lock_map().dom().contains(i) ==> !(old(self).cpu_arr.spec_index(i).view().view().view().state is Off)
+                    &&& forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)] old(lctx).process_lock_map().dom().contains(p)
+                        ==> index_valid(NUM_CPUS, cpu_i) && old(lctx).cpu_lock_map().dom().contains(cpu_i) && cpu.state is Running && cpu.current_prc == Some(p) && flags_ptr == cpu_offline_flags_ptr(cpu.owning_ctn)
+                    &&& forall|t: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(t)] old(lctx).thread_lock_map().dom().contains(t)
+                        ==> index_valid(NUM_CPUS, cpu_i) && old(lctx).cpu_lock_map().dom().contains(cpu_i) && cpu.state is Running && cpu.current_thrd == Some(t) && flags_ptr == cpu_offline_flags_ptr(cpu.owning_ctn)
+                    &&& old(lctx).cpu_set_lock_map().dom().is_empty()
+                    &&& old(lctx).page_lock_map().dom().is_empty() && old(lctx).pcid_needflush_lock_map().dom().is_empty() && old(lctx).endpoint_lock_map().dom().is_empty()
+                    &&& old(lctx).pcid_counter_lock_map().dom().is_empty()
+                    &&& old(lctx).scheduler_lock_map().dom().is_empty() && old(lctx).pcid_allocator_lock_map().dom().is_empty() && old(lctx).pagetable_lock_map().dom().is_empty()
+                    &&& old(lctx).iommu_table_lock_map().dom().is_empty() && old(lctx).iommu_root_table_lock_map().dom().is_empty()
+                    &&& old(lctx).holds_no_allocator_locks(PageSize::SZ4k) && old(lctx).holds_no_allocator_locks(PageSize::SZ2m) && old(lctx).holds_no_allocator_locks(PageSize::SZ1g)
+                    &&& forall|i: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(i)] old(lctx).cpu_lock_map().dom().contains(i) ==> old(self).cpu_arr.spec_index(i).view().view().view().ctn_depth <= depth
+                    &&& forall|c: RwLockContainerPtr| #![trigger old(lctx).container_lock_map().dom().contains(c)] old(lctx).container_lock_map().dom().contains(c) ==> old(self).ctn_mp.spec_index(c).view_rodata().view().depth <= depth
+                }
+                ||| {
+                    &&& index_valid(NUM_CPUS, cpu_i)
+                    &&& old(lctx).cpu_lock_map().dom().contains(cpu_i)
+                    &&& forall|i: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(i)] old(lctx).cpu_lock_map().dom().contains(i) && i != cpu_i
+                        ==> old(self).cpu_arr.spec_index(i).view().view().view().state is Idle && old(self).cpu_arr.spec_index(i).view().view().view().ctn_depth <= depth
+                    &&& cpu.state is Running
+                    &&& cpu.ctn_depth < depth
+                    &&& forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)] old(lctx).process_lock_map().dom().contains(p) && cpu.current_prc != Some(p) ==> old(self).prc_mp.spec_index(p).being_killed()
+                    &&& forall|t: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(t)] old(lctx).thread_lock_map().dom().contains(t) && cpu.current_thrd != Some(t) ==> old(self).thrd_mp.spec_index(t).being_killed()
+                    &&& forall|c: RwLockContainerPtr| #![trigger old(lctx).container_lock_map().dom().contains(c)] old(lctx).container_lock_map().dom().contains(c) && c != cpu.owning_ctn ==> old(self).ctn_mp.spec_index(c).being_killed()
+                    &&& forall|s: RwLockCpuSetPtr| #![trigger old(lctx).cpu_set_lock_map().dom().contains(s)] old(lctx).cpu_set_lock_map().dom().contains(s) ==> old(self).cpu_set_mp.spec_index(s).being_killed()
+                    &&& typed_lock_map_2d_ids_lt(old(lctx).cpu_offline_flag_lock_map(), old(self).cpu_offline_mp.spec_index(flags_ptr).flags.lock_id_by_index(cpu_id))
+                    &&& old(lctx).page_lock_map().dom().is_empty() && old(lctx).pcid_needflush_lock_map().dom().is_empty() && old(lctx).endpoint_lock_map().dom().is_empty()
+                    &&& old(lctx).pcid_counter_lock_map().dom().is_empty()
+                    &&& old(lctx).scheduler_lock_map().dom().is_empty() && old(lctx).pcid_allocator_lock_map().dom().is_empty() && old(lctx).pagetable_lock_map().dom().is_empty()
+                    &&& old(lctx).iommu_table_lock_map().dom().is_empty() && old(lctx).iommu_root_table_lock_map().dom().is_empty()
+                    &&& old(lctx).holds_no_allocator_locks(PageSize::SZ4k) && old(lctx).holds_no_allocator_locks(PageSize::SZ2m) && old(lctx).holds_no_allocator_locks(PageSize::SZ1g)
+                }
+            }),
+        ensures
+            final(lctx).cpu_id() == old(lctx).cpu_id(),
+            final(self).inv(),
+            kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
+            kernel_container_nonlock_fields_and_quotas_unchanged(old(self), final(self)),
+            typed_lock_maps_aligned(final(self), final(lctx)),
+            *final(self) == (KernelK { cpu_offline_mp: final(self).cpu_offline_mp, ..*old(self) }),
+            final(self).cpu_offline_mp.unchanged_except(&old(self).cpu_offline_mp, flags_ptr),
+            final(self).cpu_offline_mp.perms_wf(),
+            final(self).cpu_offline_mp.spec_index(flags_ptr).inv(),
+            final(self).cpu_offline_mp.spec_index(flags_ptr).owning_ctn == old(self).cpu_offline_mp.spec_index(flags_ptr).owning_ctn,
+            final(self).cpu_offline_mp.spec_index(flags_ptr).ctn_depth == old(self).cpu_offline_mp.spec_index(flags_ptr).ctn_depth,
+            final(self).cpu_offline_mp.spec_index(flags_ptr).flags.unchanged_except(&old(self).cpu_offline_mp.spec_index(flags_ptr).flags, cpu_id),
+            final(self).cpu_offline_mp.spec_index(flags_ptr).flags.lock_id_by_index(cpu_id) == old(self).cpu_offline_mp.spec_index(flags_ptr).flags.lock_id_by_index(cpu_id),
+            final(self).cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().view().ctn_depth == old(self).cpu_offline_mp.spec_index(flags_ptr).ctn_depth,
+            cpu_offline_requests_of(final(self).cpu_offline_mp.spec_index(flags_ptr)) == cpu_offline_requests_of(old(self).cpu_offline_mp.spec_index(flags_ptr)),
+            final(lctx).thread_id() == old(lctx).thread_id(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
+            wlock_ensures(old(self).cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view(), final(self).cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view(),
+                old(self).cpu_offline_mp.spec_index(flags_ptr).flags.lock_id_by_index(cpu_id), final(lctx), ret.view()),
+            typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::CpuOfflineFlag(flags_ptr, cpu_id), TypedHeldLock { lock_id: final(self).cpu_offline_mp.spec_index(flags_ptr).flags.lock_id_by_index(cpu_id), mode: TypedLockMode::Write }),
+    {
+        proof {
+            cpu_offline_flags_wf_implies_perms_wf(old(self).cpu_offline_mp, old(self).cpu_arr); cpu_offline_flags_wf_at(old(self).cpu_offline_mp, old(self).cpu_arr, flags_ptr);
+            assert(old(lctx).lock_id_acyclic(old(self).cpu_offline_mp.spec_index(flags_ptr).flags.lock_id_by_index(cpu_id))) by {
+                let cpu_i = old(lctx).cpu_id();
+                let cpu = old(self).cpu_arr.spec_index(cpu_i).view().view().view();
+                thread_cpu_wf_cpu_at(old(self).thrd_mp, old(self).cpu_arr, cpu_i); process_cpu_wf_at(old(self).prc_mp, old(self).cpu_arr, cpu_i);
+                container_cpu_wf_cpu_at(old(self).ctn_mp, old(self).cpu_set_mp, old(self).cpu_arr, cpu_i);
+                if index_valid(NUM_CPUS, cpu_i) && cpu.state is Running {
+                    process_thread_wf_thread_at(old(self).prc_mp, old(self).thrd_mp, cpu.current_thrd->Some_0);
+                    process_thread_wf_ctn_depth_at(old(self).ctn_mp, old(self).prc_mp, old(self).thrd_mp, old(self).thrd_mp.spec_index(cpu.current_thrd->Some_0).view().owning_prc, cpu.current_thrd->Some_0);
+                    container_process_wf_process_at(old(self).ctn_mp, old(self).prc_mp, cpu.current_prc->Some_0);
+                }
+                reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned);
+                reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
+            };
+            assert(!old(self).cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().locked_by_thread(old(lctx).thread_id())) by { reveal(UnLockedMap::typed_flag_lock_map_aligned); };
+        }
+        let ret = self.cpu_offline_mp.wlock_flag(flags_ptr, cpu_id, Tracked(&mut *lctx));
+        proof {
+            assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(UnLockedMap::typed_flag_lock_map_aligned); };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
+            assert(cpu_offline_requests_of(self.cpu_offline_mp.spec_index(flags_ptr)) == cpu_offline_requests_of(old(self).cpu_offline_mp.spec_index(flags_ptr))) by {
+                reveal(cpu_offline_requests_of);
+                assert_seqs_equal!(cpu_offline_requests_of(self.cpu_offline_mp.spec_index(flags_ptr)) == cpu_offline_requests_of(old(self).cpu_offline_mp.spec_index(flags_ptr)));
+            };
+            cpu_offline_flag_lock_op_eof(*old(self), *self, flags_ptr, cpu_id);
+        }
+        ret
+    }
+
+    pub fn wunlock_cpu_offline_flag(&mut self, flags_ptr: RwLockCpuOfflineFlagsPtr, cpu_id: CpuId, Tracked(lctx): Tracked<&mut LocalContext>, lock_perm: Tracked<LockPerm>)
+        requires
+            old(self).inv(),
+            old(self).cpu_offline_mp.dom().contains(flags_ptr),
+            index_valid(NUM_CPUS, cpu_id),
+            lock_perm.view().state() is WriteLock,
+            lock_perm.view().thread_id() == old(lctx).thread_id(),
+            lock_perm.view().token() == old(self).cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            typed_lock_map_contains_mode(old(lctx).cpu_offline_flag_lock_map(), (flags_ptr, cpu_id), TypedLockMode::Write),
+            typed_lock_maps_aligned(old(self), old(lctx)),
+        ensures
+            final(self).inv(),
+            kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
+            kernel_container_nonlock_fields_and_quotas_unchanged(old(self), final(self)),
+            typed_lock_maps_aligned(final(self), final(lctx)),
+            *final(self) == (KernelK { cpu_offline_mp: final(self).cpu_offline_mp, ..*old(self) }),
+            final(self).cpu_offline_mp.unchanged_except(&old(self).cpu_offline_mp, flags_ptr),
+            final(self).cpu_offline_mp.perms_wf(),
+            final(self).cpu_offline_mp.spec_index(flags_ptr).inv(),
+            final(self).cpu_offline_mp.spec_index(flags_ptr).owning_ctn == old(self).cpu_offline_mp.spec_index(flags_ptr).owning_ctn,
+            final(self).cpu_offline_mp.spec_index(flags_ptr).ctn_depth == old(self).cpu_offline_mp.spec_index(flags_ptr).ctn_depth,
+            final(self).cpu_offline_mp.spec_index(flags_ptr).flags.unchanged_except(&old(self).cpu_offline_mp.spec_index(flags_ptr).flags, cpu_id),
+            cpu_offline_requests_of(final(self).cpu_offline_mp.spec_index(flags_ptr)) == cpu_offline_requests_of(old(self).cpu_offline_mp.spec_index(flags_ptr)),
+            wunlock_ensures(old(self).cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view(), final(self).cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view()),
+            unlock_ensures(old(lctx), final(lctx), KernelObjId::CpuOfflineFlag(flags_ptr, cpu_id), old(self).cpu_offline_mp.spec_index(flags_ptr).flags.lock_id_by_index(cpu_id)),
+    {
+        proof {
+            cpu_offline_flags_wf_implies_perms_wf(old(self).cpu_offline_mp, old(self).cpu_arr); cpu_offline_flags_wf_at(old(self).cpu_offline_mp, old(self).cpu_arr, flags_ptr);
+            assert(old(lctx).lock_entry_contains(old(self).cpu_offline_mp.spec_index(flags_ptr).flags.lock_id_by_index(cpu_id), KernelObjId::CpuOfflineFlag(flags_ptr, cpu_id))) by { reveal(UnLockedMap::typed_flag_lock_map_aligned); };
+            assert(old(self).cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().wlocked_by(old(lctx))) by { reveal(UnLockedMap::typed_flag_lock_map_aligned); };
+        }
+        self.cpu_offline_mp.wunlock_flag(flags_ptr, cpu_id, Tracked(&mut *lctx), lock_perm);
+        proof {
+            assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(UnLockedMap::typed_flag_lock_map_aligned); };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
+            assert(cpu_offline_requests_of(self.cpu_offline_mp.spec_index(flags_ptr)) == cpu_offline_requests_of(old(self).cpu_offline_mp.spec_index(flags_ptr))) by {
+                reveal(cpu_offline_requests_of);
+                assert_seqs_equal!(cpu_offline_requests_of(self.cpu_offline_mp.spec_index(flags_ptr)) == cpu_offline_requests_of(old(self).cpu_offline_mp.spec_index(flags_ptr)));
+            };
+            cpu_offline_flag_lock_op_eof(*old(self), *self, flags_ptr, cpu_id);
+        }
+    }
+}
+}
+
+verus! {
+/// Closes `inv()` after a cpu-offline-flag write lock or unlock: only the flag's lock state moved.
+pub(super) proof fn cpu_offline_flag_lock_op_eof(pre: KernelK, post: KernelK, flags_ptr: RwLockCpuOfflineFlagsPtr, cpu_id: CpuId)
+    requires
+        pre.inv(),
+        pre.cpu_offline_mp.dom().contains(flags_ptr),
+        index_valid(NUM_CPUS, cpu_id),
+        post == (KernelK { cpu_offline_mp: post.cpu_offline_mp, ..pre }),
+        post.cpu_offline_mp.perms_wf(),
+        post.cpu_offline_mp.unchanged_except(&pre.cpu_offline_mp, flags_ptr),
+        post.cpu_offline_mp.spec_index(flags_ptr).inv(),
+        post.cpu_offline_mp.spec_index(flags_ptr).owning_ctn == pre.cpu_offline_mp.spec_index(flags_ptr).owning_ctn,
+        post.cpu_offline_mp.spec_index(flags_ptr).ctn_depth == pre.cpu_offline_mp.spec_index(flags_ptr).ctn_depth,
+        post.cpu_offline_mp.spec_index(flags_ptr).flags.unchanged_except(&pre.cpu_offline_mp.spec_index(flags_ptr).flags, cpu_id),
+        post.cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().inv(),
+        post.cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().view() == pre.cpu_offline_mp.spec_index(flags_ptr).flags.spec_index(cpu_id).view().view(),
+        cpu_offline_requests_of(post.cpu_offline_mp.spec_index(flags_ptr)) == cpu_offline_requests_of(pre.cpu_offline_mp.spec_index(flags_ptr)),
+    ensures
+        post.inv(),
+        kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
+{
+    assert(cpu_offline_flags_invariant_fields_unchanged(pre.cpu_offline_mp, post.cpu_offline_mp)) by {
+        cpu_offline_flags_lock_op_implies_cpu_offline_flags_invariant_fields_unchanged(pre.cpu_offline_mp, post.cpu_offline_mp, flags_ptr, cpu_id);
+    };
+    cpu_op_unchanged_implies_cpus_halting_with_no_vector_pending_were_so_in_same_op(pre.cpu_op.view(), post.cpu_op.view());
+    halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
+    assert(cpu_offline_flags_wf(post.cpu_offline_mp, post.cpu_arr)) by { reveal(cpu_offline_flags_wf); };
+    assert(container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp)) by { reveal(container_cpu_offline_flags_wf); };
+    assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); reveal(container_cpu_offline_flags_wf); };
+}
+} // verus!

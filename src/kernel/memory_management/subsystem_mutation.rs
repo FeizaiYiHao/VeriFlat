@@ -709,7 +709,7 @@ pub fn page_array_retype_owned_2m_for_container(pages: &mut PageLockedArray, chi
         ret.view().is_init(),
         ret.view().addr() == pg_ptr,
 {
-    assert(pg_ptr % 0x1000 == 0) by (nonlinear_arith) requires pg_ptr % 0x200000 == 0;
+    assert(pg_ptr % 0x1000 == 0) by (bit_vector) requires pg_ptr % 0x200000 == 0;
     let pg_idx = page_ptr2page_index(pg_ptr);
     assert(pages.inv() && pages.spec_index(pg_idx).view().is_init() && pages.spec_index(pg_idx).view().view().inv()
         && pages.spec_index(pg_idx).view().view().addr == page_index2page_ptr(pg_idx)) by { page_array_wf_implies_page_array_inv(*pages); page_array_wf_at(*pages, pg_idx); };

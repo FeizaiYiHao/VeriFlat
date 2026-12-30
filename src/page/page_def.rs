@@ -1,11 +1,13 @@
 use vstd::prelude::*;
 use vstd::simple_pptr::*;
-
-use crate::{define::*, primitive::*, va_4k_valid, va_2m_valid, va_1g_valid};
+use crate::define::*;
+use crate::primitive::*;
+use crate::{va_4k_valid, va_2m_valid, va_1g_valid, *};
 #[cfg(verus_keep_ghost)]
 use crate::{iova_4k_valid, iova_2m_valid, iova_1g_valid};
 use crate::locks::*;
 use crate::linkedlist::*;
+
 verus! {
 pub struct Page {
     pub addr: PagePtr,
@@ -447,5 +449,150 @@ pub fn add_4k_iommu_mapping(page: &mut Page, iommu_table_ptr: RwLockPageTableRoo
     page.iommu_mappings = Ghost(page.iommu_mappings().insert((iommu_table_ptr, iova)));
     page.ref_count = page.ref_count + 1;
     proof { reveal(Page::mappings_va_valid); assert(page.mappings() == old(page).mappings()); }
+}
+}
+
+verus! {
+pub fn remove_shared_4k_mapping(page: &mut Page, pagetable_ptr: RwLockPageTableRoot, va: VAddr)
+    requires
+        old(page).inv(),
+        old(page).state is Mapped4k,
+        old(page).mappings().contains((pagetable_ptr, va)),
+        old(page).ref_count > 1,
+    ensures
+        final(page).inv(),
+        final(page).mappings() == old(page).mappings().remove((pagetable_ptr, va)),
+        final(page).ref_count == old(page).ref_count - 1,
+        *final(page) == (Page { mappings: final(page).mappings, ref_count: final(page).ref_count, ..*old(page) }),
+{
+    page.mappings = Ghost(page.mappings().remove((pagetable_ptr, va)));
+    page.ref_count = page.ref_count - 1;
+    proof { reveal(Page::mappings_va_valid); assert(page.iommu_mappings() == old(page).iommu_mappings()); }
+}
+
+pub fn remove_last_4k_mapping_to_cache(page: &mut Page, pagetable_ptr: RwLockPageTableRoot, va: VAddr, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId) -> (ret: (usize, Tracked<PointsTo<Node<PagePtr>>>))
+    requires
+        old(page).inv(),
+        old(page).state is Mapped4k,
+        old(page).mappings().contains((pagetable_ptr, va)),
+        old(page).ref_count == 1,
+        index_valid(NUM_CPUS, cpu_id),
+    ensures
+        final(page).inv(),
+        final(page).state == (PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }),
+        final(page).mappings() == Set::<(RwLockPageTableRoot, VAddr)>::empty(),
+        final(page).mappings() == old(page).mappings().remove((pagetable_ptr, va)),
+        final(page).ref_count == 0,
+        ret.0 == old(page).free_list_node_storage.addr(),
+        ret.1.view().is_init(),
+        ret.1.view().addr() == ret.0,
+        ret.1.view().value().view() == old(page).addr,
+        final(page).free_list_node_storage.addr() == old(page).free_list_node_storage.addr(),
+        *final(page) == (Page { state: final(page).state, mappings: final(page).mappings, ref_count: 0, free_list_node_storage: final(page).free_list_node_storage, ..*old(page) }),
+{
+    proof { reveal(Page::mappings_va_valid); }
+    let (node_addr, mut node_perm) = page.free_list_node_storage.take();
+    node_update_value(node_addr, &mut node_perm, page.addr);
+    page.mappings = Ghost(Set::empty());
+    page.ref_count = 0;
+    page.state = PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
+    (node_addr, node_perm)
+}
+}
+
+verus! {
+pub fn remove_shared_4k_iommu_mapping(page: &mut Page, iommu_table_ptr: RwLockPageTableRoot, iova: VAddr)
+    requires
+        old(page).inv(),
+        old(page).state is Mapped4k,
+        old(page).iommu_mappings().contains((iommu_table_ptr, iova)),
+        old(page).ref_count > 1,
+    ensures
+        final(page).inv(),
+        final(page).iommu_mappings() == old(page).iommu_mappings().remove((iommu_table_ptr, iova)),
+        final(page).ref_count == old(page).ref_count - 1,
+        *final(page) == (Page { iommu_mappings: final(page).iommu_mappings, ref_count: final(page).ref_count, ..*old(page) }),
+{
+    page.iommu_mappings = Ghost(page.iommu_mappings().remove((iommu_table_ptr, iova)));
+    page.ref_count = page.ref_count - 1;
+    proof { reveal(Page::mappings_va_valid); assert(page.mappings() == old(page).mappings()); }
+}
+
+pub fn remove_last_4k_iommu_mapping_to_cache(page: &mut Page, iommu_table_ptr: RwLockPageTableRoot, iova: VAddr, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId) -> (ret: (usize, Tracked<PointsTo<Node<PagePtr>>>))
+    requires
+        old(page).inv(),
+        old(page).state is Mapped4k,
+        old(page).iommu_mappings().contains((iommu_table_ptr, iova)),
+        old(page).ref_count == 1,
+        index_valid(NUM_CPUS, cpu_id),
+    ensures
+        final(page).inv(),
+        final(page).state == (PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }),
+        final(page).iommu_mappings() == Set::<(RwLockPageTableRoot, VAddr)>::empty(),
+        final(page).iommu_mappings() == old(page).iommu_mappings().remove((iommu_table_ptr, iova)),
+        final(page).mappings() == Set::<(RwLockPageTableRoot, VAddr)>::empty(),
+        final(page).ref_count == 0,
+        ret.0 == old(page).free_list_node_storage.addr(),
+        ret.1.view().is_init(),
+        ret.1.view().addr() == ret.0,
+        ret.1.view().value().view() == old(page).addr,
+        final(page).free_list_node_storage.addr() == old(page).free_list_node_storage.addr(),
+        *final(page) == (Page { state: final(page).state, iommu_mappings: final(page).iommu_mappings, ref_count: 0, free_list_node_storage: final(page).free_list_node_storage, ..*old(page) }),
+{
+    proof { reveal(Page::mappings_va_valid); }
+    let (node_addr, mut node_perm) = page.free_list_node_storage.take();
+    node_update_value(node_addr, &mut node_perm, page.addr);
+    page.iommu_mappings = Ghost(Set::empty());
+    page.ref_count = 0;
+    page.state = PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
+    (node_addr, node_perm)
+}
+}
+
+verus! {
+pub fn remove_shared_2m_mapping(page: &mut Page, pagetable_ptr: RwLockPageTableRoot, va: VAddr)
+    requires
+        old(page).inv(),
+        old(page).state is Mapped2m,
+        old(page).mappings().contains((pagetable_ptr, va)),
+        old(page).ref_count > 1,
+    ensures
+        final(page).inv(),
+        final(page).mappings() == old(page).mappings().remove((pagetable_ptr, va)),
+        final(page).ref_count == old(page).ref_count - 1,
+        *final(page) == (Page { mappings: final(page).mappings, ref_count: final(page).ref_count, ..*old(page) }),
+{
+    page.mappings = Ghost(page.mappings().remove((pagetable_ptr, va)));
+    page.ref_count = page.ref_count - 1;
+    proof { reveal(Page::mappings_va_valid); assert(page.iommu_mappings() == old(page).iommu_mappings()); }
+}
+
+pub fn remove_last_2m_mapping_to_cache(page: &mut Page, pagetable_ptr: RwLockPageTableRoot, va: VAddr, allc_ptr: RwLockPageAllocatorPtr, cpu_id: CpuId) -> (ret: (usize, Tracked<PointsTo<Node<PagePtr>>>))
+    requires
+        old(page).inv(),
+        old(page).state is Mapped2m,
+        old(page).mappings().contains((pagetable_ptr, va)),
+        old(page).ref_count == 1,
+        index_valid(NUM_CPUS, cpu_id),
+    ensures
+        final(page).inv(),
+        final(page).state == (PageState::Free2m { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }),
+        final(page).mappings() == Set::<(RwLockPageTableRoot, VAddr)>::empty(),
+        final(page).mappings() == old(page).mappings().remove((pagetable_ptr, va)),
+        final(page).ref_count == 0,
+        ret.0 == old(page).free_list_node_storage.addr(),
+        ret.1.view().is_init(),
+        ret.1.view().addr() == ret.0,
+        ret.1.view().value().view() == old(page).addr,
+        final(page).free_list_node_storage.addr() == old(page).free_list_node_storage.addr(),
+        *final(page) == (Page { state: final(page).state, mappings: final(page).mappings, ref_count: 0, free_list_node_storage: final(page).free_list_node_storage, ..*old(page) }),
+{
+    proof { reveal(Page::mappings_va_valid); }
+    let (node_addr, mut node_perm) = page.free_list_node_storage.take();
+    node_update_value(node_addr, &mut node_perm, page.addr);
+    page.mappings = Ghost(Set::empty());
+    page.ref_count = 0;
+    page.state = PageState::Free2m { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
+    (node_addr, node_perm)
 }
 }

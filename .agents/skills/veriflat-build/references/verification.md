@@ -87,6 +87,16 @@
   differences. Interleave baseline/candidate runs, include every sample in the
   comparison, and avoid concurrent heavy verification. Report observed variation
   and repeat as needed before treating a slowdown or speedup as reproducible.
+- Shuffle-order fragility screening and merge acceptance must use BOTH families
+  (`global` = all sort/datatype declarations hoisted to the front; `all` =
+  declaration positions kept, only assertion segments shuffled) AND BOTH modes
+  (single-query = a fresh z3 per query; whole-module = the module's queries run
+  consecutively in one z3). A speedup counts only if both families' medians drop
+  >10%. A new order-sensitive function = any family/mode where the baseline has
+  0 failures but the candidate has a failure. The `global` family's declaration
+  hoisting is a screening artifact: a natural-order outlier comparison alone is
+  not evidence of an optimization. Whole-module mode matches the monolith's
+  measured cost; single-query underestimates merge cost.
 - Never let self-made tooling stall a session: wrap temporary scripts and
   multi-file rewrites in `timeout`, dry-run them on the largest target file
   first, prefer line-based edits over multi-line backtracking regexes, launch
@@ -106,6 +116,10 @@
   above. A dispatched subagent works directly and does not spawn its own Task
   subagents in a print-mode runtime (the parent can exit at a background-wait
   ceiling before the child finishes, orphaning the work).
+- Every commit message records an approval line
+  `Approval: panel=<seat/date or none>, owner=<yes/no/na>` (AGENTS.md Approvals);
+  a commit without a recorded approval is unapproved. Handoff reports list the
+  approval tier and the panel/owner record for each change.
 - Label function-body SMT, independently verified callees, package wall, and
   whole-workspace/monolith wall separately. A call-chain cost must include its
   constituent obligations, with shared callees counted once. Sum all independent

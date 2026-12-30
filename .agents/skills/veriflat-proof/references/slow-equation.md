@@ -50,8 +50,13 @@
   callee's local representation-WF guarantee does not follow merely from equal
   abstract views. Preserve such evidence as explicit, narrow EOF inputs when
   it already follows from the executed primitive's verified contract; identify
-  its producer. Do not put it in S or a new wrapper. Do not pass post kernel
-  invariant groups or other closure results from exec as shortcut preconditions.
+  its producer. Container representation facts that an executed callee's
+  `ensures` already guarantees (such as an array's storage well-formedness and
+  length, or `perms_wf`) and the changed object's own lock invariant may go in
+  S; they are not final invariants in the banned sense (see the AGENTS.md EOF/S
+  rule). Do not put the operation's final invariants or `*_wf` leaves in S or a
+  new wrapper, and do not pass post kernel invariant groups or other closure
+  results from exec as shortcut preconditions.
   The EOF functions must derive all aggregate invariant closure themselves;
   post invariants or `*_wf` leaves passed from the exec equation are forbidden
   shortcuts.

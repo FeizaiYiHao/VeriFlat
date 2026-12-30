@@ -23,7 +23,7 @@ Usage:
 
 Defaults:
   workspace: Cargo jobs=8, Verus threads=32
-  focused:   Cargo jobs=1, Verus threads=32
+  focused:   Cargo jobs=8, Verus threads=32, plus -Zthreads=8 -V parallel-hir-lowering
 
 Each run scope has its own Cargo target directory and lock under
 target/verus-focus/<PACKAGE> (whole workspace: target/verus-focus/_workspace).
@@ -66,7 +66,7 @@ while (($# > 0)); do
 done
 
 if [[ -n "$package" ]]; then
-    cargo_jobs="${cargo_jobs:-1}"
+    cargo_jobs="${cargo_jobs:-8}"
     verus_threads="${verus_threads:-32}"
     cargo_args=(-p "$package")
     run_kind="focus:$package"
@@ -110,8 +110,13 @@ if ((${#verus_args[@]} > 0)); then
     done
 fi
 verus_args=()
+if [[ -n "$package" ]]; then
+    # Parallel rustc front end, as in verify.sh. Measured: no gain with
+    # --cargo-jobs 1. Caller arguments follow, so they can override these.
+    verus_args=(-Zthreads=8 -V parallel-hir-lowering)
+fi
 if ((${#normalized_verus_args[@]} > 0)); then
-    verus_args=("${normalized_verus_args[@]}")
+    verus_args+=("${normalized_verus_args[@]}")
 fi
 
 if [[ ! -x "$CARGO_VERUS_BIN" ]]; then

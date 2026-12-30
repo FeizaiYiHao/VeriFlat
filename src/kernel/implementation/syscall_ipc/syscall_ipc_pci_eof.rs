@@ -87,12 +87,12 @@ proof fn ipc_pci_detach_eof_root_table(
     ensures process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp),
 {
     let t = pre.it_mp.spec_index(table).view();
-    assert(pci_bdf_of_did(pci_bdf_flat_index(bdf.0, bdf.1, bdf.2)) == bdf) by (nonlinear_arith) requires pci_bdf_valid(bdf.0, bdf.1, bdf.2);
+    assert(pci_bdf_of_did(pci_bdf_flat_index(bdf.0, bdf.1, bdf.2)) == bdf) by { pci_bdf_valid_implies_flat_index_round_trip(bdf.0, bdf.1, bdf.2); };
     assert(pci_bdf_valid(pci_bdf_of_did(t.did->Some_0).0, pci_bdf_of_did(t.did->Some_0).1, pci_bdf_of_did(t.did->Some_0).2)
         && pci_bdf_flat_index(pci_bdf_of_did(t.did->Some_0).0, pci_bdf_of_did(t.did->Some_0).1, pci_bdf_of_did(t.did->Some_0).2) == t.did->Some_0) by (nonlinear_arith)
         requires vtd_domain_id_valid(t.did->Some_0);
     if let Some(a) = did_bdf {
-        assert(pci_bdf_of_did(pci_bdf_flat_index(a.0, a.1, a.2)) == a && vtd_domain_id_valid(pci_bdf_flat_index(a.0, a.1, a.2))) by (nonlinear_arith) requires pci_bdf_valid(a.0, a.1, a.2);
+        assert(pci_bdf_of_did(pci_bdf_flat_index(a.0, a.1, a.2)) == a && vtd_domain_id_valid(pci_bdf_flat_index(a.0, a.1, a.2))) by { pci_bdf_valid_implies_flat_index_round_trip(a.0, a.1, a.2); };
     }
     reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf); reveal(pci_function_ownership_wf);
 }
@@ -506,7 +506,7 @@ proof fn ipc_pci_rendezvous_eof_handoff(
         },
 {
     reveal(ipc_pci_rendezvous_eof_pci_handoff);
-    assert(pci_bdf_of_did(pci_bdf_flat_index(bdf.0, bdf.1, bdf.2)) == bdf) by (nonlinear_arith) requires pci_bdf_valid(bdf.0, bdf.1, bdf.2);
+    assert(pci_bdf_of_did(pci_bdf_flat_index(bdf.0, bdf.1, bdf.2)) == bdf) by { pci_bdf_valid_implies_flat_index_round_trip(bdf.0, bdf.1, bdf.2); };
     process_iommu_table_wf_process_at(pre.prc_mp, pre.it_mp, sender_proc);
     process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, sender_proc);
     if let Some(t) = iommu_table {
@@ -526,7 +526,7 @@ proof fn ipc_pci_rendezvous_eof_handoff(
         process_iommu_root_table_wf_table_at(pre.irt.view(), pre.prc_mp, pre.it_mp, t);
         ipc_pci_rendezvous_eof_sender_functions(pre, sender_proc, sender_pt, t);
         if let Some(a) = did_bdf {
-            assert(pci_bdf_of_did(pci_bdf_flat_index(a.0, a.1, a.2)) == a && vtd_domain_id_valid(pci_bdf_flat_index(a.0, a.1, a.2))) by (nonlinear_arith) requires pci_bdf_valid(a.0, a.1, a.2);
+            assert(pci_bdf_of_did(pci_bdf_flat_index(a.0, a.1, a.2)) == a && vtd_domain_id_valid(pci_bdf_flat_index(a.0, a.1, a.2))) by { pci_bdf_valid_implies_flat_index_round_trip(a.0, a.1, a.2); };
             assert(pre.irt.view().spec_index_owner(a.0, a.1, a.2) == Some(sender_proc)) by { pci_function_ownership_wf_pagetable_at(pre.irt.view(), pre.prc_mp, pre.pt_mp, sender_pt, a); };
             assert(pre.irt.view().spec_index_iommu_root(a.0, a.1, a.2) is Some) by { pre.irt.view().wf_context_entry_at(a.0, a.1, a.2); };
         }

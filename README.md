@@ -18,7 +18,7 @@ transitions in Rust and verifies their contracts with Verus.
 The monolith and split Cargo workspace use the same sources. Shared definitions
 and primitives belong to kernel core; allocation, mapping, and syscall crates
 follow the dependency boundaries in the
-[build skill](.codex/skills/veriflat-build/SKILL.md).
+[build skill](.agents/skills/veriflat-build/SKILL.md).
 
 ## Branches
 

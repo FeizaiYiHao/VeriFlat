@@ -993,7 +993,11 @@ pub broadcast proof fn whole_pagetable_is_empty_implies_no_nonempty_2m(wpt: Whol
         pei_valid(l4i),
     ensures
         #[trigger] wpt.spec_nonempty_2m_l2(l4i, l3i, l2i) is None,
-{}
+{
+    assert(wpt.higher.spec_nonempty_l4(l4i) is None) by {
+        let present = wpt.higher.l4_entry(l4i).perm.present;
+    };
+}
 
 /// An empty table (`is_empty`) has no non-empty 1G leaf at or above `kernel_l4_end`.
 pub broadcast proof fn whole_pagetable_is_empty_implies_no_nonempty_1g(wpt: WholePageTable, l4i: L4Index, l3i: L3Index)
