@@ -158,3 +158,67 @@ pub proof fn container_allocator_quota_sum_1g_wf_preserved_for_thread_1g_fields(
         container_allocator_quota_sum_1g_wf(container_map, process_map, post_thread_map, allocator_map),
 { reveal(container_allocator_quota_sum_1g_wf); reveal(container_thread_wf); unchanged_members_implies_thread_effective_quota_1g_fold_sum_eq_forall(); unchanged_thread_pending_1g_implies_per_container_pending_1g_fold_sums_eq_forall(container_map, pre_thread_map, post_thread_map); }
 }
+
+verus! {
+/// Semantic allocator fields read by kernel invariants.  Internal quota,
+/// cache, and global-pool lock owners are deliberately excluded.
+pub open spec fn allocator_invariant_fields_unchanged<const SIZE: usize>(pre: PageAllocatorUnLockedMap<SIZE>, post: PageAllocatorUnLockedMap<SIZE>) -> bool {
+    &&& pre.dom() =~= post.dom()
+    &&& forall|a_ptr: RwLockPageAllocatorPtr|
+        #![trigger pre.spec_index(a_ptr).owning_ctn]
+        #![trigger post.spec_index(a_ptr).owning_ctn]
+        #![trigger post.spec_index(a_ptr).quota.view()]
+        pre.dom().contains(a_ptr) ==> {
+            &&& post.spec_index(a_ptr).owning_ctn == pre.spec_index(a_ptr).owning_ctn
+            &&& post.spec_index(a_ptr).total_free_pgs == pre.spec_index(a_ptr).total_free_pgs
+            &&& post.spec_index(a_ptr).quota.view() == pre.spec_index(a_ptr).quota.view()
+            &&& post.spec_index(a_ptr).global_pool.view() == pre.spec_index(a_ptr).global_pool.view()
+            &&& forall|cpu_id: CpuId|
+                #![trigger pre.spec_index(a_ptr).cpu_caches.spec_index(cpu_id).view().view()]
+                #![trigger post.spec_index(a_ptr).cpu_caches.spec_index(cpu_id).view().view()]
+                index_valid(NUM_CPUS, cpu_id) ==> post.spec_index(a_ptr).cpu_caches.spec_index(cpu_id).view().view() == pre.spec_index(a_ptr).cpu_caches.spec_index(cpu_id).view().view()
+        }
+}
+
+pub proof fn allocator_cache_lock_op_implies_allocator_invariant_fields_unchanged<const SIZE: usize>(pre: PageAllocatorUnLockedMap<SIZE>, post: PageAllocatorUnLockedMap<SIZE>, changed_allocator: RwLockPageAllocatorPtr, changed_cpu: CpuId)
+    requires
+        pre.dom() =~= post.dom(),
+        post.unchanged_except(&pre, changed_allocator),
+        post.spec_index(changed_allocator).owning_ctn == pre.spec_index(changed_allocator).owning_ctn,
+        post.spec_index(changed_allocator).total_free_pgs == pre.spec_index(changed_allocator).total_free_pgs,
+        post.spec_index(changed_allocator).quota == pre.spec_index(changed_allocator).quota,
+        post.spec_index(changed_allocator).global_pool == pre.spec_index(changed_allocator).global_pool,
+        post.spec_index(changed_allocator).cpu_caches.unchanged_except(&pre.spec_index(changed_allocator).cpu_caches, changed_cpu),
+    ensures
+        allocator_invariant_fields_unchanged(pre, post),
+{
+}
+
+pub proof fn allocator_quota_lock_op_implies_allocator_invariant_fields_unchanged<const SIZE: usize>(pre: PageAllocatorUnLockedMap<SIZE>, post: PageAllocatorUnLockedMap<SIZE>, changed: RwLockPageAllocatorPtr)
+    requires
+        pre.dom() =~= post.dom(),
+        post.unchanged_except(&pre, changed),
+        post.spec_index(changed).owning_ctn == pre.spec_index(changed).owning_ctn,
+        post.spec_index(changed).total_free_pgs == pre.spec_index(changed).total_free_pgs,
+        post.spec_index(changed).cpu_caches == pre.spec_index(changed).cpu_caches,
+        post.spec_index(changed).global_pool == pre.spec_index(changed).global_pool,
+        post.spec_index(changed).quota.view() == pre.spec_index(changed).quota.view(),
+    ensures
+        allocator_invariant_fields_unchanged(pre, post),
+{
+}
+
+pub proof fn allocator_global_pool_lock_op_implies_allocator_invariant_fields_unchanged<const SIZE: usize>(pre: PageAllocatorUnLockedMap<SIZE>, post: PageAllocatorUnLockedMap<SIZE>, changed: RwLockPageAllocatorPtr)
+    requires
+        pre.dom() =~= post.dom(),
+        post.unchanged_except(&pre, changed),
+        post.spec_index(changed).owning_ctn == pre.spec_index(changed).owning_ctn,
+        post.spec_index(changed).total_free_pgs == pre.spec_index(changed).total_free_pgs,
+        post.spec_index(changed).cpu_caches == pre.spec_index(changed).cpu_caches,
+        post.spec_index(changed).quota == pre.spec_index(changed).quota,
+        post.spec_index(changed).global_pool.view() == pre.spec_index(changed).global_pool.view(),
+    ensures
+        allocator_invariant_fields_unchanged(pre, post),
+{
+}
+}

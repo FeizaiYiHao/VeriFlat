@@ -310,9 +310,9 @@ impl WholePageTable {
                     &&& post.spec_nonempty_l3(l4i, l3i) is Some && post.spec_nonempty_l3(l4i, l3i)->0.addr == p
                 },
     {
+        Self::create_entry_l4_eof_nonempty_l3(pre, post, target_l4i, page_map_ptr);
         reveal(WholePageTable::create_entry_l4_eof_transition_framing);
         reveal(WholePageTable::tables_reachable_wf);
-        reveal(PageTableHigher::wf_l4);
     }
 
     /// EOF closure of `create_entry_l4`: the L1-page half of `tables_reachable_wf`.

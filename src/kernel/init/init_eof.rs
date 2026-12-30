@@ -135,7 +135,11 @@ proof fn boot_memory_management_inv_eof_allocator_free_pages(
         allocator_free_page_ptrs_wf(krnl.allc_1g_mp),
 {
     assert(boot_free_4k_pool_wf(page_array, layout, free_4k_pool) && boot_free_2m_pool_wf(page_array, layout, free_2m_pool) && boot_free_1g_pool_wf(page_array, layout, free_1g_pool)) by { reveal(boot_page_array_ready); };
-    assert(allocator_free_page_ptrs_wf(krnl.allc_4k_mp) && allocator_free_page_ptrs_wf(krnl.allc_2m_mp) && allocator_free_page_ptrs_wf(krnl.allc_1g_mp)) by { reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_free_page_ptrs_wf(krnl.allc_4k_mp) && allocator_free_page_ptrs_wf(krnl.allc_2m_mp) && allocator_free_page_ptrs_wf(krnl.allc_1g_mp)) by {
+        assert(forall|p: PagePtr| #![trigger page_ptr_2m_valid(p)] p % 0x200000 == 0 ==> p % 0x1000 == 0) by (bit_vector);
+        assert(forall|p: PagePtr| #![trigger page_ptr_1g_valid(p)] p % 0x40000000 == 0 ==> p % 0x1000 == 0) by (bit_vector);
+        reveal(allocator_free_page_ptrs_wf);
+    };
 }
 
 proof fn boot_memory_management_inv_eof_free_4k(

@@ -360,40 +360,6 @@ proof fn pop_stage_1g_page_eof_cpu_cache(pre: KernelK, post: KernelK, allocator:
     };
 }
 
-proof fn pop_stage_1g_page_eof_free_4k_pages(pre: KernelK, post: KernelK, page: PagePtr)
-    requires
-        allocator_free_page_ptrs_wf(pre.allc_4k_mp),
-        allocator_4k_free_lists_wf(pre.allc_4k_mp, pre.pg_arr),
-        index_valid(NUM_PAGES, page_ptr2page_index(page)),
-        post.allc_4k_mp == pre.allc_4k_mp,
-        post.pg_arr.entries_unchanged_except(&pre.pg_arr, page_ptr2page_index(page)),
-        pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state is Free1g,
-        post.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state is Owned1g,
-    ensures
-        allocator_global_pool_4k_pages_wf(post.allc_4k_mp, post.pg_arr),
-        allocator_cpu_cache_4k_pages_wf(post.allc_4k_mp, post.pg_arr),
-{
-    assert(allocator_global_pool_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_4k_free_lists_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_free_page_ptrs_wf); };
-    assert(allocator_cpu_cache_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_4k_free_lists_wf); reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_free_page_ptrs_wf); page_index_roundtrip(); };
-}
-
-proof fn pop_stage_1g_page_eof_free_2m_pages(pre: KernelK, post: KernelK, page: PagePtr)
-    requires
-        allocator_free_page_ptrs_wf(pre.allc_2m_mp),
-        allocator_2m_free_lists_wf(pre.allc_2m_mp, pre.pg_arr),
-        index_valid(NUM_PAGES, page_ptr2page_index(page)),
-        post.allc_2m_mp == pre.allc_2m_mp,
-        post.pg_arr.entries_unchanged_except(&pre.pg_arr, page_ptr2page_index(page)),
-        pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state is Free1g,
-        post.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state is Owned1g,
-    ensures
-        allocator_global_pool_2m_pages_wf(post.allc_2m_mp, post.pg_arr),
-        allocator_cpu_cache_2m_pages_wf(post.allc_2m_mp, post.pg_arr),
-{
-    assert(allocator_global_pool_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_2m_free_lists_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); };
-    assert(allocator_cpu_cache_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_2m_free_lists_wf); reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); page_index_roundtrip(); };
-}
-
 proof fn pop_stage_1g_page_eof_free_pages(pre: KernelK, post: KernelK, allocator: RwLockPageAllocatorPtr, thread: RwLockThreadPtr, container: RwLockContainerPtr, page: PagePtr, node: usize)
     requires
         pre.inv(),
@@ -433,10 +399,12 @@ proof fn pop_stage_1g_page_eof_free_pages(pre: KernelK, post: KernelK, allocator
     pop_stage_1g_page_eof_cpu_cache(pre, post, allocator, thread, container, page, node);
     assert(allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_1g_free_lists_wf); };
     assert(allocator_1g_cpu_caches_empty_wf(post.allc_1g_mp)) by { reveal(allocator_1g_cpu_caches_empty_wf); };
-    pop_stage_1g_page_eof_free_4k_pages(pre, post, page);
-    assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_4k_free_lists_wf); };
-    pop_stage_1g_page_eof_free_2m_pages(pre, post, page);
-    assert(allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_2m_free_lists_wf); };
+    assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr) && allocator_global_pool_4k_pages_wf(post.allc_4k_mp, post.pg_arr) && allocator_cpu_cache_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by {
+        container_allocator_free_4k_page_wf_preserved_for_nonfree_page_change(post.allc_4k_mp, pre.pg_arr, post.pg_arr, page_ptr2page_index(page)); reveal(allocator_4k_free_lists_wf);
+    };
+    assert(allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr) && allocator_global_pool_2m_pages_wf(post.allc_2m_mp, post.pg_arr) && allocator_cpu_cache_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by {
+        container_allocator_free_2m_page_wf_preserved_for_nonfree_page_change(post.allc_2m_mp, pre.pg_arr, post.pg_arr, page_ptr2page_index(page)); reveal(allocator_2m_free_lists_wf);
+    };
 }
 
 proof fn pop_stage_1g_page_eof_memory_management_inv(pre: KernelK, post: KernelK, allocator: RwLockPageAllocatorPtr, thread: RwLockThreadPtr, container: RwLockContainerPtr, page: PagePtr, node: usize)

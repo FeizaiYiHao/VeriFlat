@@ -156,7 +156,8 @@ class TimingToolsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), ['focus', '-p', 'veriflat_kernel_core',
             '--target-dir', str(self.root / 'target/verus-focus/veriflat_kernel_core'),
-            '-j', '1', '--', '--num-threads', '32', '--time', '--output-json'])
+            '-j', '8', '--', '--num-threads', '32', '--time', '-Zthreads=8', '-V', 'parallel-hir-lowering',
+            '--output-json'])
 
         result = subprocess.run([str(self.root / 'verify-workspace.sh'), '--',
                                  '--num-threads=4'],

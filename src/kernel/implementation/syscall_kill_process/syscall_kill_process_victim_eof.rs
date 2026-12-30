@@ -369,6 +369,31 @@ pub(crate) proof fn kill_mark_running_victim_cpu_eof(pre: KernelK, post: KernelK
     assert(own_shard_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { reveal(kill_mark_running_victim_cpu_eof_transition_framing); cpu_op_unchanged_implies_cpus_halting_with_no_vector_pending_were_so_in_same_op(pre.cpu_op.view(), post.cpu_op.view()); halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post); };
 }
 
+proof fn kill_cpu_to_idle_eof_cpu_op(pre: KernelK, post: KernelK, victim_ptr: RwLockThreadPtr, remote_cpu_id: CpuId, default_cr3: PageTableRoot)
+    requires
+        pre.inv(),
+        kill_cpu_to_idle_eof_transition_framing(pre, post, victim_ptr, remote_cpu_id, default_cr3),
+        index_valid(NUM_CPUS, remote_cpu_id),
+        pre.thrd_mp.dom().contains(victim_ptr),
+        pre.thrd_mp.spec_index(victim_ptr).view().state == (ThreadState::RUNNING { cpu_id: remote_cpu_id }),
+        pre.cpu_arr.spec_index(remote_cpu_id).view().view().kernel_call_perm() == Some(remote_cpu_id),
+    ensures
+        store_buffers_empty_in_step_or_off(post.cpu_op.view()),
+        cpu_interrupt_state_wf(post.cpu_op.view()),
+        pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb),
+        own_shard_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp),
+        offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp),
+{
+    reveal(kill_cpu_to_idle_eof_transition_framing);
+    thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, victim_ptr);
+    cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, remote_cpu_id);
+    cpu_interrupt_state_wf_at(pre.cpu_op.view(), remote_cpu_id);
+    other_cpus_unchanged_implies_interrupt_state_wf_and_no_new_halting_cpu(pre.cpu_op.view(), post.cpu_op.view(), remote_cpu_id);
+    assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
+    assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
+    halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post);
+}
+
 /// The killed thread whose remote cpu was forced to idle on the default page table keeps the kernel invariant.
 pub(crate) proof fn kill_cpu_to_idle_eof(pre: KernelK, post: KernelK, victim_ptr: RwLockThreadPtr, remote_cpu_id: CpuId, default_cr3: PageTableRoot)
     requires
@@ -423,9 +448,6 @@ pub(crate) proof fn kill_cpu_to_idle_eof(pre: KernelK, post: KernelK, victim_ptr
     };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
-    assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
-    assert(cpu_interrupt_state_wf(post.cpu_op.view())) by { reveal(cpu_interrupt_state_wf); };
-    assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
-    assert(own_shard_empty_while_halting(post.cpu_op.view(), post.cpu_arr, post.sched_mp) && offline_requests_clear_while_halting(post.cpu_op.view(), post.cpu_offline_mp)) by { cpu_interrupt_state_wf_at(pre.cpu_op.view(), remote_cpu_id); thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, victim_ptr); cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, remote_cpu_id); assert(cpus_halting_with_no_vector_pending_were_so_in_same_op(pre.cpu_op.view(), post.cpu_op.view())); halting_cpus_and_their_work_unchanged_implies_halting_invariants_preserved(pre, post); };
+    kill_cpu_to_idle_eof_cpu_op(pre, post, victim_ptr, remote_cpu_id, default_cr3);
 }
 } // verus!

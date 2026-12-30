@@ -30,11 +30,11 @@ captured by the repository instructions or obvious from one implementation.
 - TODO: Consolidate related invariants by object and responsibility into the
   appropriate existing `*_wf` definitions, avoiding proliferation of separate
   `*_wf` equations while preserving semantics and object boundaries.
-- Rename existing lemmas whose names do not state what implies what (e.g.
-  `lemma_l4_index_path_le_successor` in `src/pagetable_seq/pagetable_range.rs`;
-  `kernel_walk_state_preserved_for_held_objects_unchanged`-style names are fine)
+- Rename existing lemmas whose names do not state what implies what
+  (`kernel_walk_state_preserved_for_held_objects_unchanged`-style names are fine)
   to the `<premise>_implies_<conclusion>` form, repo-wide, as a separate
-  rlimit-neutral rename round (user request 2026-10-29).
+  rlimit-neutral rename round (user request 2026-10-29). The former example
+  `lemma_l4_index_path_le_successor` was already renamed (impl-2/3 rename batch).
 - The process-retire steps of `kill_process` and of `kill_container`'s root
   state only that the 4K quota grows (3 or 5 pages in K). Making them exact
   needs the IOMMU-table bit in `ProcessU`, a change of the K-to-U projection

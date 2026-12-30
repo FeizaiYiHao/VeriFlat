@@ -163,7 +163,7 @@ dropped the restriction or hypothesis in the commit after it.
   killed thread has an empty queue (`sole_reference_not_waiting_implies_queue_empty`, `src/family_exit.rs`).
 - G21: restriction `new_process_depth_room` is gone. `kernel_u_process_depth_room_wf`: every process's `depth < usize::MAX`,
   from `process_perms_wf` (distinct ancestors, `depth` of them), the process tree facts, and
-  `distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages`, as in `syscall_new_process_publish_create.rs`.
+  `distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages`, as in `syscall_new_process_enter.rs`.
 - G28: restriction `ipc_pages_peer_range_wf` is gone. `kernel_u_ipc_payload_wf`: every thread's `ipc_payload.wf()`, from
   `Thread::inv` through `thread_perms_wf`.
 - G32: the first clause of `reclaim_room`, by the same fact as G11.
@@ -267,11 +267,11 @@ The guarded counterpart (`syscall_thread_exit/syscall_thread_exit_spec.rs:244`):
     &&& !(old_u.container_map.spec_index(thread.owning_container).cpu_set_lock is WriteLocked)
 ```
 
-The K side: the K locker `rlock_cpu_set` (`src/kernel/implementation/locker_unlocker/locker_unlocker_cpu_set.rs:233`)
+The K side: the K locker `rlock_cpu_set` (`src/kernel/implementation/locker_unlocker/locker_unlocker_cpu_set.rs:244`)
 ensures `rlock_ensures(old(self).cpu_set_mp.spec_index(cpu_set_ptr), final(self).cpu_set_mp.spec_index(cpu_set_ptr), ..)`,
-whose clause `old.wlocked() == false` (`src/locks/lock_cell.rs:315`) says the set was not write-locked when the read
+whose clause `old.wlocked() == false` (`src/locks/lock_cell.rs:316`) says the set was not write-locked when the read
 hold was taken. The step-boundary wrapper `kernel_step_boundary_cpu_tlb_updated_cpu_set_rlocked`
-(`src/kernel/kernel_step_wrappers/cpu_set_read_lock.rs:128`) records the step with `lock_state_u() ==
+(`src/kernel/kernel_step_wrappers/cpu_set_read_lock.rs:152`) records the step with `lock_state_u() ==
 old.lock_state_u().with_reader(cpu_id)` and does not carry that clause into U.
 
 Affected labels (`noninterference/src/theorem.rs` `labeled_step`): `Unmap4kTlbFlush`, `Unmap4kTlbVaFlush`,
