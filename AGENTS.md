@@ -54,11 +54,13 @@ symlinks to the canonical `.agents/skills/`.
   is `fable+qwen4max+deepseek` or `fable+qwen38max+deepseek` once all three
   seats have audited the change, and `pending` until then; seats are never
   filled in ahead of their audit. `pending`, `none`, and `知会` (notified only)
-  do not count as approved: a commit that needs the panel merges into `main`
-  only after its audit, with the line changed to the matching one of the two
-  spellings. `<owner>` is `yes` when the user approved the change, `na` when
-  neither this file nor the user asks for the user's approval, and `pending` or
-  `no`, neither of which counts as approved, when it is needed and missing.
+  do not count as approved: after the audit, and before the commit merges into
+  `main`, the line is changed to the matching one of the two spellings. Whether
+  a commit that changes only documentation may merge without the three seats is
+  the user's open decision; until it is made, ask the user.
+  `<owner>` is `yes` when the user approved the change, `na` when neither this
+  file nor the user asks for the user's approval, and `pending` or `no`, neither
+  of which counts as approved, when that approval is needed and missing.
   A commit without a recorded approval is unapproved. Approval is tiered,
   and these tiers override the general self-approval above. A new framing spec
   or framing lemma, and a new proof lemma outside the four exempt kinds, are
