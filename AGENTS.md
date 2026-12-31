@@ -50,10 +50,27 @@ symlinks to the canonical `.agents/skills/`.
   conforms to this file. It asks the user only when it is not certain. A
   subagent does not approve its own work. The main agent lists what it
   approved, with the reason, in its report to the user. Every commit message
-  records an approval line `Approval: panel=<panel>, owner=<yes/no/na>`, where
-  `<panel>` is `fable+qwen4max+deepseek` or `fable+qwen38max+deepseek` when all
-  three seats audited the change and `none` otherwise;
-  a commit without a recorded approval is unapproved. Approval is tiered,
+  records an approval line `Approval: panel=<panel>, owner=<owner>`. `<panel>`
+  is `fable+qwen4max+deepseek` or `fable+qwen38max+deepseek` once all three
+  seats have audited the change, and `pending` until then, except for
+  `lead-docs` (below); seats are never filled in ahead of their audit.
+  `pending`, `none`, and `知会` (notified only) do not count as approved: after
+  the audit, and before the commit merges into `main`, `proofs`, or `bench`, the
+  line is changed to the matching one of the two spellings. A commit that
+  changes `AGENTS.md`, a file under `.agents/skills/`, or `TrustedBase.md`
+  always needs the three seats, on every branch, even when it changes nothing
+  but documentation. A commit that changes only other documentation files, such
+  as `README.md`, does not need them: the main agent approves it and writes
+  `panel=lead-docs`, a value that is valid for such a commit only and is never
+  combined with seats. An earlier panel spelling is valid only for commits made
+  while it was the rule.
+  `<owner>` is `yes` when the user approved the change, and `na` when neither
+  this file nor the user asks for the user's approval. When that approval is
+  needed and missing, `<owner>` is `pending` while the user has not been asked
+  or has not answered, and `no` once the user has answered without approving;
+  neither counts as approved. A note on the owner follows the value after a
+  space, in parentheses: `owner=yes (<note>)`.
+  A commit without a recorded approval is unapproved. Approval is tiered,
   and these tiers override the general self-approval above. A new framing spec
   or framing lemma, and a new proof lemma outside the four exempt kinds, are
   approved by the review panel before introduction (see Audited code); the
@@ -90,9 +107,25 @@ symlinks to the canonical `.agents/skills/`.
   each reviewer the change and its code context, and checks all reports itself
   against the code before anything reaches the user. Each reviewer reads the
   change against the code, reports what is wrong, and proposes concrete
-  modifications. The main agent then decides under the Approvals rule, and
-  records in its report which proposals it took and which it declined, with
-  the reason.
+  modifications. Each reviewer also rates the readability of every top-level
+  spec that the change adds or edits, and gives each problem a severity (see
+  Audit trial), or states that the change touches none. Top-level specs are the
+  `requires` and `ensures` of the system calls and of the kernel's top-level
+  interfaces, the global kernel invariants, and the spec functions these name
+  directly. The question is whether a person can tell what they guarantee
+  without reading a proof: clear names, layers, and comments, no needless
+  nesting or repetition, agreement with TrustedBase.md. A problem that the
+  change causes is a finding on the change and counts toward its verdict, even
+  when it shows in code outside the diff. Only a real defect that was there
+  before the change and is unrelated to it is out of scope: the reviewer lists
+  it separately, with its severity and marked out of scope, the main agent gives
+  it its own ledger entry, and it does not affect the verdict on the change; if
+  it is a soundness problem, the report also says so prominently in its first
+  paragraph. Any other real defect is a finding on the change. Where code
+  outside the change has no defect, reviewers only suggest improvements, of
+  readability or of anything else. The main agent then decides under the
+  Approvals rule, and records in its report which proposals it took and which it
+  declined, with the reason.
 - Audit trial (approved by the user on 2026-12-29, evaluated on 2027-01-13).
   The main agent keeps one findings ledger outside the repository and records
   every audit finding there: the seat that found it, its severity, the decision,
@@ -120,11 +153,11 @@ symlinks to the canonical `.agents/skills/`.
   bounded auxiliary tasks, never primary kernel proof or model design. Start at
   the model's default reasoning effort and raise it as needed. Per-platform
   mapping follows the user's latest routing instruction and actual model
-  availability: Codex CLI currently exposes only `gpt-6-luna` (`gpt-6-astra` and
-  `gpt-6.1-sol` are unavailable); Claude code subagents use Opus 5.6 xhigh and
-  review seats use the user's designated audit panel (currently Fable 5.2 medium
-  + Qwen4-Max, or Qwen3.8-Max from 06:00 to 16:00 PT, + `deepseek-v4-pro-0813`),
-  unless the user requests otherwise; Qoder
+  availability: Codex CLI currently exposes `gpt-6-luna` and `gpt-5.6-luna`
+  (`gpt-6-astra` and `gpt-6.1-sol` are unavailable); Claude code subagents use
+  Opus 5.6 xhigh and review seats use the user's designated audit panel
+  (currently Fable 5.2 medium + Qwen4-Max, or Qwen3.8-Max from 06:00 to 16:00
+  PT, + `deepseek-v4-pro-0813`), unless the user requests otherwise; Qoder
   and Bailian use the best model available (Bailian only its strongest). Never
   hardcode a model name the platform cannot run; the user's selection and runtime
   limits take precedence.
@@ -142,12 +175,12 @@ symlinks to the canonical `.agents/skills/`.
   not the model of the running main agent.
 - Quota. Before dispatching a batch, read the current usage of every account the
   platform offers and use the account with the lower five-hour use; when they are
-  within five points, the one with the lower seven-day use. An account at 80% of
-  its five-hour window or 90% of a weekly limit gets no new dispatch. When no
-  account has room, wait for the reset or ask the user; never switch to another
-  model or platform silently. Prepaid and metered platforms run only the seats
-  that the user's routing assigns to them. Account names, plans, and prices stay
-  in the dispatch template outside the repository.
+  within five points, the one with the lower seven-day use. An account at or
+  above 80% of its five-hour window or 90% of a weekly limit gets no new
+  dispatch. When no account has room, wait for the reset or ask the user; never
+  switch to another model or platform silently. Prepaid and metered platforms
+  run only the seats that the user's routing assigns to them. Account names,
+  plans, and prices stay in the dispatch template outside the repository.
 - Coordination. Brief subagents once with complete scope and file paths instead
   of pasted code. Subagents resolve routine issues themselves and report only
   necessary issues and final delivery: changed files, concise results, and

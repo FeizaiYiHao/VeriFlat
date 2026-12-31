@@ -12,6 +12,9 @@
   invalidate only the affected package under that run's
   `target/verus-focus/<package>/verus-partial`; never treat a cached no-op as
   fresh verification.
+- A focused run that reports 0 verified has verified nothing, even with 0
+  errors. Check the module name first: a module file can exist and hold no
+  function.
 - Each `--package` run uses its own target directory and lock,
   `target/verus-focus/<package>/verus-partial` (whole workspace:
   `target/verus-focus/_workspace/verus-partial`). `--package` runs of different
@@ -19,7 +22,9 @@
   `AGENTS.md`, only module- or function-level runs count as focused (light); a
   whole-package run is heavy and counts toward the two-job limit. The first run
   of a package cold-builds its dependencies (vstd included) into its own
-  directory; each package directory takes about 0.8 GB of disk.
+  directory; each package directory takes about 0.8 GB of disk. A `--package`
+  run passes `-Zthreads=8 -V parallel-hir-lowering` to Verus by default, before
+  the arguments given after `--`; a whole-workspace run does not.
 - Focused/workspace: `./verify-workspace.sh --package <package>` and
   `./verify-workspace.sh`. Monolith:
   `./verify.sh --num-threads 32 --time`. On branch `proofs` only, the five
@@ -88,15 +93,19 @@
   comparison, and avoid concurrent heavy verification. Report observed variation
   and repeat as needed before treating a slowdown or speedup as reproducible.
 - Shuffle-order fragility screening and merge acceptance must use BOTH families
-  (`global` = all sort/datatype declarations hoisted to the front; `all` =
-  declaration positions kept, only assertion segments shuffled) AND BOTH modes
-  (single-query = a fresh z3 per query; whole-module = the module's queries run
-  consecutively in one z3). A speedup counts only if both families' medians drop
-  >10%. A new order-sensitive function = any family/mode where the baseline has
-  0 failures but the candidate has a failure. The `global` family's declaration
-  hoisting is a screening artifact: a natural-order outlier comparison alone is
-  not evidence of an optimization. Whole-module mode matches the monolith's
-  measured cost; single-query underestimates merge cost.
+  (`global` = all declarations hoisted to the front, sorts and datatypes in
+  their original order, then the function and constant declarations shuffled,
+  then all assertions shuffled into one order; `all` = declaration positions
+  kept, only assertion segments shuffled) AND BOTH modes (single-query = a fresh
+  z3 per definition, which runs that definition's own queries; whole-module =
+  the module's queries run consecutively in one z3). A speedup counts only if
+  both families' medians drop >10%. A new order-sensitive function = any
+  family/mode where the baseline has 0 failures but the candidate has a failure.
+  The `global` family's declaration hoisting is a screening artifact: a
+  natural-order outlier comparison alone is not evidence of an optimization. In
+  the two merge pilots measured, whole-module replay in the `all` family came
+  close to the monolith's measured cost, while single-query replay in that
+  family missed most of the merge cost in one of them.
 - Never let self-made tooling stall a session: wrap temporary scripts and
   multi-file rewrites in `timeout`, dry-run them on the largest target file
   first, prefer line-based edits over multi-line backtracking regexes, launch
@@ -117,9 +126,13 @@
   subagents in a print-mode runtime (the parent can exit at a background-wait
   ceiling before the child finishes, orphaning the work).
 - Every commit message records an approval line
-  `Approval: panel=<seat/date or none>, owner=<yes/no/na>` (AGENTS.md Approvals);
-  a commit without a recorded approval is unapproved. Handoff reports list the
-  approval tier and the panel/owner record for each change.
+  `Approval: panel=<panel>, owner=<owner>`; AGENTS.md (Approvals) defines the
+  values and which commits need the three seats. For a commit that needs them,
+  write `panel=pending` until all three seats have audited the change, and one of
+  the two panel spellings once they have. `pending`, `none`, and `知会` do not
+  count as approved, and a commit without a recorded approval is unapproved.
+  Handoff reports list the approval tier and the panel/owner record for each
+  change.
 - Label function-body SMT, independently verified callees, package wall, and
   whole-workspace/monolith wall separately. A call-chain cost must include its
   constituent obligations, with shared callees counted once. Sum all independent
@@ -133,8 +146,9 @@
 - Preserve the permanent build architecture and do not hand off new warnings.
 - Before handoff run `git diff --check` and a style audit only on files changed
   in this session. Check bare/empty asserts, `assert forall`, loose reveals,
-  assumes, dead ghosts, duplicate reveals, and new wrappers. Exclude pre-existing
-  dirty files. Use the hand-edited `syscall_alloc_quota/` directory as a style
+  assumes, dead ghosts, duplicate reveals, new wrappers, and the readability of
+  changed top-level specs (AGENTS.md, Audited code). Exclude pre-existing dirty
+  files. Use the hand-edited `syscall_alloc_quota/` directory as a style
   reference, not as an immutable or excluded path.
 - The shared style gate (`.codex/hooks/style_gate.py`, wired via `.codex/hooks.json`
   and `.claude/settings.json`) enforces a session-level two-pass reminder/gate for
