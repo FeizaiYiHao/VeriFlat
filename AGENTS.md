@@ -52,13 +52,18 @@ symlinks to the canonical `.agents/skills/`.
   approved, with the reason, in its report to the user. Every commit message
   records an approval line `Approval: panel=<panel>, owner=<owner>`. `<panel>`
   is `fable+qwen4max+deepseek` or `fable+qwen38max+deepseek` once all three
-  seats have audited the change, and `pending` until then; seats are never
-  filled in ahead of their audit. `pending`, `none`, and `知会` (notified only)
-  do not count as approved: after the audit, and before the commit merges into
-  `main`, the line is changed to the matching one of the two spellings. Whether
-  a commit that changes only documentation may merge without the three seats is
-  the user's open decision; until it is made, ask the user. An earlier panel
-  spelling is valid only for commits made while it was the rule.
+  seats have audited the change, and `pending` until then, except for
+  `lead-docs` (below); seats are never filled in ahead of their audit.
+  `pending`, `none`, and `知会` (notified only) do not count as approved: after
+  the audit, and before the commit merges into `main`, `proofs`, or `bench`, the
+  line is changed to the matching one of the two spellings. A commit that
+  changes `AGENTS.md`, a file under `.agents/skills/`, or `TrustedBase.md`
+  always needs the three seats, on every branch, even when it changes nothing
+  but documentation. A commit that changes only other documentation files, such
+  as `README.md`, does not need them: the main agent approves it and writes
+  `panel=lead-docs`, a value that is valid for such a commit only and is never
+  combined with seats. An earlier panel spelling is valid only for commits made
+  while it was the rule.
   `<owner>` is `yes` when the user approved the change, and `na` when neither
   this file nor the user asks for the user's approval. When that approval is
   needed and missing, `<owner>` is `pending` while the user has not been asked
@@ -109,10 +114,18 @@ symlinks to the canonical `.agents/skills/`.
   interfaces, the global kernel invariants, and the spec functions these name
   directly. The question is whether a person can tell what they guarantee
   without reading a proof: clear names, layers, and comments, no needless
-  nesting or repetition, agreement with TrustedBase.md. On code outside the
-  change, reviewers only suggest improvements, of readability or of anything
-  else. The main agent then decides under the Approvals rule, and records in
-  its report which proposals it took and which it declined, with the reason.
+  nesting or repetition, agreement with TrustedBase.md. A problem that the
+  change causes is a finding on the change and counts toward its verdict, even
+  when it shows in code outside the diff. Only a real defect that was there
+  before the change and is unrelated to it is out of scope: the reviewer lists
+  it separately, with its severity and marked out of scope, the main agent gives
+  it its own ledger entry, and it does not affect the verdict on the change; if
+  it is a soundness problem, the report also says so prominently in its first
+  paragraph. Any other real defect is a finding on the change. Where code
+  outside the change has no defect, reviewers only suggest improvements, of
+  readability or of anything else. The main agent then decides under the
+  Approvals rule, and records in its report which proposals it took and which it
+  declined, with the reason.
 - Audit trial (approved by the user on 2026-12-29, evaluated on 2027-01-13).
   The main agent keeps one findings ledger outside the repository and records
   every audit finding there: the seat that found it, its severity, the decision,
