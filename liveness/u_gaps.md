@@ -214,9 +214,9 @@ unlocked cpu, so its running thread has no progress. `world_quiescent` also asks
 - G9: the killed-thread reclaim specs take the acting `cpu_id` and require that it write-holds the killed or dangling
   thread (694811ea; `kernel_u_dangling_thread_reclaimed`, `kernel_u_killed_descriptor_dropped`,
   `kernel_u_killed_endpoint_released`, `kernel_u_killed_caller_woken`, `kernel_u_killed_caller_taken_over`).
-- G10: `thread_exit_tlb_flush_step` requires `!(cpu_set_lock is WriteLocked)` (694811ea;
-  `syscall_thread_exit/syscall_thread_exit_spec.rs:244`). The same-shape flush steps of the other calls were not
-  changed; see G23.
+- G10: `thread_exit_tlb_flush_step` requires `!(cpu_set_lock is WriteLocked)` (694811ea). The same-shape flush steps
+  of the other calls were not changed then; see G23. Since ce86a7f9d the exit uses `current_process_tlb_flush_step`,
+  which has the same clause (`map_4k/unmap_4k_spec.rs:83` at proofs 246195359).
 - G19: restriction `offline_window_only`, removed in round 12 once the mmap release and fill-enter steps pinned the
   acting cpu (`src/family_offline.rs`).
 - G22: restriction `exit_quota_after_unown`, removed in 3de11e80 once `thread_exit_quota_step_pre` required an empty PCI
@@ -261,16 +261,17 @@ pub open spec fn unmap_4k_tlb_flush_step(old_u: KernelU, new_u: KernelU, cpu_id:
 `unmap_1g_flush_step_pre`, `map_pci_bar_2m_l1_step_pre`, `unmap_pci_bar_4k_flush_step_pre`,
 `unmap_pci_bar_2m_flush_step_pre`, `unmap_caller_4k_flush_step_pre`) reads the cpu-set lock.
 
-The guarded counterpart (`syscall_thread_exit/syscall_thread_exit_spec.rs:244`):
+The guarded counterpart was the exit's own `thread_exit_tlb_flush_step`. Since ce86a7f9d the exit uses
+`current_process_tlb_flush_step`, whose guard is (`map_4k/unmap_4k_spec.rs:83` at proofs 246195359):
 
 ```rust
-    &&& !(old_u.container_map.spec_index(thread.owning_container).cpu_set_lock is WriteLocked)
+    &&& !(container.cpu_set_lock is WriteLocked)
 ```
 
 The K side: the K locker `rlock_cpu_set` (`src/kernel/implementation/locker_unlocker/locker_unlocker_cpu_set.rs:244`)
 ensures `rlock_ensures(old(self).cpu_set_mp.spec_index(cpu_set_ptr), final(self).cpu_set_mp.spec_index(cpu_set_ptr), ..)`,
-whose clause `old.wlocked() == false` (`src/locks/lock_cell.rs:316`) says the set was not write-locked when the read
-hold was taken. The step-boundary wrapper `kernel_step_boundary_cpu_tlb_updated_cpu_set_rlocked`
+whose clause `!old.wlocked()` (`src/locks/lock_cell.rs:316` at proofs 246195359) says the set was not write-locked when
+the read hold was taken. The step-boundary wrapper `kernel_step_boundary_cpu_tlb_updated_cpu_set_rlocked`
 (`src/kernel/kernel_step_wrappers/cpu_set_read_lock.rs:152`) records the step with `lock_state_u() ==
 old.lock_state_u().with_reader(cpu_id)` and does not carry that clause into U.
 
