@@ -128,9 +128,10 @@
 - Every commit message records an approval line
   `Approval: panel=<panel>, owner=<owner>`; AGENTS.md (Approvals) defines the
   values and which commits need the three seats. For a commit that needs them,
-  write `panel=pending` until all three seats have audited the change, and one of
-  the two panel spellings once they have. `pending`, `none`, and `知会` do not
-  count as approved, and a commit without a recorded approval is unapproved.
+  write `panel=pending` until all three seats have audited the change, and the
+  panel spelling that matches the seats once they have. `pending`, `none`, and
+  `知会` do not count as approved, and a commit without a recorded approval is
+  unapproved.
   Handoff reports list the approval tier and the panel/owner record for each
   change.
 - Label function-body SMT, independently verified callees, package wall, and

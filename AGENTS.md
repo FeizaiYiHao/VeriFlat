@@ -53,10 +53,19 @@ symlinks to the canonical `.agents/skills/`.
   records an approval line `Approval: panel=<panel>, owner=<owner>`. `<panel>`
   is `fable+qwen4max+deepseek` or `fable+qwen38max+deepseek` once all three
   seats have audited the change, and `pending` until then, except for
-  `lead-docs` (below); seats are never filled in ahead of their audit.
+  `lead-docs` (below); seats are never filled in ahead of their audit. When a
+  substitute fills a seat, because the seat's model is out of quota,
+  unavailable, or the author of the change, that seat is written
+  `<substitute>(for-<seat>)` in its usual place, as in
+  `kimi(for-fable)+qwen38max+deepseek`. `<seat>` is `fable`, `qwen4max`,
+  `qwen38max`, or `deepseek`. `<substitute>` is `kimi`, except that the `fable`
+  seat takes `opus55` first and `kimi` only if `opus55` cannot serve; the
+  substitute's company is neither the author's nor that of another seat. The
+  report states why the seat was substituted and, for `kimi(for-fable)`, why
+  `opus55` could not serve.
   `pending`, `none`, and `知会` (notified only) do not count as approved: after
   the audit, and before the commit merges into `main`, `proofs`, or `bench`, the
-  line is changed to the matching one of the two spellings. A commit that
+  line is changed to the spelling that matches the seats. A commit that
   changes `AGENTS.md`, a file under `.agents/skills/`, or `TrustedBase.md`
   always needs the three seats, on every branch, even when it changes nothing
   but documentation. A commit that changes only other documentation files, such
@@ -81,8 +90,28 @@ symlinks to the canonical `.agents/skills/`.
   `external_body` contract, a new trusted construction path (`assume_new`, an
   axiom, or a permission), or a new trusted item always goes to the user
   personally; the main agent never proxy-approves it (see style-and-discipline.md
-  and TrustedBase.md). Ordinary `requires`/`ensures` edits in the verified layer
-  remain main-agent self-approve, because re-verification guards soundness.
+  and TrustedBase.md). Weakening one of the following is reviewed by the panel
+  (see Audited code) and then goes to the user personally, and the main agent
+  never proxy-approves it either: the contract of a system call or of any other
+  verified function that unverified code calls (TrustedBase.md §6.1), by a
+  stronger `requires` or a weaker `ensures`; a global invariant; or a top-level
+  theorem, by a stronger hypothesis or a weaker conclusion. This holds whether
+  the edit is in the clause itself or in a spec function that the clause names,
+  directly or through other spec functions. An edit is a weakening unless the
+  old `requires` or hypothesis implies the new one and, where the old one holds,
+  the new `ensures`, global invariant, or conclusion implies the old one. No
+  proof of this is needed for a rename, a change of layout, a clause added to an
+  `ensures`, a global invariant, or a conclusion, or a clause deleted from a
+  `requires` or a hypothesis. For every other edit, including one to a spec
+  function that a clause names, the implication is proved with Verus; without
+  that proof the edit counts as a weakening. A stronger global invariant is not
+  a weakening of the contracts that require it: it is a new invariant, under the
+  tier above. Re-verification does not catch a weakening: it can pass after the
+  guarantee is gone, and nothing checks the `requires` of a call from unverified
+  code. An edit to a `requires` or `ensures` in the verified layer that falls in
+  none of the tiers above is an ordinary one, here and in every other rule on
+  ordinary contract edits, and remains main-agent self-approve: re-verification
+  checks it against its verified callers.
   Push, persistent orchestration, additions to
   the spinoff_prover list, a persistent wall-time regression, and a termination
   model question always go to the user.
