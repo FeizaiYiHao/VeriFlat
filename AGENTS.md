@@ -104,14 +104,16 @@ symlinks to the canonical `.agents/skills/`.
   `ensures`, a global invariant, or a conclusion, or a clause deleted from a
   `requires` or a hypothesis. For every other edit, including one to a spec
   function that a clause names, the implication is proved with Verus; without
-  that proof the edit counts as a weakening. A stronger global invariant is not
-  a weakening of the contracts that require it: it is a new invariant, under the
-  tier above. Re-verification does not catch a weakening: it can pass after the
-  guarantee is gone, and nothing checks the `requires` of a call from unverified
-  code. An edit to a `requires` or `ensures` in the verified layer that falls in
-  none of the tiers above is an ordinary one, here and in every other rule on
-  ordinary contract edits, and remains main-agent self-approve: re-verification
-  checks it against its verified callers.
+  that proof the edit counts as a weakening. The proof is a temporary proof
+  function: it is not committed and needs no lemma approval, and the report
+  gives its complete text and its verification run number. A stronger global
+  invariant is not a weakening of the contracts that require it: it is a new
+  invariant, under the tier above. Re-verification does not catch a weakening:
+  it can pass after the guarantee is gone, and nothing checks the `requires` of
+  a call from unverified code. An edit to a `requires` or `ensures` in the
+  verified layer that falls in none of the tiers above is an ordinary one, here
+  and in every other rule on ordinary contract edits, and remains main-agent
+  self-approve: re-verification checks it against its verified callers.
   Push, persistent orchestration, additions to
   the spinoff_prover list, a persistent wall-time regression, and a termination
   model question always go to the user.
