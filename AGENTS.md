@@ -57,10 +57,14 @@ symlinks to the canonical `.agents/skills/`.
   do not count as approved: after the audit, and before the commit merges into
   `main`, the line is changed to the matching one of the two spellings. Whether
   a commit that changes only documentation may merge without the three seats is
-  the user's open decision; until it is made, ask the user.
-  `<owner>` is `yes` when the user approved the change, `na` when neither this
-  file nor the user asks for the user's approval, and `pending` or `no`, neither
-  of which counts as approved, when that approval is needed and missing.
+  the user's open decision; until it is made, ask the user. An earlier panel
+  spelling is valid only for commits made while it was the rule.
+  `<owner>` is `yes` when the user approved the change, and `na` when neither
+  this file nor the user asks for the user's approval. When that approval is
+  needed and missing, `<owner>` is `pending` while the user has not been asked
+  or has not answered, and `no` once the user has answered without approving;
+  neither counts as approved. A note on the owner follows the value after a
+  space, in parentheses: `owner=yes (<note>)`.
   A commit without a recorded approval is unapproved. Approval is tiered,
   and these tiers override the general self-approval above. A new framing spec
   or framing lemma, and a new proof lemma outside the four exempt kinds, are
@@ -105,10 +109,10 @@ symlinks to the canonical `.agents/skills/`.
   interfaces, the global kernel invariants, and the spec functions these name
   directly. The question is whether a person can tell what they guarantee
   without reading a proof: clear names, layers, and comments, no needless
-  nesting or repetition, agreement with TrustedBase.md. On the readability of
-  code outside the change, reviewers only suggest improvements. The main agent
-  then decides under the Approvals rule, and records in its report which
-  proposals it took and which it declined, with the reason.
+  nesting or repetition, agreement with TrustedBase.md. On code outside the
+  change, reviewers only suggest improvements, of readability or of anything
+  else. The main agent then decides under the Approvals rule, and records in
+  its report which proposals it took and which it declined, with the reason.
 - Audit trial (approved by the user on 2026-12-29, evaluated on 2027-01-13).
   The main agent keeps one findings ledger outside the repository and records
   every audit finding there: the seat that found it, its severity, the decision,

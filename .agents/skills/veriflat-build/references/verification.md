@@ -12,6 +12,9 @@
   invalidate only the affected package under that run's
   `target/verus-focus/<package>/verus-partial`; never treat a cached no-op as
   fresh verification.
+- A focused run that reports 0 verified has verified nothing, even with 0
+  errors. Check the module name first: a module file can exist and hold no
+  function.
 - Each `--package` run uses its own target directory and lock,
   `target/verus-focus/<package>/verus-partial` (whole workspace:
   `target/verus-focus/_workspace/verus-partial`). `--package` runs of different
@@ -19,7 +22,9 @@
   `AGENTS.md`, only module- or function-level runs count as focused (light); a
   whole-package run is heavy and counts toward the two-job limit. The first run
   of a package cold-builds its dependencies (vstd included) into its own
-  directory; each package directory takes about 0.8 GB of disk.
+  directory; each package directory takes about 0.8 GB of disk. A `--package`
+  run passes `-Zthreads=8 -V parallel-hir-lowering` to Verus by default, before
+  the arguments given after `--`; a whole-workspace run does not.
 - Focused/workspace: `./verify-workspace.sh --package <package>` and
   `./verify-workspace.sh`. Monolith:
   `./verify.sh --num-threads 32 --time`. On branch `proofs` only, the five
@@ -122,8 +127,8 @@
   ceiling before the child finishes, orphaning the work).
 - Every commit message records an approval line
   `Approval: panel=<panel>, owner=<owner>`; AGENTS.md (Approvals) defines the
-  values. Write `panel=pending` as long as the three seats have not audited the
-  change, and one of the two panel spellings once they have. `pending`, `none`,
+  values. Write `panel=pending` until all three seats have audited the change,
+  and one of the two panel spellings once they have. `pending`, `none`,
   and `知会` do not count as approved, and a commit without a recorded approval is
   unapproved. Handoff reports list the approval tier and the panel/owner record
   for each change.
