@@ -995,6 +995,7 @@ pub broadcast proof fn whole_pagetable_is_empty_implies_no_nonempty_2m(wpt: Whol
         #[trigger] wpt.spec_nonempty_2m_l2(l4i, l3i, l2i) is None,
 {
     assert(wpt.higher.spec_nonempty_l4(l4i) is None) by {
+        // Keep this unused binding: after inlining, its RHS is `is_empty`'s L4 trigger term; deleting it caused 7/96 single-query shuffled-order failures.
         let present = wpt.higher.l4_entry(l4i).perm.present;
     };
 }
