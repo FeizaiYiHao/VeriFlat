@@ -301,6 +301,16 @@ symlinks to the canonical `.agents/skills/`.
   witnesses or counterexamples. The theorem crates may use `exists` and
   `choose` in any form; every other approval requirement still applies to
   them (owner decision, 2027-01-01 03:25 PT).
+- State ownership and reference invariants in both directions. For every
+  relation between a user (an object, a page table, a CPU or IOMMU cache, an
+  allocator) and a resource it uses (a page, a DID, a PCID), state both
+  "x uses y ==> y records that x uses it" and "y records that x uses it ==>
+  x uses y", so that memory safety reads as "x uses y <==> y is used by x"
+  rather than "x uses y ==> no one else uses y". Write either one `<==>` or a
+  pair of specs named for their direction, such as
+  `process_pages_process2page_wf` and `process_pages_page2process_wf`; when one
+  direction lives in a shared spec (as `page_object_owner_wf` does for the
+  `pages_*_spec` objects), the other spec's comment names it.
 - Do not write invariants keyed on a thread's `SyscallProgress`: no
   `KernelK::inv`, U-level invariant, or `*_wf` clause of the form
   `thread.syscall_progress is X ==> <facts about other objects>`. State of a
