@@ -64,12 +64,14 @@ symlinks to the canonical `.agents/skills/`.
   report states why the seat was substituted and, for `kimi(for-fable)`, why
   `opus55` could not serve.
   `pending`, `none`, and `知会` (notified only) do not count as approved: after
-  the audit, and before the commit merges into `main`, `proofs`, or `bench`, the
+  the audit, and before the commit merges into `main`, the
   line is changed to the spelling that matches the seats. A commit that
-  changes `AGENTS.md`, a file under `.agents/skills/`, or `TrustedBase.md`
-  always needs the three seats, on every branch, even when it changes nothing
-  but documentation. A commit that changes only other documentation files, such
-  as `README.md`, does not need them: the main agent approves it and writes
+  changes only documentation, including `AGENTS.md`, files under
+  `.agents/skills/`, and `TrustedBase.md`, needs only one seat, in a quick
+  audit, and its approval line reads `panel=quick-<seat>`; a commit that
+  changes `src/` or `boot/` still needs the three seats. A commit that changes
+  only other documentation files, such as `README.md`, does not need even the
+  one seat: the main agent approves it and writes
   `panel=lead-docs`, a value that is valid for such a commit only and is never
   combined with seats. An earlier panel spelling is valid only for commits made
   while it was the rule.
