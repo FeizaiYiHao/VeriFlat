@@ -208,13 +208,20 @@ symlinks to the canonical `.agents/skills/`.
   model or claim one was used. These policies select subagents and reviewers,
   not the model of the running main agent.
 - Quota. Before dispatching a batch, read the current usage of every account the
-  platform offers and use the account with the lower five-hour use; when they are
-  within five points, the one with the lower seven-day use. An account at or
-  above 80% of its five-hour window or 90% of a weekly limit gets no new
-  dispatch. When no account has room, wait for the reset or ask the user; never
-  switch to another model or platform silently. Prepaid and metered platforms
-  run only the seats that the user's routing assigns to them. Account names,
-  plans, and prices stay in the dispatch template outside the repository.
+  platform offers. The cutoffs hold for the accounts that the dispatch template
+  designates for them: such an account at or above 80% of its five-hour window
+  or 90% of a weekly limit gets no new dispatch. Of the designated accounts
+  below both cutoffs, use the one with the lower five-hour use; when these
+  differ by at most five percentage points, the one with the lower seven-day
+  use, and when that is equal too, either one. A platform that the user's
+  routing says to use until its quota runs out has no cutoff: use it until it
+  reports that the quota is exhausted. When no designated account has room, or
+  such a platform has run out, follow the reroute or the seat fallback order
+  that the user's routing sets for that case and say so in the report; where it
+  sets none, wait for the reset or ask the user. Never switch to another model
+  or platform silently. Prepaid and metered platforms run only the seats that
+  the user's routing assigns to them. Account names, plans, and prices stay in
+  the dispatch template outside the repository.
 - Coordination. Brief subagents once with complete scope and file paths instead
   of pasted code. Subagents resolve routine issues themselves and report only
   necessary issues and final delivery: changed files, concise results, and
