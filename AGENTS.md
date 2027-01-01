@@ -295,9 +295,12 @@ symlinks to the canonical `.agents/skills/`.
 - A contract may state directly, as an `ensures` clause, a narrow guarantee the
   operation already provides. A `requires` stays limited to what safety, the
   modeled semantics, or a direct callee's precondition needs.
-- Do not introduce `exists` or `choose` in specs, contracts, or proofs. Pass
-  concrete arguments and results, and repair producer contracts or triggers
-  instead of selecting hidden witnesses or counterexamples.
+- Do not introduce `exists` or `choose` in kernel specs, contracts, or proofs
+  (the code under `src/` and `boot/`). Pass concrete arguments and results,
+  and repair producer contracts or triggers instead of selecting hidden
+  witnesses or counterexamples. The theorem crates may use `exists` and
+  `choose` in any form; every other approval requirement still applies to
+  them (owner decision, 2027-01-01 03:25 PT).
 - Do not write invariants keyed on a thread's `SyscallProgress`: no
   `KernelK::inv`, U-level invariant, or `*_wf` clause of the form
   `thread.syscall_progress is X ==> <facts about other objects>`. State of a
@@ -305,6 +308,11 @@ symlinks to the canonical `.agents/skills/`.
   object's own (ghost) state, such as a container ghost kill flag, with the
   invariant stated on that object. `SyscallProgress` may still appear in step
   specs, trace lemmas, and exec contracts.
+  Temporary exception: `thread_ipc_transit_wf`
+  (`src/kernel/process_management/thread_map_wf.rs`) still states facts about
+  the partner thread's `syscall_progress` for a thread in `IPC_TRANSIT`. It is
+  a known violation of this rule, kept for now and to be fixed later (owner
+  decision, 2027-01-01 03:32 PT). No other invariant may cite it as precedent.
 - Runtime performance comes first: a syscall's exec code is designed for
   speed and is never reordered or extended for the sake of the U model. Given
   that exec code, choose U step boundaries as coarse as possible: lock,
