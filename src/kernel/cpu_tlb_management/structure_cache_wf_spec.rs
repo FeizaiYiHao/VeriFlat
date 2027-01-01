@@ -86,6 +86,43 @@ verus! {
             },
     { reveal(cpu_structure_cache_wf); }
 
+    /// While no thread write-holds `table`, the only table CPU `cpu_id` can run under `pcid`, a per-address flush of that pair loads
+    /// only present entries on resolving paths, whatever cached directory entry a walk starts from. The table record is empty,
+    /// so every cached L4 and L3 entry resolves, and a cached L2 entry that does not resolve names a hidden L1 page, which holds
+    /// no present entry.
+    pub proof fn running_table_not_wlocked_implies_va_range_flush_loads_only_resolving_entries(k: KernelK, cpu_id: CpuId, pcid: Pcid, table: RwLockPageTableRoot, start_va: VAddr, len: usize,
+        stride_2m: bool, tlb: SingleTLB, cache: PagingStructureCache)
+        requires
+            k.inv(),
+            index_valid(NUM_CPUS, cpu_id),
+            pcid_valid(pcid),
+            pcid != KERNEL_DEFAULT_PCID,
+            k.pt_mp.dom().contains(table),
+            !(k.pt_mp.spec_index(table).locking_thread() is Write),
+            k.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid
+                ==> k.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == k.pt_mp.spec_index(table).view().higher.cr3,
+            cpu_tlb_va_range_flushed_kept_or_walked(k, cpu_id, pcid, start_va, len, stride_2m, k.cpu_tlb.spec_index((cpu_id, pcid)), tlb, k.cpu_tlb.structure_cache((cpu_id, pcid)), cache),
+        ensures cpu_tlb_va_range_flushed(k, cpu_id, pcid, start_va, len, stride_2m, k.cpu_tlb.spec_index((cpu_id, pcid)), tlb, k.cpu_tlb.structure_cache((cpu_id, pcid)), cache),
+    {
+        let cpu = k.cpu_arr.spec_index(cpu_id).view().view().view();
+        if cpu.current_pcid == pcid {
+            let current_pt = cpu.current_pt->Some_0;
+            cpu_array_wf_at(k.cpu_arr, k.dflt_pt.view(), cpu_id); process_cpu_wf_at(k.prc_mp, k.cpu_arr, cpu_id);
+            process_pagetable_wf_process_at(k.prc_mp, k.pt_mp, cpu.current_prc->Some_0);
+            pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), table); pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), current_pt);
+            // Two tables with the same root page are the same table.
+            assert(current_pt == table) by {
+                reveal(PageTableHigher::wf_l4);
+                pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, table, cpu.current_cr3);
+                pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, current_pt, cpu.current_cr3);
+            };
+            cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
+            pagetable_table_stale_cpus_only_when_wlocked_at(k.pt_mp, table);
+            broadcast use spec_va_4k_valid_index_roundtrip;
+            reveal(PageTableHigher::wf_l4); reveal(WholePageTable::l3_links_l2_wf); reveal(WholePageTable::wf_l2); reveal(WholePageTable::wf_l1);
+        }
+    }
+
     /// A page of a table whose user roots all fail to resolve and which lists no CPU stale is named by no usable
     /// paging-structure cache: a cached entry is held by the cache's dirty table, so naming `page` it is that table, whose
     /// unresolvable entries the empty table record cannot cover.

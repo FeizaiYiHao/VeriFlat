@@ -49,8 +49,12 @@ impl CpuTLB {
     }
 
     /// INVPCID individual-address invalidations on this cpu of the `len` addresses, 4K or 2M apart by `stride_2m`, from
-    /// `start_va` under `pcid`: they drop the translations of those addresses and every paging-structure-cache entry of `pcid`,
-    /// and the walker may refill at once what this cpu may cache in `k`, the kernel state whose TLB this is.
+    /// `start_va` under `pcid`: they drop the translations of those addresses and the paging-structure-cache entries used to
+    /// translate them, and, unlike INVLPG, may leave every other entry of `pcid` (Intel SDM Vol. 3A, "Operations that
+    /// Invalidate TLBs and Paging-Structure Caches"). If this cpu runs `pcid` in `k`, the kernel state whose TLB this is, the
+    /// walker may refill at once, and it may start at a paging-structure-cache entry instead of the root, also at one the table no
+    /// longer resolves ("Using the Paging-Structure Caches to Translate Linear Addresses"). That such a walk loads nothing stale
+    /// is not assumed here; the kernel proves it at the call.
     // TCB: the local INVPCID individual-address invalidations of the range.
     #[verifier::external_body]
     pub fn flush_local_va_range(&mut self, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool, Ghost(k): Ghost<KernelK>, Tracked(lctx): Tracked<&LocalContext>)
@@ -69,7 +73,8 @@ impl CpuTLB {
             final(self).inv(),
             final(self).view() == old(self).view().insert((cpu_id, pcid), final(self).spec_index((cpu_id, pcid))),
             final(self).structure_caches() == old(self).structure_caches().insert((cpu_id, pcid), final(self).structure_cache((cpu_id, pcid))),
-            cpu_tlb_va_range_flushed(k, cpu_id, pcid, start_va, len, stride_2m, old(self).spec_index((cpu_id, pcid)), final(self).spec_index((cpu_id, pcid)), final(self).structure_cache((cpu_id, pcid))),
+            cpu_tlb_va_range_flushed_kept_or_walked(k, cpu_id, pcid, start_va, len, stride_2m, old(self).spec_index((cpu_id, pcid)), final(self).spec_index((cpu_id, pcid)),
+                old(self).structure_cache((cpu_id, pcid)), final(self).structure_cache((cpu_id, pcid))),
             forall|c: CpuId, p: Pcid|
                 #![trigger final(self).spec_index((c, p))] #![trigger old(self).spec_index((c, p))] #![trigger final(self).structure_cache((c, p))] #![trigger old(self).structure_cache((c, p))]
                 index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
@@ -82,7 +87,12 @@ impl CpuTLB {
             tlb_2m: old_tlb.tlb_2m.restrict(old_tlb.tlb_2m.dom().filter(|va: VAddr| !va_range_flush_drops_2m(start_va, len, stride_2m, va))),
             tlb_1g: old_tlb.tlb_1g.restrict(old_tlb.tlb_1g.dom().filter(|va: VAddr| !va_range_flush_drops_1g(start_va, len, stride_2m, va))),
         }));
-        self.structure_caches = Ghost(self.structure_caches.view().insert((cpu_id, pcid), PagingStructureCache { l4_entries: Map::empty(), l3_entries: Map::empty(), l2_entries: Map::empty() }));
+        let ghost old_cache = self.structure_caches.view().index((cpu_id, pcid));
+        self.structure_caches = Ghost(self.structure_caches.view().insert((cpu_id, pcid), PagingStructureCache {
+            l4_entries: old_cache.l4_entries.restrict(old_cache.l4_entries.dom().filter(|l4i: L4Index| !va_range_flush_drops_l4_entry(start_va, len, stride_2m, l4i))),
+            l3_entries: old_cache.l3_entries.restrict(old_cache.l3_entries.dom().filter(|idx: (L4Index, L3Index)| !va_range_flush_drops_1g(start_va, len, stride_2m, spec_index2va((idx.0, idx.1, 0, 0))))),
+            l2_entries: old_cache.l2_entries.restrict(old_cache.l2_entries.dom().filter(|idx: (L4Index, L3Index, L2Index)| !va_range_flush_drops_2m(start_va, len, stride_2m, spec_index2va((idx.0, idx.1, idx.2, 0))))),
+        }));
     }
 
     /// The remote form of `flush_local_va_range`: cpu `cpu_id` runs the invalidations in its NMI handler, which drains its
@@ -106,7 +116,8 @@ impl CpuTLB {
             final(self).inv(),
             final(self).view() == old(self).view().insert((cpu_id, pcid), final(self).spec_index((cpu_id, pcid))),
             final(self).structure_caches() == old(self).structure_caches().insert((cpu_id, pcid), final(self).structure_cache((cpu_id, pcid))),
-            cpu_tlb_va_range_flushed(k, cpu_id, pcid, start_va, len, stride_2m, old(self).spec_index((cpu_id, pcid)), final(self).spec_index((cpu_id, pcid)), final(self).structure_cache((cpu_id, pcid))),
+            cpu_tlb_va_range_flushed_kept_or_walked(k, cpu_id, pcid, start_va, len, stride_2m, old(self).spec_index((cpu_id, pcid)), final(self).spec_index((cpu_id, pcid)),
+                old(self).structure_cache((cpu_id, pcid)), final(self).structure_cache((cpu_id, pcid))),
             forall|c: CpuId, p: Pcid|
                 #![trigger final(self).spec_index((c, p))] #![trigger old(self).spec_index((c, p))] #![trigger final(self).structure_cache((c, p))] #![trigger old(self).structure_cache((c, p))]
                 index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
@@ -123,7 +134,12 @@ impl CpuTLB {
             tlb_2m: old_tlb.tlb_2m.restrict(old_tlb.tlb_2m.dom().filter(|va: VAddr| !va_range_flush_drops_2m(start_va, len, stride_2m, va))),
             tlb_1g: old_tlb.tlb_1g.restrict(old_tlb.tlb_1g.dom().filter(|va: VAddr| !va_range_flush_drops_1g(start_va, len, stride_2m, va))),
         }));
-        self.structure_caches = Ghost(self.structure_caches.view().insert((cpu_id, pcid), PagingStructureCache { l4_entries: Map::empty(), l3_entries: Map::empty(), l2_entries: Map::empty() }));
+        let ghost old_cache = self.structure_caches.view().index((cpu_id, pcid));
+        self.structure_caches = Ghost(self.structure_caches.view().insert((cpu_id, pcid), PagingStructureCache {
+            l4_entries: old_cache.l4_entries.restrict(old_cache.l4_entries.dom().filter(|l4i: L4Index| !va_range_flush_drops_l4_entry(start_va, len, stride_2m, l4i))),
+            l3_entries: old_cache.l3_entries.restrict(old_cache.l3_entries.dom().filter(|idx: (L4Index, L3Index)| !va_range_flush_drops_1g(start_va, len, stride_2m, spec_index2va((idx.0, idx.1, 0, 0))))),
+            l2_entries: old_cache.l2_entries.restrict(old_cache.l2_entries.dom().filter(|idx: (L4Index, L3Index, L2Index)| !va_range_flush_drops_2m(start_va, len, stride_2m, spec_index2va((idx.0, idx.1, idx.2, 0))))),
+        }));
     }
 
     /// Invalidate every non-default PCID of the calling cpu before it goes Off; each may hold at once what the cpu may cache

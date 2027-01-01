@@ -378,6 +378,7 @@ impl KernelK {
                 ||| old(self).pcid_needflush.spec_index(cpu_id, pcid).view().needflush && old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid
                 ||| dirty_entry is Some && dirty_entry.unwrap().pt_ptr != root
                 ||| single_structure_cache_subset_of_present_pagetable(old(self).cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root))
+                ||| !WRITE && held_windows_hide_no_l1(whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root), lctx.thread_id())
             }) || cpu_structure_cache_wf(old(self).cpu_tlb, old(self).pt_mp, old(self).pt_lower.view().insert(root, PageTableLower {
                 window_stale_cpus: window_stale_cpus_after(update, whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root), WRITE, lctx.thread_id()),
                 ..whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower }), old(self).cpu_arr, old(self).pcid_needflush),

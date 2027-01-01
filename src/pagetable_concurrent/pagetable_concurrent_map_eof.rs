@@ -89,6 +89,7 @@ impl WholePageTable {
         target_entry: MapEntry)
         requires
             pre.wf_l1(),
+            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is Some,
             pre.lower.l1_rev_mp.dom().contains(target_l1_p),
             Self::map_4k_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l1i, target_l1_p, target_entry),
         ensures

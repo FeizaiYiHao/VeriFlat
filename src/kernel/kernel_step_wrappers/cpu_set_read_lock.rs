@@ -265,12 +265,12 @@ verus! {
 /// Under the kernel invariant, what CPU `cpu_id` may hold under `pcid` in K right after a per-address flush it may also
 /// hold in the user projection.
 pub proof fn kernel_cpu_tlb_va_range_flushed_implies_u_va_range_flushed(krnl: &KernelK, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool, old_tlb: SingleTLB, tlb: SingleTLB,
-    cache: PagingStructureCache)
+    old_cache: PagingStructureCache, cache: PagingStructureCache)
     requires
         krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         pcid != KERNEL_DEFAULT_PCID,
-        cpu_tlb_va_range_flushed(*krnl, cpu_id, pcid, start_va, len, stride_2m, old_tlb, tlb, cache),
+        cpu_tlb_va_range_flushed(*krnl, cpu_id, pcid, start_va, len, stride_2m, old_tlb, tlb, old_cache, cache),
     ensures
         cpu_tlb_va_range_flushed_u(kernel_k_to_kernel_u(*krnl), cpu_id, pcid, start_va, len, stride_2m, old_tlb, tlb),
 {
@@ -302,7 +302,7 @@ pub proof fn kernel_cpu_tlb_va_flushed_implies_u_step(pre: &KernelK, post: &Kern
         pre.cpu_tlb.view().dom().contains((cpu_id, pcid)),
         post.cpu_tlb.view() == if flushed { pre.cpu_tlb.view().insert((cpu_id, pcid), post.cpu_tlb.spec_index((cpu_id, pcid))) } else { pre.cpu_tlb.view() },
         flushed ==> cpu_tlb_va_range_flushed(*post, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)),
-            post.cpu_tlb.structure_cache((cpu_id, pcid))),
+            pre.cpu_tlb.structure_cache((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid))),
         pcid_needflush_bits_unchanged_except(post.pcid_needflush, pre.pcid_needflush, cpu_id, pcid),
         !flushed ==> post.pcid_needflush.spec_index(cpu_id, pcid).view().needflush,
         post.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || !pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush
@@ -322,7 +322,7 @@ pub proof fn kernel_cpu_tlb_va_flushed_implies_u_step(pre: &KernelK, post: &Kern
         assert_maps_equal!(new_tlb, old_tlb.insert((cpu_id, pcid), new_tlb[(cpu_id, pcid)]), key => {});
         if flushed && (!post.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || post.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid) {
             kernel_cpu_tlb_va_range_flushed_implies_u_va_range_flushed(post, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)),
-                post.cpu_tlb.structure_cache((cpu_id, pcid)));
+                pre.cpu_tlb.structure_cache((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)));
         }
     }
 }
@@ -365,7 +365,7 @@ impl KernelK {
                 old(steps).snapshot_k().cpu_tlb.view().insert((cpu_id, pcid), old(self).cpu_tlb.spec_index((cpu_id, pcid)))
             } else { old(steps).snapshot_k().cpu_tlb.view() },
             flushed ==> cpu_tlb_va_range_flushed(*old(self), cpu_id, pcid, start_va, len, stride_2m, old(steps).snapshot_k().cpu_tlb.spec_index((cpu_id, pcid)), old(self).cpu_tlb.spec_index((cpu_id, pcid)),
-                old(self).cpu_tlb.structure_cache((cpu_id, pcid))),
+                old(steps).snapshot_k().cpu_tlb.structure_cache((cpu_id, pcid)), old(self).cpu_tlb.structure_cache((cpu_id, pcid))),
             old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
             old(self).ctn_mp.dom().contains(ctn_ptr),
             old(self).cpu_set_mp.unchanged_except(&old(steps).snapshot_k().cpu_set_mp, old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set),

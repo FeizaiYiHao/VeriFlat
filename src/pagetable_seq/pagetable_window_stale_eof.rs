@@ -35,6 +35,14 @@ pub open spec fn single_tlb_held_window_entries_present(tlb: SingleTLB, table: W
         }
 }
 
+/// No window of `table` that thread `thread_id` holds hides its L1 page, so every L2 entry a paging-structure cache keeps
+/// for such a window resolves and a `RemoveCpu` of that thread may drop the cpu from those windows' records.
+pub open spec fn held_windows_hide_no_l1(table: WholePageTable, thread_id: LockThreadId) -> bool {
+    forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger table.window_locked_by_thread(l4i, l3i, l2i, thread_id)] #![trigger table.spec_resolve_mapping_l2(l4i, l3i, l2i)]
+        table.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && table.window_locked_by_thread(l4i, l3i, l2i, thread_id)
+            ==> !table.lower.l2_entry_hides_l1(table.window_l2_page(l4i, l3i), l2i)
+}
+
 /// The stale-CPU map after the empty records the thread may change are deleted: all of them while it write-holds the table,
 /// otherwise those of the windows it holds in `lower`.
 pub open spec fn window_stale_cpus_after_clear_empty(stale: Map<(PageMapPtr, L2Index), Set<CpuId>>, lower: PageTableLower, root_write_held: bool, thread_id: LockThreadId) -> Map<(PageMapPtr, L2Index), Set<CpuId>> {
@@ -170,6 +178,7 @@ pub(super) proof fn window_stale_cpus_update_eof(pre: KernelK, post: KernelK, ro
             ||| pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid
             ||| dirty_entry is Some && dirty_entry.unwrap().pt_ptr != root
             ||| single_structure_cache_subset_of_present_pagetable(pre.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
+            ||| !root_write_held && held_windows_hide_no_l1(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root), thread_id)
         }) || cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
     ensures
         post.inv(),
@@ -342,7 +351,8 @@ proof fn window_stale_cpus_update_eof_tlb_wf_new_map(pre: KernelK, post: KernelK
 
 /// EOF closure of `KernelK::replace_window_stale_cpus` for the paging-structure invariant over the new stale-CPU map: a
 /// `RemoveCpu` drops only `cpu_id`, whose cached entries under the table's PCID are empty, exempt, kept for another table,
-/// or live in this one; any other CPU stays listed wherever it was.
+/// live in this one, or, while the table is not write-held, resolve in every window this thread holds, as none of them
+/// hides its L1 page; any other CPU stays listed wherever it was.
 proof fn window_stale_cpus_update_eof_cpu_structure_cache_wf_new_map(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, update: WindowStaleUpdate, root_write_held: bool, thread_id: LockThreadId)
     requires
         pre.inv(),
@@ -360,6 +370,7 @@ proof fn window_stale_cpus_update_eof_cpu_structure_cache_wf_new_map(pre: Kernel
             ||| pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid
             ||| dirty_entry is Some && dirty_entry.unwrap().pt_ptr != root
             ||| single_structure_cache_subset_of_present_pagetable(pre.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
+            ||| !root_write_held && held_windows_hide_no_l1(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root), thread_id)
         }) || cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
     ensures
         cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
@@ -369,6 +380,7 @@ proof fn window_stale_cpus_update_eof_cpu_structure_cache_wf_new_map(pre: Kernel
     if update is RemoveCpu {
         assert(cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by {
             cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb); reveal(cpu_structure_cache_wf);
+            pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root); reveal(PageTableHigher::wf_l4); reveal(WholePageTable::l3_links_l2_wf); reveal(WholePageTable::wf_l2);
         };
     } else if !cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush) {
         assert(cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by {

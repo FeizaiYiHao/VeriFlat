@@ -146,16 +146,132 @@ pub open spec fn single_tlb_va_range_flushed_kept_or_present(old_tlb: SingleTLB,
         ==> (!va_range_flush_drops_1g(start_va, len, stride_2m, va) && old_tlb.tlb_1g().contains_pair(va, tlb.tlb_1g().spec_index(va))) || tlb_1g_entry_present_in_pagetable(tlb.tlb_1g().spec_index(va), table, va)
 }
 
-/// What CPU `cpu_id` may hold under `pcid` in state `k` right after a per-address flush of `len` pages from `start_va` that
-/// found `old_tlb`: the translations of `old_tlb` the flush does not drop, plus present leaves and present directory
-/// entries of the table it runs when `pcid` is its current PCID. The flush drops every directory entry of `pcid`.
-pub open spec fn cpu_tlb_va_range_flushed(k: KernelK, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool, old_tlb: SingleTLB, tlb: SingleTLB, cache: PagingStructureCache) -> bool {
+/// The structure-cache form of `single_tlb_va_range_flushed_kept_or_present`: every directory entry `cache` keeps is one
+/// `old_cache` keeps alike that the flush does not drop, or a non-empty entry of `table` whose path resolves.
+pub open spec fn single_structure_cache_va_range_flushed_kept_or_present(old_cache: PagingStructureCache, cache: PagingStructureCache, table: WholePageTable, start_va: VAddr, len: usize,
+    stride_2m: bool) -> bool
+{
+    &&& forall|l4i: L4Index| #![trigger cache.l4_entries.dom().contains(l4i)] #![trigger cache.l4_entries.spec_index(l4i)] cache.l4_entries.dom().contains(l4i)
+        ==> (!va_range_flush_drops_l4_entry(start_va, len, stride_2m, l4i) && old_cache.l4_entries.contains_pair(l4i, cache.l4_entries.spec_index(l4i)))
+            || (table.kernel_l4_end() <= l4i && pei_valid(l4i) && table.spec_nonempty_l4(l4i) is Some && table.spec_nonempty_l4(l4i)->0.addr == cache.l4_entries.spec_index(l4i)
+                && table.spec_resolve_mapping_l4(l4i) is Some)
+    &&& forall|idx: (L4Index, L3Index)| #![trigger cache.l3_entries.dom().contains(idx)] #![trigger cache.l3_entries.spec_index(idx)] cache.l3_entries.dom().contains(idx)
+        ==> (!va_range_flush_drops_1g(start_va, len, stride_2m, spec_index2va((idx.0, idx.1, 0, 0))) && old_cache.l3_entries.contains_pair(idx, cache.l3_entries.spec_index(idx)))
+            || (table.kernel_l4_end() <= idx.0 && pei_valid(idx.0) && pei_valid(idx.1) && table.spec_nonempty_l3(idx.0, idx.1) is Some
+                && table.spec_nonempty_l3(idx.0, idx.1)->0.addr == cache.l3_entries.spec_index(idx) && table.spec_resolve_mapping_l3(idx.0, idx.1) is Some)
+    &&& forall|idx: (L4Index, L3Index, L2Index)| #![trigger cache.l2_entries.dom().contains(idx)] #![trigger cache.l2_entries.spec_index(idx)] cache.l2_entries.dom().contains(idx)
+        ==> (!va_range_flush_drops_2m(start_va, len, stride_2m, spec_index2va((idx.0, idx.1, idx.2, 0))) && old_cache.l2_entries.contains_pair(idx, cache.l2_entries.spec_index(idx)))
+            || (table.kernel_l4_end() <= idx.0 && pei_valid(idx.0) && pei_valid(idx.1) && pei_valid(idx.2) && table.spec_nonempty_l2(idx.0, idx.1, idx.2) is Some
+                && table.spec_nonempty_l2(idx.0, idx.1, idx.2)->0.addr == cache.l2_entries.spec_index(idx) && table.spec_resolve_mapping_l2(idx.0, idx.1, idx.2) is Some)
+}
+
+/// A page walk in `table` that starts at its root or at an entry of `cache` may read the L3 page of L4 index `l4i`: the root
+/// entry is present, or `cache` holds it, present in `table` or hidden there.
+pub open spec fn walk_reaches_l3_page(table: WholePageTable, cache: PagingStructureCache, l4i: L4Index) -> bool {
+    cache.l4_entries.dom().contains(l4i) || table.spec_resolve_mapping_l4(l4i) is Some
+}
+
+/// The L2 page of `(l4i, l3i)`: `cache` holds the L3 entry, or the walk reads it present in the L3 page.
+pub open spec fn walk_reaches_l2_page(table: WholePageTable, cache: PagingStructureCache, l4i: L4Index, l3i: L3Index) -> bool {
+    ||| cache.l3_entries.dom().contains((l4i, l3i))
+    ||| walk_reaches_l3_page(table, cache, l4i) && table.spec_nonempty_l3(l4i, l3i) is Some && table.spec_nonempty_l3(l4i, l3i)->0.perm.present
+}
+
+/// The L1 page of `(l4i, l3i, l2i)`: `cache` holds the L2 entry, or the walk reads it present in the L2 page.
+pub open spec fn walk_reaches_l1_page(table: WholePageTable, cache: PagingStructureCache, l4i: L4Index, l3i: L3Index, l2i: L2Index) -> bool {
+    ||| cache.l2_entries.dom().contains((l4i, l3i, l2i))
+    ||| walk_reaches_l2_page(table, cache, l4i, l3i) && table.spec_nonempty_l2(l4i, l3i, l2i) is Some && table.spec_nonempty_l2(l4i, l3i, l2i)->0.perm.present
+}
+
+/// `single_tlb_va_range_flushed_kept_or_present` with every walk the processor may make: a translation that is not kept is a
+/// present leaf of `table` read by a walk from the root or from an entry of `old_cache`, even one `table` no longer resolves.
+pub open spec fn single_tlb_va_range_flushed_kept_or_walked(old_tlb: SingleTLB, tlb: SingleTLB, old_cache: PagingStructureCache, table: WholePageTable, start_va: VAddr, len: usize,
+    stride_2m: bool) -> bool
+{
+    &&& forall|va: VAddr| #![trigger tlb.tlb_4k().dom().contains(va)] #![trigger tlb.tlb_4k().spec_index(va)] tlb.tlb_4k().dom().contains(va)
+        ==> (!va_range_flush_drops_4k(start_va, len, stride_2m, va) && old_tlb.tlb_4k().contains_pair(va, tlb.tlb_4k().spec_index(va))) || {
+            let leaf = table.spec_nonempty_4k_l1(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
+            &&& va_4k_valid(va) && table.kernel_l4_end() <= spec_v2l4index(va)
+            &&& walk_reaches_l1_page(table, old_cache, spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va))
+            &&& leaf is Some && leaf->0.perm.present && spec_tlb_entry_equal_to_page_entry(tlb.tlb_4k().spec_index(va), leaf->0)
+        }
+    &&& forall|va: VAddr| #![trigger tlb.tlb_2m().dom().contains(va)] #![trigger tlb.tlb_2m().spec_index(va)] tlb.tlb_2m().dom().contains(va)
+        ==> (!va_range_flush_drops_2m(start_va, len, stride_2m, va) && old_tlb.tlb_2m().contains_pair(va, tlb.tlb_2m().spec_index(va))) || {
+            let leaf = table.spec_nonempty_2m_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va));
+            &&& va_2m_valid(va) && table.kernel_l4_end() <= spec_v2l4index(va)
+            &&& walk_reaches_l2_page(table, old_cache, spec_v2l4index(va), spec_v2l3index(va))
+            &&& leaf is Some && leaf->0.perm.present && spec_tlb_entry_equal_to_page_entry(tlb.tlb_2m().spec_index(va), leaf->0)
+        }
+    &&& forall|va: VAddr| #![trigger tlb.tlb_1g().dom().contains(va)] #![trigger tlb.tlb_1g().spec_index(va)] tlb.tlb_1g().dom().contains(va)
+        ==> (!va_range_flush_drops_1g(start_va, len, stride_2m, va) && old_tlb.tlb_1g().contains_pair(va, tlb.tlb_1g().spec_index(va))) || {
+            let leaf = table.spec_nonempty_1g_l3(spec_v2l4index(va), spec_v2l3index(va));
+            &&& va_1g_valid(va) && table.kernel_l4_end() <= spec_v2l4index(va)
+            &&& walk_reaches_l3_page(table, old_cache, spec_v2l4index(va))
+            &&& leaf is Some && leaf->0.perm.present && spec_tlb_entry_equal_to_page_entry(tlb.tlb_1g().spec_index(va), leaf->0)
+        }
+}
+
+/// The structure-cache form of `single_tlb_va_range_flushed_kept_or_walked`: a directory entry that is not kept is a present
+/// entry of `table` read by such a walk.
+pub open spec fn single_structure_cache_va_range_flushed_kept_or_walked(old_cache: PagingStructureCache, cache: PagingStructureCache, table: WholePageTable, start_va: VAddr, len: usize,
+    stride_2m: bool) -> bool
+{
+    &&& forall|l4i: L4Index| #![trigger cache.l4_entries.dom().contains(l4i)] #![trigger cache.l4_entries.spec_index(l4i)] cache.l4_entries.dom().contains(l4i)
+        ==> (!va_range_flush_drops_l4_entry(start_va, len, stride_2m, l4i) && old_cache.l4_entries.contains_pair(l4i, cache.l4_entries.spec_index(l4i))) || {
+            let entry = table.spec_nonempty_l4(l4i);
+            &&& table.kernel_l4_end() <= l4i && pei_valid(l4i)
+            &&& entry is Some && entry->0.perm.present && entry->0.addr == cache.l4_entries.spec_index(l4i)
+        }
+    &&& forall|idx: (L4Index, L3Index)| #![trigger cache.l3_entries.dom().contains(idx)] #![trigger cache.l3_entries.spec_index(idx)] cache.l3_entries.dom().contains(idx)
+        ==> (!va_range_flush_drops_1g(start_va, len, stride_2m, spec_index2va((idx.0, idx.1, 0, 0))) && old_cache.l3_entries.contains_pair(idx, cache.l3_entries.spec_index(idx))) || {
+            let entry = table.spec_nonempty_l3(idx.0, idx.1);
+            &&& table.kernel_l4_end() <= idx.0 && pei_valid(idx.0) && pei_valid(idx.1)
+            &&& walk_reaches_l3_page(table, old_cache, idx.0)
+            &&& entry is Some && entry->0.perm.present && entry->0.addr == cache.l3_entries.spec_index(idx)
+        }
+    &&& forall|idx: (L4Index, L3Index, L2Index)| #![trigger cache.l2_entries.dom().contains(idx)] #![trigger cache.l2_entries.spec_index(idx)] cache.l2_entries.dom().contains(idx)
+        ==> (!va_range_flush_drops_2m(start_va, len, stride_2m, spec_index2va((idx.0, idx.1, idx.2, 0))) && old_cache.l2_entries.contains_pair(idx, cache.l2_entries.spec_index(idx))) || {
+            let entry = table.spec_nonempty_l2(idx.0, idx.1, idx.2);
+            &&& table.kernel_l4_end() <= idx.0 && pei_valid(idx.0) && pei_valid(idx.1) && pei_valid(idx.2)
+            &&& walk_reaches_l2_page(table, old_cache, idx.0, idx.1)
+            &&& entry is Some && entry->0.perm.present && entry->0.addr == cache.l2_entries.spec_index(idx)
+        }
+}
+
+/// What the processor guarantees of `(cpu_id, pcid)` in state `k` right after a per-address flush of `len` pages from `start_va`
+/// that found `old_tlb` and `old_cache`. A cpu that does not run `pcid` starts no walk under it and keeps only what the flush does
+/// not drop. One that runs it may also load what a walk from the root of its table or from any entry of `old_cache` reads: a walk
+/// may run before the flush drops the entry it starts from. The pages those walks read are known only while the cpu's cr3 roots a
+/// well-formed table of `k` that holds every entry of `old_cache`; otherwise nothing is promised.
+pub open spec fn cpu_tlb_va_range_flushed_kept_or_walked(k: KernelK, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool, old_tlb: SingleTLB, tlb: SingleTLB,
+    old_cache: PagingStructureCache, cache: PagingStructureCache) -> bool
+{
+    let cpu = k.cpu_arr.spec_index(cpu_id).view().view().view();
+    let table = whole_pagetable(k.pt_mp, k.pt_lower.view(), cpu.current_pt->Some_0);
+    if cpu.current_pcid == pcid {
+        cpu.current_pt is Some && k.pt_mp.dom().contains(cpu.current_pt->Some_0) && cpu.current_cr3 == table.higher.cr3 && table.wf()
+            && single_structure_cache_subset_of_whole_pagetable(old_cache, table) ==> {
+            &&& single_tlb_va_range_flushed_kept_or_walked(old_tlb, tlb, old_cache, table, start_va, len, stride_2m)
+            &&& single_structure_cache_va_range_flushed_kept_or_walked(old_cache, cache, table, start_va, len, stride_2m)
+        }
+    } else {
+        single_tlb_va_range_flushed_kept(old_tlb, tlb, start_va, len, stride_2m) && single_structure_cache_va_range_flushed_kept(old_cache, cache, start_va, len, stride_2m)
+    }
+}
+
+/// What the kernel proves from `cpu_tlb_va_range_flushed_kept_or_walked` while no thread write-holds the table the cpu runs
+/// (`running_table_not_wlocked_implies_va_range_flush_loads_only_resolving_entries`): `(cpu_id, pcid)` holds the translations and
+/// directory entries of `old_tlb` and `old_cache` the flush does not drop, plus present leaves and directory entries on
+/// resolving paths of that table when `pcid` is its current PCID.
+pub open spec fn cpu_tlb_va_range_flushed(k: KernelK, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool, old_tlb: SingleTLB, tlb: SingleTLB, old_cache: PagingStructureCache,
+    cache: PagingStructureCache) -> bool
+{
     let cpu = k.cpu_arr.spec_index(cpu_id).view().view().view();
     if cpu.current_pcid == pcid && cpu.current_pt is Some {
         let table = whole_pagetable(k.pt_mp, k.pt_lower.view(), cpu.current_pt->Some_0);
-        single_tlb_va_range_flushed_kept_or_present(old_tlb, tlb, table, start_va, len, stride_2m) && single_structure_cache_subset_of_present_pagetable(cache, table)
+        single_tlb_va_range_flushed_kept_or_present(old_tlb, tlb, table, start_va, len, stride_2m) && single_structure_cache_va_range_flushed_kept_or_present(old_cache, cache, table, start_va, len, stride_2m)
     } else {
-        single_tlb_va_range_flushed_kept(old_tlb, tlb, start_va, len, stride_2m) && cache.is_empty()
+        single_tlb_va_range_flushed_kept(old_tlb, tlb, start_va, len, stride_2m) && single_structure_cache_va_range_flushed_kept(old_cache, cache, start_va, len, stride_2m)
     }
 }
 

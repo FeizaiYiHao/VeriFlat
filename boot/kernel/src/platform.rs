@@ -12,7 +12,7 @@ use crate::interrupt;
 const CR4_PGE: u64 = 1 << 7;
 
 /// `INVPCID` type 0: invalidate the translations of one linear address of one PCID, every TLB entry of a large page
-/// that contains it, and every paging-structure-cache entry of that PCID.
+/// that contains it, and the paging-structure-cache entries used to translate it; others of that PCID may stay.
 const INVPCID_INDIVIDUAL_ADDRESS: u64 = 0;
 
 /// `INVPCID` type 1: invalidate every non-global translation of one PCID.

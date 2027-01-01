@@ -758,7 +758,8 @@ impl WholePageTable {
                         self.lower.l2_entry(pi, l2i).addr != self.lower.l2_entry(pj, l2j).addr
     }
 
-    /// Every L1 page that an L2 entry owns is initialized and well formed, and its present entries are 4K leaves.
+    /// Every L1 page that an L2 entry owns is initialized and well formed, its present entries are 4K leaves, and it has one
+    /// only while that L2 entry is present: a hidden L1 page holds no present entry.
     #[verifier::opaque]
     pub open spec fn wf_l1(&self) -> bool {
         &&& forall|p: PageMapPtr|
@@ -781,6 +782,7 @@ impl WholePageTable {
                     ==>
                     !self.lower.l1_page_map(p, l2i).spec_index(l1i).perm.ps
                     && self.lower.l1_page_map(p, l2i).spec_index(l1i).perm.kernel_present
+                    && self.lower.l2_entry(p, l2i).perm.present
     }
 
     /// L2/L1 half of `PageTable::user_only`: every present L2 entry and every present entry of an owned L1 page has the user

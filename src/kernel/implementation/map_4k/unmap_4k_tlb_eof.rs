@@ -148,7 +148,8 @@ pub(super) open spec fn flush_local_va_range_and_clear_eof_transition_framing(pr
     &&& post == (KernelK { cpu_tlb: post.cpu_tlb, pcid_needflush: post.pcid_needflush, ..pre })
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view().insert((cpu_id, pcid), post.cpu_tlb.spec_index((cpu_id, pcid)))
     &&& post.cpu_tlb.structure_caches() == pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), post.cpu_tlb.structure_cache((cpu_id, pcid)))
-    &&& cpu_tlb_va_range_flushed(pre, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
+    &&& cpu_tlb_va_range_flushed(pre, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)),
+        pre.cpu_tlb.structure_cache((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
     &&& forall|c: CpuId, p: Pcid| #![trigger post.cpu_tlb.spec_index((c, p))] #![trigger pre.cpu_tlb.spec_index((c, p))] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
         ==> post.cpu_tlb.spec_index((c, p)) == pre.cpu_tlb.spec_index((c, p))
     &&& new_entry.view() == (PcidNeedFlush { needflush: false, ..old_entry.view() })
@@ -203,7 +204,8 @@ pub(super) open spec fn flush_remote_va_range_and_restore_needflush_eof_transiti
     &&& post.cpu_op.view().halt_decided() == pre.cpu_op.view().halt_decided()
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view().insert((cpu_id, pcid), post.cpu_tlb.spec_index((cpu_id, pcid)))
     &&& post.cpu_tlb.structure_caches() == pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), post.cpu_tlb.structure_cache((cpu_id, pcid)))
-    &&& cpu_tlb_va_range_flushed(pre, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
+    &&& cpu_tlb_va_range_flushed(pre, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)),
+        pre.cpu_tlb.structure_cache((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
     &&& forall|c: CpuId, p: Pcid| #![trigger post.cpu_tlb.spec_index((c, p))] #![trigger pre.cpu_tlb.spec_index((c, p))] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
         ==> post.cpu_tlb.spec_index((c, p)) == pre.cpu_tlb.spec_index((c, p))
     &&& new_entry.view().needflush == old_entry.view().needflush
@@ -226,10 +228,14 @@ pub(super) proof fn flush_remote_va_range_and_restore_needflush_eof(pre: KernelK
     broadcast use cpu_dirty_map_wf_pagetable_at;
     reveal(flush_remote_va_range_and_restore_needflush_eof_transition_framing);
     assert(post.subsystems_inv()) by { reveal(cpu_hw_cr3_pcid_wf); };
+    let cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
+    let cache = post.cpu_tlb.structure_cache((cpu_id, pcid));
+    if pre.cpu_tlb.structure_cache((cpu_id, pcid)).is_empty() && !(cpu.current_pcid == pcid && cpu.current_pt is Some) {
+        assert(cache.l4_entries.dom() =~= Set::<L4Index>::empty()); assert(cache.l3_entries.dom() =~= Set::<(L4Index, L3Index)>::empty()); assert(cache.l2_entries.dom() =~= Set::<(L4Index, L3Index, L2Index)>::empty());
+    }
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match);
         reveal(cpu_dirty_map_covers_nonempty_caches); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
-        let cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
         let tlb = post.cpu_tlb.spec_index((cpu_id, pcid));
         if pre.cpu_tlb.spec_index((cpu_id, pcid)).is_empty() && !(cpu.current_pcid == pcid && cpu.current_pt is Some) {
             assert(tlb.tlb_4k().dom() =~= Set::<VAddr>::empty()); assert(tlb.tlb_2m().dom() =~= Set::<VAddr>::empty()); assert(tlb.tlb_1g().dom() =~= Set::<VAddr>::empty());
@@ -257,7 +263,8 @@ proof fn flush_va_range_eof_tlb_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, p
         pcid != KERNEL_DEFAULT_PCID,
         post == (KernelK { cpu_tlb: post.cpu_tlb, pcid_needflush: post.pcid_needflush, cpu_op: post.cpu_op, ..pre }),
         post.cpu_tlb.view() == pre.cpu_tlb.view().insert((cpu_id, pcid), post.cpu_tlb.spec_index((cpu_id, pcid))),
-        cpu_tlb_va_range_flushed(pre, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid))),
+        cpu_tlb_va_range_flushed(pre, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)),
+            pre.cpu_tlb.structure_cache((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid))),
         forall|c: CpuId, p: Pcid| #![trigger post.cpu_tlb.spec_index((c, p))] #![trigger pre.cpu_tlb.spec_index((c, p))] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
             ==> post.cpu_tlb.spec_index((c, p)) == pre.cpu_tlb.spec_index((c, p)),
         pcid_needflush_bits_unchanged_except(post.pcid_needflush, pre.pcid_needflush, cpu_id, pcid),

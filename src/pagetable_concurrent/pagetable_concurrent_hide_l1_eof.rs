@@ -52,6 +52,10 @@ impl WholePageTable {
     {
         Self::hide_l1_page_eof_resolve_unchanged(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
         Self::hide_l1_page_eof_table_leaves(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
+        assert(post.wf_l1()) by {
+            reveal(WholePageTable::wf_mapping_4k);
+            Self::hide_l1_page_eof_wf_l1(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
+        };
         Self::hide_l1_page_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
         assert(post.wf_mapping_4k()) by {
             Self::hide_l1_page_eof_resolve_unchanged(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p);
@@ -82,7 +86,6 @@ impl WholePageTable {
         ensures
             post.l3_links_l2_wf(),
             post.wf_l2(),
-            post.wf_l1(),
             post.disjoint_l2(),
             post.user_only(),
             post.rwx_upper_level_entries(),
@@ -92,12 +95,27 @@ impl WholePageTable {
         reveal(WholePageTable::hide_l1_page_eof_transition_framing);
         assert(post.l3_links_l2_wf()) by { reveal(WholePageTable::l3_links_l2_wf); };
         assert(post.wf_l2()) by { reveal(WholePageTable::wf_l2); };
-        assert(post.wf_l1()) by { reveal(WholePageTable::wf_l1); };
         assert(post.disjoint_l2()) by { reveal(WholePageTable::disjoint_l2); };
         assert(post.user_only()) by { reveal(WholePageTable::user_only); };
         assert(post.rwx_upper_level_entries()) by { reveal(WholePageTable::rwx_upper_level_entries); };
         assert(post.table_pages_wf()) by { reveal(WholePageTable::table_pages_wf); };
         assert(post.wf_window_locks()) by { reveal(WholePageTable::wf_window_locks); };
+    }
+
+    /// EOF closure of `hide_l1_page`: `wf_l1`; the hidden L1 page maps no 4K page, so it holds no present entry.
+    proof fn hide_l1_page_eof_wf_l1(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr, target_l1_p: PageMapPtr)
+        requires
+            pre.wf_l1(),
+            pre.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
+            pre.spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is Some,
+            forall|l1i: L1Index| #![trigger pre.lower.l1_page_map(target_l2_p, target_l2i).spec_index(l1i)]
+                pei_valid(l1i) ==> pre.spec_resolve_mapping_4k_l1(target_l4i, target_l3i, target_l2i, l1i) is None,
+            Self::hide_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p),
+        ensures
+            post.wf_l1(),
+    {
+        reveal(WholePageTable::hide_l1_page_eof_transition_framing);
+        reveal(WholePageTable::wf_l1);
     }
 
     /// EOF closure of `hide_l1_page`: `tables_reachable_wf`; the hidden entry keeps the L1 page and its address.

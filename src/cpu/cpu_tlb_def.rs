@@ -35,6 +35,23 @@ pub open spec fn single_tlb_va_range_flushed_kept(old_tlb: SingleTLB, tlb: Singl
         ==> !va_range_flush_drops_1g(start_va, len, stride_2m, va) && old_tlb.tlb_1g().contains_pair(va, tlb.tlb_1g().spec_index(va))
 }
 
+/// A per-address flush of `len` pages from `start_va` drops the L4 entry `l4i`: it names an address in the 512G that entry maps.
+pub open spec fn va_range_flush_drops_l4_entry(start_va: VAddr, len: usize, stride_2m: bool, l4i: L4Index) -> bool {
+    (start_va as int) < spec_index2va((l4i, 0, 0, 0)) as int + 0x80_0000_0000 && (spec_index2va((l4i, 0, 0, 0)) as int) < va_range_flush_end(start_va, len, stride_2m)
+}
+
+/// The structure-cache form of `single_tlb_va_range_flushed_kept`: every directory entry `cache` keeps is one `old_cache`
+/// keeps alike that a per-address flush of `len` pages from `start_va` does not drop. An L3 entry maps the 1G, and an L2
+/// entry the 2M, that a translation of that size at the same address does, so the flush drops it when it drops that one.
+pub open spec fn single_structure_cache_va_range_flushed_kept(old_cache: PagingStructureCache, cache: PagingStructureCache, start_va: VAddr, len: usize, stride_2m: bool) -> bool {
+    &&& forall|l4i: L4Index| #![trigger cache.l4_entries.dom().contains(l4i)] #![trigger cache.l4_entries.spec_index(l4i)] cache.l4_entries.dom().contains(l4i)
+        ==> !va_range_flush_drops_l4_entry(start_va, len, stride_2m, l4i) && old_cache.l4_entries.contains_pair(l4i, cache.l4_entries.spec_index(l4i))
+    &&& forall|idx: (L4Index, L3Index)| #![trigger cache.l3_entries.dom().contains(idx)] #![trigger cache.l3_entries.spec_index(idx)] cache.l3_entries.dom().contains(idx)
+        ==> !va_range_flush_drops_1g(start_va, len, stride_2m, spec_index2va((idx.0, idx.1, 0, 0))) && old_cache.l3_entries.contains_pair(idx, cache.l3_entries.spec_index(idx))
+    &&& forall|idx: (L4Index, L3Index, L2Index)| #![trigger cache.l2_entries.dom().contains(idx)] #![trigger cache.l2_entries.spec_index(idx)] cache.l2_entries.dom().contains(idx)
+        ==> !va_range_flush_drops_2m(start_va, len, stride_2m, spec_index2va((idx.0, idx.1, idx.2, 0))) && old_cache.l2_entries.contains_pair(idx, cache.l2_entries.spec_index(idx))
+}
+
 /// Cached translations, shared by the CPU TLBs and the IOTLB; both keep their paging-structure caches apart, in
 /// `PagingStructureCache`. A 2M translation the hardware splits into 4K TLB entries is represented by its
 /// `tlb_2m` entry keyed by the 2M base: a PCID- or domain-wide invalidation drops every split entry, and an INVPCID
