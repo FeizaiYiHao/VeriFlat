@@ -378,8 +378,11 @@ impl IommuRootTable {
             pci_bdf_of_did(ret) == (bus, device, function),
     {
         proof {
-            assert(PCI_DEVFN_COUNT == 256 && PCI_FUNCTION_COUNT == 8 && PCI_BDF_COUNT == 65536) by (compute);
-            pci_bdf_valid_implies_flat_index_round_trip(bus, device, function);
+            assert(bus * PCI_DEVFN_COUNT + device * PCI_FUNCTION_COUNT + function < PCI_BDF_COUNT
+                && pci_bdf_of_did(pci_bdf_flat_index(bus, device, function)) == (bus, device, function)) by {
+                assert(PCI_DEVFN_COUNT == 256 && PCI_FUNCTION_COUNT == 8 && PCI_BDF_COUNT == 65536) by (compute);
+                pci_bdf_valid_implies_flat_index_round_trip(bus, device, function);
+            };
         }
         bus * PCI_DEVFN_COUNT + device * PCI_FUNCTION_COUNT + function
     }
@@ -462,7 +465,8 @@ impl IommuRootTable {
             assert_seqs_equal!(self.owners() == post, b => {
                 assert_seqs_equal!(self.owners()[b] == post[b], d => {
                     assert_seqs_equal!(self.owners()[b][d] == post[b][d], f => {
-                        pci_bdf_valid_implies_flat_index_round_trip(b as usize, d as usize, f as usize);
+                        assert(pci_bdf_of_did(pci_bdf_flat_index(b as usize, d as usize, f as usize)) == (b as usize, d as usize, f as usize)
+                            && vtd_domain_id_valid(pci_bdf_flat_index(b as usize, d as usize, f as usize))) by { pci_bdf_valid_implies_flat_index_round_trip(b as usize, d as usize, f as usize); };
                     });
                 });
             });
@@ -685,7 +689,8 @@ impl IommuRootTable {
         assert_seqs_equal!(post.iommu_roots() == roots, b => {
             assert_seqs_equal!(post.iommu_roots()[b] == roots[b], d => {
                 assert_seqs_equal!(post.iommu_roots()[b][d] == roots[b][d], f => {
-                    pci_bdf_valid_implies_flat_index_round_trip(b as usize, d as usize, f as usize);
+                    assert(pci_bdf_of_did(pci_bdf_flat_index(b as usize, d as usize, f as usize)) == (b as usize, d as usize, f as usize)
+                        && vtd_domain_id_valid(pci_bdf_flat_index(b as usize, d as usize, f as usize))) by { pci_bdf_valid_implies_flat_index_round_trip(b as usize, d as usize, f as usize); };
                 });
             });
         });
@@ -706,7 +711,8 @@ impl IommuRootTable {
         assert_seqs_equal!(post.iommu_dids() == dids, b => {
             assert_seqs_equal!(post.iommu_dids()[b] == dids[b], d => {
                 assert_seqs_equal!(post.iommu_dids()[b][d] == dids[b][d], f => {
-                    pci_bdf_valid_implies_flat_index_round_trip(b as usize, d as usize, f as usize);
+                    assert(pci_bdf_of_did(pci_bdf_flat_index(b as usize, d as usize, f as usize)) == (b as usize, d as usize, f as usize)
+                        && vtd_domain_id_valid(pci_bdf_flat_index(b as usize, d as usize, f as usize))) by { pci_bdf_valid_implies_flat_index_round_trip(b as usize, d as usize, f as usize); };
                 });
             });
         });
@@ -728,7 +734,8 @@ impl IommuRootTable {
         assert_seqs_equal!(post.iommu_roots() == roots, b => {
             assert_seqs_equal!(post.iommu_roots()[b] == roots[b], d => {
                 assert_seqs_equal!(post.iommu_roots()[b][d] == roots[b][d], f => {
-                    pci_bdf_valid_implies_flat_index_round_trip(b as usize, d as usize, f as usize);
+                    assert(pci_bdf_of_did(pci_bdf_flat_index(b as usize, d as usize, f as usize)) == (b as usize, d as usize, f as usize)
+                        && vtd_domain_id_valid(pci_bdf_flat_index(b as usize, d as usize, f as usize))) by { pci_bdf_valid_implies_flat_index_round_trip(b as usize, d as usize, f as usize); };
                 });
             });
         });
@@ -750,7 +757,8 @@ impl IommuRootTable {
         assert_seqs_equal!(post.iommu_dids() == dids, b => {
             assert_seqs_equal!(post.iommu_dids()[b] == dids[b], d => {
                 assert_seqs_equal!(post.iommu_dids()[b][d] == dids[b][d], f => {
-                    pci_bdf_valid_implies_flat_index_round_trip(b as usize, d as usize, f as usize);
+                    assert(pci_bdf_of_did(pci_bdf_flat_index(b as usize, d as usize, f as usize)) == (b as usize, d as usize, f as usize)
+                        && vtd_domain_id_valid(pci_bdf_flat_index(b as usize, d as usize, f as usize))) by { pci_bdf_valid_implies_flat_index_round_trip(b as usize, d as usize, f as usize); };
                 });
             });
         });
