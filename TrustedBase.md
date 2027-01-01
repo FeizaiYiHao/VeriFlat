@@ -520,9 +520,10 @@ running-to-idle IPI: a cpu that sends it one waits for ever, and so does a cpu t
 Listed in [SystemCalls.md](SystemCalls.md) §15 ("Boot-glue assumptions"): the trap frame of a thread is at offset
 3736 of its page (`thread_trap_frame_addr`); the cpu lock-cell value offset equals `size_of::<SpinWord>()` rounded
 to `align_of::<Cpu>()` (boot-asserted); `rsp` points into a thread page only with IF=0; ring-3 interrupts push at
-`TSS.rsp0`, the running thread's frame top; exceptions use IST1. The `ds`/`es`/`fs`/`gs` selectors and the FS and
-user GS bases are not per-thread state and not modelled; the trap layer (trusted, not verified) makes them the same for
-every thread (`boot/kernel/src/syscalls/mod.rs`, module comment, and `restore_frame`): every return to ring 3 but an
+`TSS.rsp0`, the running thread's frame top; exceptions, a ring-3 `int3` included, use IST1 and the NMI IST2. The
+`ds`/`es`/`fs`/`gs` selectors and the FS and user GS bases are not per-thread state and not modelled; the trap layer
+(trusted, not verified) makes them the same for every thread (`boot/kernel/src/syscalls/mod.rs`, module comment, and
+`restore_frame`): every return to ring 3 but an
 NMI's return to the thread it interrupted goes through `restore_frame`, which loads the null selector into all four
 when any is nonzero (`gs` between two `swapgs`, so only the user GS base can change); `cpu::init_cpu` writes
 `IA32_FS_BASE` = 0 and both bases stay 0 (CR4.FSGSBASE clear, every descriptor ring 3 can load has base 0); every GDT
@@ -719,9 +720,9 @@ thread next enters the kernel through a path that schedules (the wake-up handler
 |---|---|---|---|
 | Loader | `boot/aloader/` (with `crt0.asm`, `multiboot2_header.asm`, `linker.ld`) | 3,484 | multiboot loader: memory map, PCI scan and BAR report, DMAR scope check, kernel and dom0 ELF load, initial page tables |
 | ELF parser | `boot/aelf/` | 607 | ELF loading for the loader |
-| Kernel glue | `boot/kernel/` (with `ap_start.asm`) | 7,082 | boot, cpu bring-up, GDT/IDT/TSS, LAPIC/IOAPIC, timer, trap and syscall entry, idle loop, platform hooks, IOMMU driver, debug syscalls |
+| Kernel glue | `boot/kernel/` (with `ap_start.asm`) | 7,086 | boot, cpu bring-up, GDT/IDT/TSS, LAPIC/IOAPIC, timer, trap and syscall entry, idle loop, platform hooks, IOMMU driver, debug syscalls |
 | Support crates | `boot/astd/`, `boot/vsys/`, `boot/ns16550a/`, `boot/kernel-logger/` | 619, 863, 365, 105 | library code, the syscall ABI of user programs, serial driver, logger |
-| dom0 | `boot/dom0/` | 4,763 | the root process of the root container, in user mode: a hello line, one self-test per syscall, and the FP, segment-selector, zombie, kill stress and halt-wake tests |
+| dom0 | `boot/dom0/` | 4,805 | the root process of the root container, in user mode: a hello line, one self-test per syscall, and the FP, segment-selector, zombie, kill stress and halt-wake tests |
 | Boot scripts | `boot/run.sh`, `boot/run-all.sh`, `boot/tools/` | | QEMU boot of one or every boot variant, the guest-log check and the image checks of §2 |
 
 Line counts are of every tracked file in the directory (`git ls-files <dir> | xargs cat | wc -l`), comments and

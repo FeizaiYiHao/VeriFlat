@@ -107,7 +107,7 @@ impl Idt {
             divide_by_zero: Entry::missing_exception(),
             debug: Entry::missing_exception(),
             non_maskable_interrupt: Entry::missing_exception(),
-            breakpoint: Entry::missing(),
+            breakpoint: Entry::missing_exception(),
             overflow: Entry::missing_exception(),
             bound_range_exceeded: Entry::missing_exception(),
             invalid_opcode: Entry::missing_exception(),

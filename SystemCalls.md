@@ -2377,9 +2377,10 @@ own cpu's `current_thrd` read outside steps is stable; the boot frame
 offset 3736 (top 3904) equals `thread_trap_frame_addr`; the cpu lock-cell
 value offset is `size_of::<SpinWord>()` rounded to `align_of::<Cpu>()`
 (boot-asserted); rsp points into a thread page only with IF=0; ring-3 IRQs
-push at `TSS.rsp0` = the running thread's frame top; exceptions use IST1;
-every return to ring 3 (`restore_frame`; all but an NMI's return to the
-thread it interrupted) leaves `ds`, `es`, `fs` and `gs`
+push at `TSS.rsp0` = the running thread's frame top; exceptions, a ring-3
+`int3` included, use IST1 and the NMI IST2; every return to ring 3
+(`restore_frame`; all but an NMI's return to the thread it interrupted)
+leaves `ds`, `es`, `fs` and `gs`
 holding the null selector, the FS base and the user GS base are 0 from boot
 and stay 0 (CR4.FSGSBASE clear, every descriptor ring 3 can load has base 0),
 and the GDT's code and data descriptors are marked accessed from boot, so the

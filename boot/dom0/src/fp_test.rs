@@ -2,11 +2,12 @@
 //! r15 on the eight thread-creating syscalls) keep their x87, SSE, AVX (and, where the machine enables it, AVX-512) register content
 //! across every kind of thread switch, start from the initial configuration, a thread created without the flag is stopped at its
 //! first floating-point or vector instruction, a floating-point thread that raises an x87 or SIMD exception or takes a page fault
-//! without a pager ends, the kill of a running floating-point thread leaves its CPU clean, an FP thread whose page fault a pager (with
-//! or without floating point) handles resumes with its content, an FP thread keeps its content while remote TLB flush NMIs reach its
-//! CPU, and an FP thread that becomes a zombie leaves its CPU clean. Where the CPU reports XINUSE, threads without floating point that
-//! run after FP threads (switched in, replied to, handed a page fault, or first on the CPU after a block, a kill, a fault exit or a
-//! zombie) read no XINUSE bit that dom0 did not read before any FP thread ran. `test_fp` logs 15 `self-test: fp_* ok` lines.
+//! without a pager ends, an FP thread that executes `int3` resumes with its content, the kill of a running floating-point thread leaves
+//! its CPU clean, an FP thread whose page fault a pager (with or without floating point) handles resumes with its content, an FP thread
+//! keeps its content while remote TLB flush NMIs reach its CPU, and an FP thread that becomes a zombie leaves its CPU clean. Where the
+//! CPU reports XINUSE, threads without floating point that run after FP threads (switched in, replied to, handed a page fault, or first
+//! on the CPU after a block, a kill, a fault exit or a zombie) read no XINUSE bit that dom0 did not read before any FP thread ran.
+//! `test_fp` logs 16 `self-test: fp_* ok` lines.
 //!
 //! dom0's root thread never executes a floating-point or vector instruction: only the functions of [`regs`] do, and only the threads
 //! created with the flag call them, apart from [`regs::probe`], which the threads created without it run to be stopped.
@@ -36,6 +37,8 @@ const IPC_ROUNDS: usize = 32;
 const CALL_ROUNDS: usize = 32;
 /// Calls of a thread without floating point to the FP call server.
 const PLAIN_CALLS: usize = 8;
+/// Breakpoints of the breakpoint test; the kernel logs the whole frame of each.
+const BREAKPOINTS: usize = 4;
 /// TSC cycles of one spin of the preemption test (about 12 ms at 2.4 GHz, more than a timer tick), and the gap between two TSC reads
 /// that counts as a preemption.
 const SPIN_CYCLES: u64 = 30_000_000;
@@ -166,6 +169,7 @@ static REUSE_DONE: AtomicBool = AtomicBool::new(false);
 static OFFLINE_READY: AtomicBool = AtomicBool::new(false);
 static OFFLINE_BACK: AtomicBool = AtomicBool::new(false);
 static OFFLINE_DONE: AtomicBool = AtomicBool::new(false);
+static BREAKPOINT_DONE: AtomicBool = AtomicBool::new(false);
 /// XINUSE as dom0's root thread reads it before any FP thread exists: the bits a CPU whose registers hold their initial content
 /// reports (a CPU may keep a bit set in the initial configuration, e.g. SSE's once MXCSR was loaded).
 static CLEAN_IN_USE: AtomicU64 = AtomicU64::new(0);
@@ -793,6 +797,12 @@ extern "C" fn fp_root() -> ! {
     check(1, "the FP root thread after an FP thread raised a SIMD exception");
     STAGE.store(5, Ordering::SeqCst);
 
+    // Breakpoints: an FP thread executes `int3` between yields to this thread.
+    fund(1);
+    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(breakpoint_worker), fp_stack(2), true) });
+    wait_checking(1, "the FP root thread while an FP thread executes int3", || BREAKPOINT_DONE.load(Ordering::SeqCst));
+    STAGE.store(6, Ordering::SeqCst);
+
     // A parked FP thread of a child process is killed; the next new FP thread, of another child process, most likely takes its page.
     let (image, pages) = image_range();
     fund(2 * (4 + 3 * pages));
@@ -809,7 +819,7 @@ extern "C" fn fp_root() -> ! {
     wait_checking(1, "the FP root thread while a new FP thread starts after the kill", || REUSE_DONE.load(Ordering::SeqCst));
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
     check(1, "the FP root thread after killing two child processes");
-    STAGE.store(6, Ordering::SeqCst);
+    STAGE.store(7, Ordering::SeqCst);
 
     // Page faults of FP threads, handled by a pager thread of this process with or without floating point, handed to it or queued
     // while another FP thread runs on this CPU; the worker resumes with its content.
@@ -843,7 +853,7 @@ extern "C" fn fp_root() -> ! {
             wait_checking(1, "the FP root thread while the FP bystander ends", || BYSTANDER_DONE.load(Ordering::SeqCst));
         }
     }
-    STAGE.store(7, Ordering::SeqCst);
+    STAGE.store(8, Ordering::SeqCst);
 
     // FP threads ended by #MF, #XM, a page fault without a pager, and a pager's usize reply or exit, each serving a call of a thread
     // without floating point; then FP threads that block on a receive and by a queued page fault next to that thread. This root does
@@ -852,7 +862,7 @@ extern "C" fn fp_root() -> ! {
     ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(1, entry(end_caller), fp_stack(2), false) });
     ok(NR_RECEIVE_EMPTY, unsafe { sys_receive_empty(1) });
     check(1, "the FP root thread after FP threads ended by faults and blocked");
-    STAGE.store(9, Ordering::SeqCst);
+    STAGE.store(10, Ordering::SeqCst);
 
     // The kill: a blocked, a scheduled and a running FP thread on this CPU when dom0 kills the container from another CPU.
     KILL_READY.store(0, Ordering::SeqCst);
@@ -860,7 +870,7 @@ extern "C" fn fp_root() -> ! {
     ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(1, entry(kill_blocked), fp_stack(2), true) });
     ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(kill_scheduled), fp_stack(3), true) });
     ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(kill_running), fp_stack(4), true) });
-    STAGE.store(10, Ordering::SeqCst);
+    STAGE.store(11, Ordering::SeqCst);
     // Blocked for good: dom0 never sends on its FP endpoint.
     let ret = unsafe { sys_receive_empty(0) };
     fail("the blocked FP root thread was woken", ret)
@@ -1011,6 +1021,36 @@ extern "C" fn simd_fault_worker() -> ! {
     unsafe { sys_debug_exit(1) }
 }
 
+/// Executes `int3` with `regs` in the general registers that inline assembly can name and returns what they hold after it.
+fn int3(mut regs: [u64; 13]) -> [u64; 13] {
+    let [a, b, c, d, e, f, g, h, i, j, k, l, m] = &mut regs;
+    unsafe {
+        core::arch::asm!("int3", inout("rax") *a, inout("rcx") *b, inout("rdx") *c, inout("rsi") *d, inout("rdi") *e, inout("r8") *f, inout("r9") *g,
+            inout("r10") *h, inout("r11") *i, inout("r12") *j, inout("r13") *k, inout("r14") *l, inout("r15") *m, options(nomem, nostack));
+    }
+    regs
+}
+
+/// An FP thread that executes `int3`, which the kernel logs and returns from, each time between two yields to the FP root: the first
+/// leaves its content in the save area of its thread page, the second saves its registers there again and loads them back. Its
+/// registers must be unchanged after each step. They do not show every write of a handler that runs in the thread page: a save may
+/// rewrite what it overwrote, or it may hit only bytes no enabled component uses. The kernel's `breakpoint` handler therefore asserts
+/// that it runs on the exception stack, and this test takes it there from ring 3.
+extern "C" fn breakpoint_worker() -> ! {
+    fill(2, 17);
+    for round in 0..BREAKPOINTS {
+        yield_now();
+        check(2, "an FP thread across a yield before int3");
+        let regs = core::array::from_fn(|r| mix((17 * 4096 + 600 + 16 * round + r) as u64));
+        expect_words("an FP thread after int3", "general register", &int3(regs), &regs);
+        check(2, "an FP thread after int3");
+        yield_now();
+        check(2, "an FP thread across a yield after int3");
+    }
+    BREAKPOINT_DONE.store(true, Ordering::SeqCst);
+    exit_thread()
+}
+
 /// A thread created without floating point, holding the root's endpoint 2 (or the probe root's endpoint 0) in descriptor 0: takes a
 /// call and runs probe `PROBE_KIND`, which must end it while it serves the call.
 extern "C" fn probe_worker() -> ! {
@@ -1128,7 +1168,7 @@ extern "C" fn end_caller() -> ! {
     END_FRESH_DONE.store(false, Ordering::SeqCst);
     ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(end_fresh), fp_stack(3), true) });
     wait_yield("a new FP thread after FP threads ended by faults", || END_FRESH_DONE.load(Ordering::SeqCst));
-    STAGE.store(8, Ordering::SeqCst);
+    STAGE.store(9, Ordering::SeqCst);
     // The block tests: an FP thread blocks, and this thread, the only other one scheduled on the CPU, runs next and checks the CPU after
     // every yield; then it wakes the FP thread (a send, or as its pager: accepts the queued fault, maps the page and replies), which
     // must come back with its pattern, and is the first thread again after the FP thread exits.
@@ -1567,20 +1607,22 @@ pub(crate) fn test_fp() {
     checked!("fp_offline", "CPU {} went Off while it ran one of two yielding FP threads and came back online; both kept their contents", FP_CPU);
     wait_yield("the FP flag probes", || STAGE.load(Ordering::SeqCst) >= 5);
     checked!("fp_no_flag", "SSE, AVX, x87, xsave64{} instructions stop a thread created without floating point; an FP thread that raises #XM ends", if avx512 { " and AVX-512" } else { "" });
-    wait_yield("the FP kill of a parked thread", || STAGE.load(Ordering::SeqCst) >= 6);
+    wait_yield("the FP breakpoint test", || STAGE.load(Ordering::SeqCst) >= 6);
+    checked!("fp_breakpoint", "an FP thread executed int3 {} times between yields to another FP thread: its general and extended registers were unchanged after each, and the extended ones after the next save and load; the kernel checked that its handler ran outside the thread's page", BREAKPOINTS);
+    wait_yield("the FP kill of a parked thread", || STAGE.load(Ordering::SeqCst) >= 7);
     let (killed, next) = (KILLED_PAGE.load(Ordering::SeqCst), NEXT_PAGE.load(Ordering::SeqCst));
     checked!("fp_kill_parked", "an FP thread blocked in a child process killed; the next new FP thread, on page {:#x} ({} the killed thread's page {:#x}), started in the initial configuration",
         next, if next == killed { "reusing" } else { "not" }, killed);
-    wait_yield("the FP page-fault tests", || STAGE.load(Ordering::SeqCst) >= 7);
+    wait_yield("the FP page-fault tests", || STAGE.load(Ordering::SeqCst) >= 8);
     checked!("fp_page_fault", "page faults of FP threads {}, {}, {} and {}: each faulting thread resumed with its content, the FP pagers and the FP thread that ran while a fault was queued kept theirs, and the pagers without floating point saw no FP content",
         FAULT_CASE_NAMES[0], FAULT_CASE_NAMES[1], FAULT_CASE_NAMES[2], FAULT_CASE_NAMES[3]);
-    wait_yield("the FP fault-exit tests", || STAGE.load(Ordering::SeqCst) >= 8);
+    wait_yield("the FP fault-exit tests", || STAGE.load(Ordering::SeqCst) >= 9);
     checked!("fp_fault_exit", "FP threads ended by {}, {}, {}, {} and {}; the thread without floating point that ran first after each saw no FP content, and a new FP thread started in the initial configuration",
         END_NAMES[0], END_NAMES[1], END_NAMES[2], END_NAMES[3], END_NAMES[4]);
-    wait_yield("the FP block tests", || STAGE.load(Ordering::SeqCst) >= 9);
+    wait_yield("the FP block tests", || STAGE.load(Ordering::SeqCst) >= 10);
     checked!("fp_block", "an FP thread {} and an FP thread {}: the thread without floating point that ran next saw no FP content, and each FP thread, woken by a send or resumed by that thread as its pager, kept its content",
         BLOCK_NAMES[0], BLOCK_NAMES[1]);
-    wait_yield("the FP threads to kill", || STAGE.load(Ordering::SeqCst) >= 10 && KILL_READY.load(Ordering::SeqCst) == 7 && KILL_BEATS.load(Ordering::SeqCst) >= 3);
+    wait_yield("the FP threads to kill", || STAGE.load(Ordering::SeqCst) >= 11 && KILL_READY.load(Ordering::SeqCst) == 7 && KILL_BEATS.load(Ordering::SeqCst) >= 3);
     ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
     let beats = KILL_BEATS.load(Ordering::SeqCst);
     for _ in 0..64 {

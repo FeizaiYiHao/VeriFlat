@@ -333,8 +333,12 @@ exception_handlers! {
     machine_check => "Machine Check",
 }
 
-/// Breakpoint handler.
+/// Breakpoint handler: logs the frame and returns. Ring 3 may raise `#BP` with `int3`, so the handler checks that its frame lies on the
+/// exception IST stack: at `TSS.rsp0` it would run in the running thread's page, right above the thread's FP save area.
 unsafe extern "C" fn breakpoint(regs: &mut Registers) {
+    let stack = &raw const crate::cpu::get_current().ist[IST_EXCEPTION - 1];
+    let frame = (&raw const *regs) as usize;
+    assert!((stack as usize..stack as usize + size_of::<crate::cpu::IstStack>()).contains(&frame), "#BP frame {:#x} outside the exception stack", frame);
     log::warn!("CPU {}: Breakpoint: {:#x?}", crate::cpu::get_cpu_id(), regs);
 }
 
